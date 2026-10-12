@@ -230,6 +230,7 @@ stream_loading :: proc(st: ^Streamer) -> bool {
 // stream_retarget bakes the distant LOD of a different worldspace (a cross-worldspace city gate,
 // Tamriel ↔ WhiterunWorld). The old chunks go as the sim retires their cells. The workers and asset
 // cache stay alive: decoded models are keyed by path, so a shared mesh stays cached across worlds.
+// (hole main-thread-loads :tags (world threading) :sev gap) whole-worldspace object and water LOD bakes on the main thread at each worldspace change, so a city gate hitches.
 stream_retarget :: proc(st: ^Streamer, world_fid: Form_ID) {
 	st.world_fid = world_fid
 	bake_object_lod(st) // re-bake distant-object LOD for the new worldspace
@@ -315,6 +316,7 @@ enqueue_model :: proc(st: ^Streamer, model: models.ID, extras := true) {
 }
 
 @(private)
+// (hole stream-nearest-first :tags world :sev polish) reqs and ready are append + pop (LIFO): the newest request decodes and uploads first, not the nearest.
 enqueue :: proc(st: ^Streamer, req: Req) {
 	sync.mutex_lock(&st.req_mu)
 	append(&st.reqs, req)

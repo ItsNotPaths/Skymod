@@ -46,6 +46,7 @@ sort_names :: proc(names: []string) {
 // precedence), then plugin archives — later mounts win, matching the real engine.
 // Sounds holds the WAVs; the voices and music it and Voices held in xWMA are converted into the
 // content/baseaudio archives. Deliberately still excluded: Voices/Animations/Misc/Shaders.
+// (hole archive-load-order :tags (assets mods) :sev gap) plugin archives sort by name, not by plugin load order: Update.bsa mounts after Dawnguard/Dragonborn and wins over them, and Skyrim - Patch.bsa never mounts. installer.archive_order builds a different order.
 game_archive_names :: proc(data_dir: string, allocator := context.allocator) -> []string {
 	bsas := files_with_suffix(data_dir, {".bsa"}, context.temp_allocator)
 	by_lower := make(map[string]string, len(bsas), context.temp_allocator) // lower name -> on-disk name

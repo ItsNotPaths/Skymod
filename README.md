@@ -36,11 +36,7 @@ actor values and factions
 simulation
   fixed 60 Hz tick, apart from framerate
   sim thread; main thread only draws
-  menus pause the world
   one game clock, no short-timer freeze
-  double-precision physics, no far-origin jitter
-  clutter settles and sleeps
-  no-collision flora is walk-through
   time skip callers (sleep/wait, fast travel, jail)       *
 
 form and ref IDs

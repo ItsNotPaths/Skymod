@@ -193,6 +193,7 @@ interiors_update :: proc(m: ^Interiors, cam_pos: smath.Vec3) -> bool {
 	// not hidden here: interiors_render skips ALL DOOR-record instances in the portal view
 	// (so the door's solid black aperture face never fills the opening), while the "Load Into
 	// Cell" walk-in still shows them for inspection.
+	// (hole main-thread-loads :tags (world threading) :sev gap) a portal swap runs load_cell synchronously on the main thread.
 	unload_interior(m)
 	r, v := m.scene.cache.r, m.scene.cache.v
 	m.interior_scene = scene_init(r, v)

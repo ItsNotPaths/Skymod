@@ -75,6 +75,7 @@ read_sidecar :: proc(mod_dir: string, allocator := context.allocator) -> (id: Mo
 // — the fallback identity for a mod that ships no sidecar. Stable while the plugins are unchanged;
 // order-independent (each plugin's fnv64a is XOR-folded, with its length mixed in so two byte-equal
 // plugins don't cancel) so the order the loader lists files in doesn't perturb it.
+// (hole hash-identity-updates :tags (mods save) :sev gap) any update changes the hash, so a cross-install save of an updated mod with no sidecar counts it missing and drops its data.
 content_hash_identity :: proc(plugin_bytes: [][]u8, allocator := context.allocator) -> string {
 	acc: u64 = 0xcbf2_9ce4_8422_2325
 	for b in plugin_bytes {

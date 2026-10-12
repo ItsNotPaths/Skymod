@@ -495,6 +495,7 @@ build_instance_bodies :: proc(w: ^physics.World, c: ^Sim_Cell, inst: ^Sim_Ref, m
 		// Static geometry (fixed bodies, or every body when !allow_dynamic): each solid shape → its
 		// own static body. Gameplay-only layers (weapon/projectile/spell/trigger/trap/non-collidable)
 		// are aiming/LOS/trigger volumes, not walls — skip them (see nif.layer_is_solid).
+		// (hole static-collision-precision :tags physics :sev polish) static mesh/hull/box verts go to Jolt in f32 world space with origin 0, not local + a double body position as physics.add_static_mesh asks; far from the origin they lose about 0.03 units.
 		for sh in shapes {
 			if sh.body != bi || !nif.layer_is_solid(sh.layer) {continue}
 			wm := inst.world * sh.transform // REFR placement × the shape's NIF-root transform

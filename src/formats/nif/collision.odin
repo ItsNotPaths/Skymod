@@ -592,6 +592,7 @@ Unhandled_Types: map[string]int
 // big-tris + per-chunk strips/lists remapped into one combined index list.
 // (hole havok-materials :tags (physics assets) :sev gap) collision shapes drop their Havok materials (the shape's own, a compressed mesh's chunk materials), so no hit knows its surface: stone, wood, dirt, flesh. Impacts and footsteps pick their sounds by it (IPDS keys MATT, which maps Havok material ids).
 @(private = "file")
+// (hole compressed-mesh-decode :tags (physics assets) :sev gap) ignores the shape's scale (@16) and the stored quantization error, keeps layer-15 (non-collidable) triangles, and adds the chunk translation before the chunk rotation (NifSkope and mudcrab rotate first).
 parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Collision_Shape) {
 	r := Reader{data = b, ok = true}
 	r.pos = 4 * 4 // bitsPerIndex, bitsPerWIndex, maskWIndex, maskIndex

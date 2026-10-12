@@ -16,5 +16,6 @@ layout(location = 0) out vec4 out_color;
 
 void main() {
     vec4 d = texture(u_diffuse, v_uv);
+    // (hole effect-gamma :tags (render vfx) :sev polish) the diffuse is sampled sRGB (linear) and written as is, but mesh.frag gamma-encodes: effects draw darker than authored.
     out_color = vec4(d.rgb, d.a);
 }

@@ -83,6 +83,7 @@ resolve_load_order :: proc(inputs: []Plugin_Input, allocator := context.allocato
 			localized      = localized[p],
 			index          = gi,
 		}
+		// (hole master-index-overflow :tags (records plugins) :sev gap) a FormID high byte above len(masters) keeps the identity slot, so it points at whatever plugin holds global slot b; Skyrim reads it as the plugin's own form.
 		for b in 0 ..< 256 {
 			lp.fm.slot[b] = u32(b) // identity default (unused high bytes pass through)
 		}

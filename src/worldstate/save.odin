@@ -757,6 +757,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	// a Form_ID stamped under an old/other-install slot lands on the right form here. A saved slot with
 	// no resolvable identity (mod missing from the profile) is absent from `remap` → its keyed entries
 	// drop. No bridge / no embedded table ⇒ same-install identity (remap disabled, values verbatim).
+	// (hole save-modset-report :tags (save mods ui) :sev gap) a save slot with no resolvable mod drops its data silently; nothing lists the missing mods to the player.
 	remap := make(map[u32]u32, len(body.form_table), context.temp_allocator)
 	have_remap := bridge != nil && len(body.form_table) > 0
 	if have_remap {
@@ -766,6 +767,8 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 			}
 		}
 	}
+	// (hole save-dead-ids :tags (save mods) :sev gap) on a miss rf returns the old id, and callers that ignore ok (created ref base/cell, ref-delta cell, quest event members, camera target) keep it; a cross-install save can land it on another mod's slot.
+	// (hole save-removed-forms :tags (save mods) :sev gap) rf checks only the slot; a form a mod update removed still resolves, so dead ids stay in inventories, lists and refs.
 	// rf remaps one Form_ID's slot half (an alias handle's quest slot). ok=false ⇒ the owning mod is
 	// missing (caller drops the entry). When remap is disabled every id passes through as-is. The
 	// created slot always passes through.

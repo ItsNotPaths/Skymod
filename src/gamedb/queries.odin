@@ -84,6 +84,7 @@ form_by_load_id :: proc(db: ^DB, id: u32) -> Form_ID {
 }
 
 // load_id is Form.GetFormID: form_by_load_id's inverse. 0 for a form no plugin loads.
+// (hole papyrus-load-index :tags (script plugins) :sev polish) GetFormID/GetForm use a one-byte load index: above 254 plugins they return 0, so Papyrus keeps the 255-plugin limit.
 load_id :: proc(db: ^DB, form: Form_ID) -> u32 {
 	slot, local := u32(form >> 32), u32(form & 0xFF_FFFF)
 	if slot == formid.CREATED_SLOT {return PAPYRUS_CREATED << 24 | local}
