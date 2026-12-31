@@ -25,6 +25,16 @@ Effect_Def :: struct {
 	terms:    [dynamic]Effect_Term,
 	tunables: [dynamic]Tunable, // Active_Effect.tunables in this order
 	scripts:  []esm.Script_Attach, // the moments; owned (esm.free_form_scripts shape)
+	behavior: string, // owned: its Lua behavior module's ID; "" none
+	hooks:    Effect_Hooks, // owned: unpinned with the definition
+}
+
+// Script_Fn is a Lua function the VM pinned (a luaL_ref handle); 0 = unset.
+Script_Fn :: distinct i32
+
+// Effect_Hooks are an effect's own callbacks, from its behavior module or its rt.effect hooks.
+Effect_Hooks :: struct {
+	on_land, on_start, on_tick, on_finish, on_hit: Script_Fn,
 }
 
 // Stack_Rule is what a defined effect does when the same caster lands it again from the same source.
@@ -51,6 +61,7 @@ Effect_Def_Src :: struct {
 	terms:      []Effect_Src,
 	defaults:   []Tunable, // the definition's numbers
 	scripts:    []esm.Script_Attach, // borrowed; cloned here
+	behavior:   string, // the VM resolves it and pins the hooks
 }
 
 // Hooks run the Lua hooks (rt.hook; the VM sets them), each false to stop its moment. magic_hit
@@ -58,6 +69,7 @@ Effect_Def_Src :: struct {
 // the tunables. An effect never starts another: a spell names all its effects.
 // magic_cost runs magiccost; weapon_cost meleecost or archcost, weapon_hit meleehit or archhit, by
 // `ranged`, and gives back the spells its hooks put on the target; armor_hit runs armorhit on one worn piece, and cannot stop anything.
+// unpin releases a definition's callback.
 Hooks :: struct {
 	data:        rawptr,
 	magic_hit:   proc(data: rawptr, def: ^Effect_Def, e: ^Active_Effect) -> bool,
@@ -65,6 +77,7 @@ Hooks :: struct {
 	weapon_cost: proc(data: rawptr, actor, weapon: Form_ID, kind: combat.Attack_Kind, ranged: bool, cost: ^f32) -> bool,
 	weapon_hit:  proc(data: rawptr, a: ^combat.Attack, ranged: bool, spells: ^[dynamic]Form_ID) -> bool,
 	armor_hit:   proc(data: rawptr, wearer, item: Form_ID, rating: ^combat.Part),
+	unpin:       proc(data: rawptr, fn: Script_Fn),
 }
 
 // AV_VARS: what an effect's AV formulas see besides reads and tunables.
@@ -88,7 +101,7 @@ set_effect_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Effect_Def_Src) ->
 	}
 	forget_effect_terms(ws)
 
-	d := Effect_Def{name = strings.clone(src.name), resist = strings.clone(src.resist), nostack = strings.clone(src.nostack)}
+	d := Effect_Def{name = strings.clone(src.name), resist = strings.clone(src.resist), nostack = strings.clone(src.nostack), behavior = strings.clone(src.behavior)}
 	switch src.stack {
 	case "restart", "": d.stack = .Restart
 	case "add":         d.stack = .Add
@@ -115,7 +128,7 @@ set_effect_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Effect_Def_Src) ->
 	if db.form_kinds[form] == .Unknown {db.form_kinds[form] = .MagicEffect} // `as MagicEffect`; an ability stays a Spell
 
 	if old, ok := &ws.effect_defs[form]; ok {
-		free_effect_def(old)
+		free_effect_def(ws, old)
 		old^ = d
 	} else {
 		ws.effect_defs[form] = d
@@ -208,8 +221,20 @@ clone_scripts :: proc(src: []esm.Script_Attach) -> []esm.Script_Attach {
 	return out
 }
 
+// unpin_effect_hooks releases a definition's callbacks.
+unpin_effect_hooks :: proc(ws: ^World_State, d: ^Effect_Def) {
+	if ws.hooks.unpin != nil {
+		for fn in transmute([size_of(Effect_Hooks) / size_of(Script_Fn)]Script_Fn)d.hooks {
+			if fn != 0 {ws.hooks.unpin(ws.hooks.data, fn)}
+		}
+	}
+	d.hooks = {}
+}
+
 @(private)
-free_effect_def :: proc(d: ^Effect_Def) {
+free_effect_def :: proc(ws: ^World_State, d: ^Effect_Def) {
+	unpin_effect_hooks(ws, d)
+	delete(d.behavior)
 	delete(d.name)
 	delete(d.resist)
 	delete(d.nostack)

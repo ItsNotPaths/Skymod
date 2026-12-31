@@ -132,18 +132,23 @@ count_down :: proc(vm: ^VM, timers: ^map[script.Form_ID]worldstate.Update_Timers
 
 // tick_effects runs the effects' clocks (worldstate.advance_effect). An ended effect whose
 // OnEffectFinish went out, and whose instance's state no longer ticks, leaves (mydocs/script-api.md
-// section 3).
+// section 3). A behavior's on_start runs before its effect's first step, on_tick and on_finish after it.
 tick_effects :: proc(vm: ^VM, ws: ^worldstate.World_State, dt: f32) {
 	gone := make([dynamic]script.Form_ID, context.temp_allocator)
 	c := vm.ctx
+	claim_landed(vm)
+	behaving := behaving(vm)
+	start_behaviors(vm, behaving)
 	for h, e in ws.effects {
 		if int(e.elapsed + dt) != int(e.elapsed) {script.recheck_effect(&c, h)} // each second
 		if worldstate.advance_effect(ws, vm.ctx.db, h, dt) {script.check_death(&c, e.target, e.caster)}
 		if e.finished && !ticking(vm, h) {append(&gone, h)}
 	}
+	tick_behaviors(vm, behaving, dt)
 	for h in gone {
 		detach(vm, h)
 		worldstate.forget_scripts(ws, h)
+		drop_fx_state(vm, h)
 		worldstate.remove_effect(ws, h)
 	}
 	sync_refs(vm)

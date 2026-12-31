@@ -34,6 +34,7 @@ CONTENT_DIRS := [Content]string{.Effects = "effects", .Spells = "spells", .Power
 set_script_dirs :: proc(vm: ^VM, dirs: []string) {
 	free_script_index(vm)
 	vm.scripts = make(map[string][dynamic]Script_Layer)
+	vm.behavior_files = make(map[string][dynamic]Script_Layer)
 	for &index in vm.content {index = make(map[string][dynamic]Script_Layer)}
 	for dir in dirs {
 		index_layers(&vm.scripts, dir)
@@ -41,11 +42,15 @@ set_script_dirs :: proc(vm: ^VM, dirs: []string) {
 			d, _ := filepath.join({dir, sub}, context.temp_allocator)
 			index_layers(&vm.content[kind], d)
 		}
+		behaviors, _ := filepath.join({dir, "behaviors"}, context.temp_allocator)
+		index_layers(&vm.behavior_files, behaviors, nested = true)
 	}
 }
 
+// index_layers adds the .lua files of `dir` by lower-case name; with `nested`, its folders' too, as
+// "folder/name".
 @(private)
-index_layers :: proc(index: ^map[string][dynamic]Script_Layer, dir: string) {
+index_layers :: proc(index: ^map[string][dynamic]Script_Layer, dir: string, prefix := "", nested := false) {
 	infos, err := os.read_all_directory_by_path(dir, context.temp_allocator)
 	if err != nil {
 		return
@@ -53,7 +58,11 @@ index_layers :: proc(index: ^map[string][dynamic]Script_Layer, dir: string) {
 	// Name order puts foo.lua ahead of foo.patch.lua, so a mod's own patch lands on its own file.
 	slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {return a.name < b.name})
 	for fi in infos {
-		lower := strings.to_lower(fi.name, context.temp_allocator)
+		lower := strings.concatenate({prefix, strings.to_lower(fi.name, context.temp_allocator)}, context.temp_allocator)
+		if nested && fi.type == .Directory {
+			index_layers(index, fi.fullpath, strings.concatenate({lower, "/"}, context.temp_allocator), nested)
+			continue
+		}
 		patch := strings.has_suffix(lower, ".patch.lua")
 		if !patch && !strings.has_suffix(lower, ".lua") {
 			continue
@@ -72,6 +81,7 @@ index_layers :: proc(index: ^map[string][dynamic]Script_Layer, dir: string) {
 @(private)
 free_script_index :: proc(vm: ^VM) {
 	free_index(&vm.scripts)
+	free_index(&vm.behavior_files)
 	for &index in vm.content {free_index(&index)}
 }
 

@@ -82,6 +82,7 @@ Overlay :: struct {
 	projectiles:     [dynamic]Flight,              // projectiles that can still hit (projectiles.odin)
 	zones:           map[Form_ID]Zone,             // zone ref -> a volume made at runtime (zones.odin)
 	effects:         map[Form_ID]Active_Effect,    // effect handle -> a scripted magic effect on a target
+	effect_states:   map[Form_ID][dynamic]FX_Field, // effect handle -> its behavior's fx.state, as last saved
 	next_effect:     u32,                          // the last effect handle's counter
 	visuals:         map[u32]Visual,               // visual handle -> an effect the graphics seam draws (visuals.odin)
 	effects_on:      map[Form_ID][dynamic]Form_ID, // target -> its effect handles (the reverse of effects; not saved)
@@ -351,7 +352,7 @@ destroy :: proc(ws: ^World_State) {
 	delete(ws.power_defs)
 	for _, &d in ws.spell_defs {free_spell_def(&d)}
 	delete(ws.spell_defs)
-	for _, &d in ws.effect_defs {free_effect_def(&d)}
+	for _, &d in ws.effect_defs {free_effect_def(ws, &d)}
 	delete(ws.effect_defs)
 	for _, t in ws.tags {free_tags(t)}
 	delete(ws.tags)
@@ -458,6 +459,7 @@ init_overlay :: proc(o: ^Overlay) {
 	o.projectiles = make([dynamic]Flight)
 	o.zones = make(map[Form_ID]Zone)
 	o.effects = make(map[Form_ID]Active_Effect)
+	o.effect_states = make(map[Form_ID][dynamic]FX_Field)
 	o.effects_on = make(map[Form_ID][dynamic]Form_ID)
 }
 
@@ -581,6 +583,8 @@ destroy_overlay :: proc(o: ^Overlay) {
 	delete(o.projectiles)
 	delete(o.zones)
 	delete(o.effects)
+	for _, fields in o.effect_states {free_fx_fields(fields)}
+	delete(o.effect_states)
 	for _, &list in o.effects_on {delete(list)}
 	delete(o.effects_on)
 	o^ = {}

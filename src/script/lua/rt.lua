@@ -13,6 +13,7 @@ local item_def = __item_def
 local av_part, global_value = __av_part, __global
 local resolve_ref, make_zone, spawn_hazard = __resolve, __make_zone, __spawn_hazard
 local method_kind, condition, native_condition = __method_kind, __condition, __native_condition
+local add_hook, clear_hooks = __add_hook, __clear_hooks
 local None = None
 local lower, format, fmod = string.lower, string.format, math.fmod
 local load_effect
@@ -1071,6 +1072,14 @@ function rt.guard(label, f, ...)
   return ok
 end
 
+-- rt.call_hook is how the engine runs a pinned hook or behavior callback: under the budget, giving its
+-- result. An error warns once per label and gives nil.
+function rt.call_hook(label, f, ...)
+  local ok, res = budgeted(label, "hook", f, ...)
+  if ok then return res end
+  warn_once("hook:" .. label, label .. ": " .. tostring(res))
+end
+
 -- rt.procedure runs one tick of a package procedure a mod wrote: `Procedure(actor, dt, ...inputs)` on
 -- the class named like the PNAM. It returns "running", "done" or "failed", then where to walk (a
 -- ref or a vec3, or nothing to stand) and a gait ("walk", "jog", "run", "fastwalk").
@@ -1167,9 +1176,7 @@ end
 
 local starting        -- during game start: { forms = attached, fresh = those that run OnInit }
 local game_loading = false
-local hooks = {} -- rt.hook's, in order: { name =, <kind> = fn, ... } (HOOK_KINDS)
-local core_set = {} -- a mod's replacement for a core hook, by name; false removes it
-local add_core_hooks, hook_entry -- (below rt.hook)
+local resist -- the core Resist hook (above rt.hook)
 
 local function send_now(form, name)
   for _, inst in ipairs(ordered[form] or {}) do rt.event(inst, name) end
@@ -1198,7 +1205,8 @@ end
 -- defers OnInit; rt.start_end sends OnGameLoaded to every form attached, then OnInit to the new ones.
 -- rt.actor_value works only inside OnGameLoaded.
 function rt.start_begin()
-  hooks, core_set = {}, {}
+  clear_hooks()
+  add_hook("Resist", { magichit = resist }, true)
   rt.load_effects()
   starting = { forms = {}, fresh = {} }
 end
@@ -1208,7 +1216,6 @@ function rt.start_end()
   starting = nil
   game_loading = true
   for i = 0, #s.forms - 1 do send_now(s.forms[i], "OnGameLoaded") end
-  add_core_hooks()
   game_loading = false
   for i = 0, #s.fresh - 1 do send_now(s.fresh[i], "OnInit") end
 end
@@ -1236,6 +1243,8 @@ end
 --                                           -- return false and it does not start; change the parts
 --                                           -- e.m and e.d, and set tunables (e.taken = ...). An
 --                                           -- effect never starts another: a spell names all its effects
+--   behavior = "magic/cloak"                -- a behavior module (behaviors.odin): its on_land, on_start,
+--                                           -- on_tick, on_finish and on_hit run for each copy, with fx
 --   script = "Name" | { "Name", Prop = value }  -- a moment script and its properties, or a list of
 --                                              -- them; it switches the effect with self:SetActive(bool)
 -- AV formulas are per tick, in t, m, d, the tunables and reads by the naming rule
@@ -1247,14 +1256,13 @@ function rt.effect(def) return def end
 -- rt.ref(name) is the form "File.esm:012FCD" or an editor id names, for a property that holds a form.
 rt.ref = __ref
 
-local own_hooks = {} -- lower effect name -> its own hooks, as a hook entry (rt.load_effects)
-
 -- rt.global.<Name> is a GLOB's value by editor id: the naming rule's global.<Name>.
 rt.global = setmetatable({}, { __index = function(_, name) return global_value(name) end })
 
 -- rt.hook(name, { <kind> = function(ctx) end, ... }) adds a hook, or replaces the one called
--- `name` (in any case) in its place; rt.hook(name, nil) removes it. Each kind runs at one engine
--- moment:
+-- `name` (in any case) in its place; rt.hook(name, nil) removes it. With tags = { "magic.fire", ... }
+-- it runs only where each tag is on the source, or on the target of a hit; for magichit on the effect or
+-- the target, since a spell has the tags of all its effects. Each kind runs at one engine moment:
 --   magiccost   a spell is cast (part cost, in Magicka)
 --   magichit    an effect lands, from any source, before the effect's own hooks (effect; parts m, d)
 --   meleecost   a melee swing starts (power, bash; part cost, in Stamina)
@@ -1278,7 +1286,9 @@ rt.global = setmetatable({}, { __index = function(_, name) return global_value(n
 -- resist is the core Resist hook: a hostile effect's power, cut by each resistance of the target
 -- up to its ResistCap. Resist Magic, then the effect's own (GetResistance); a poison's by
 -- PoisonResist alone; a disease's not here (disease-resistance).
-local function resist(e)
+-- It runs after every mod's hook, so resistance has the last say, as in vanilla. rt.hook("Resist", ...)
+-- replaces it there; nil removes it.
+resist = function(e)
   local src = e.source
   if not e.effect:HasTag("hostile") then return end
   if src and (src:HasTag("ignore_resist") or src:HasTag("disease")) then return end
@@ -1294,129 +1304,9 @@ local function resist(e)
   if own ~= "" and own ~= "MagicResist" then e.m.mult = e.m.mult * keep(own) end
 end
 
--- CORE_HOOKS run after every mod's, so resistance has the last say, as in vanilla. rt.hook with a
--- core hook's name replaces it there; nil removes it.
-local CORE_HOOKS = { { name = "Resist", magichit = resist } }
-
--- GENERIC is the generic kind each kind also runs: action as any of them starts, hit as any lands.
-local GENERIC = {
-  magiccost = "action", meleecost = "action", archcost = "action",
-  magichit = "hit", meleehit = "hit", archhit = "hit", armorhit = "hit",
-}
-local HOOK_KINDS = { "magiccost", "magichit", "meleecost", "archcost", "meleehit", "archhit", "armorhit", "action", "hit" }
-
-hook_entry = function(name, def)
-  local h = { name = name }
-  for _, kind in ipairs(HOOK_KINDS) do h[kind] = def[kind] end
-  return h
-end
-
-add_core_hooks = function()
-  for i = 0, #CORE_HOOKS - 1 do
-    local core = CORE_HOOKS[i]
-    local def = core_set[core.name]
-    if def == nil then def = core end
-    if def then hooks[#hooks] = hook_entry(core.name, def) end
-  end
-end
-
 function rt.hook(name, def)
   if not game_loading then error("rt.hook outside OnGameLoaded", 2) end
-  local lname = name:lower()
-  for i = 0, #CORE_HOOKS - 1 do
-    if CORE_HOOKS[i].name:lower() == lname then
-      core_set[CORE_HOOKS[i].name] = def or false
-      return
-    end
-  end
-  for i = 0, #hooks - 1 do
-    if hooks[i].name:lower() == lname then
-      if def then
-        hooks[i] = hook_entry(name, def)
-      else
-        for j = i, #hooks - 1 do hooks[j] = hooks[j + 1] end
-      end
-      return
-    end
-  end
-  if def then hooks[#hooks] = hook_entry(name, def) end
-end
-
--- run_entry runs one hook's `kind`, then its generic kind, on ctx: false when one stops it. A
--- broken one warns once and is passed over.
-local function run_entry(h, kind, ctx)
-  for _, fn in ipairs({ h[kind] or false, h[GENERIC[kind]] or false }) do
-    if fn then
-      local ok, res = pcall(fn, ctx)
-      if not ok then warn_once("hook " .. h.name, "hook " .. h.name .. ": " .. tostring(res)) end
-      if ok and res == false then return false end
-    end
-  end
-  return true
-end
-
--- run_hooks runs every hook's `kind` on ctx, which learns its kind: false when one stops it.
-local function run_hooks(kind, ctx)
-  ctx.kind = kind
-  for i = 0, #hooks - 1 do
-    if not run_entry(hooks[i], kind, ctx) then return false end
-  end
-  return true
-end
-
-local function part(value) return { value = value, add = 0, mult = 1 } end
-
--- settled is a part's number: set, else (value + add) * mult.
-local function settled(p) return p.set or (p.value + p.add) * p.mult end
-
--- rt.magic_hit(lname, actor, target, source, effect, m, d, tunables) runs the magichit hooks, then
--- the effect's land, which sees their m and d as its parts' values: its context, or false when it
--- does not start (worldstate.Hooks).
-function rt.magic_hit(lname, actor, target, source, effect, m, d, tunables)
-  local e = { actor = actor, target = target, source = source, effect = effect, m = part(m), d = part(d), global = rt.global }
-  for k, v in pairs(tunables) do e[k] = v end
-  if not run_hooks("magichit", e) then return false end
-  e.m, e.d = part(settled(e.m)), part(settled(e.d))
-  local own = own_hooks[lname]
-  if own and not run_entry(own, "magichit", e) then return false end
-  return e
-end
-
--- rt.magic_cost(actor, source, cost) runs the magiccost hooks: the context, or false when the cast
--- is refused.
-function rt.magic_cost(actor, source, cost)
-  local c = { actor = actor, source = source, cost = part(cost), global = rt.global }
-  if not run_hooks("magiccost", c) then return false end
-  return c
-end
-
--- rt.weapon_cost(actor, source, ranged, power, bash, cost) runs the archcost hooks for a shot, else
--- the meleecost hooks: the context, or false when the attack is refused.
-function rt.weapon_cost(actor, source, ranged, power, bash, cost)
-  local c = { actor = actor, source = source, power = power, bash = bash, cost = part(cost), global = rt.global }
-  if not run_hooks(ranged and "archcost" or "meleecost", c) then return false end
-  return c
-end
-
--- rt.weapon_hit(actor, target, source, ranged, power, sneak, bash) runs the archhit hooks for a
--- shot, else the meleehit hooks: the context with its parts, or false when the hit is stopped.
-function rt.weapon_hit(actor, target, source, ranged, power, sneak, bash)
-  local spells = {}
-  local h = {
-    actor = actor, target = target, source = source, power = power, sneak = sneak, bash = bash,
-    damage = part(), armor_pen = part(), crit_chance = part(), crit_damage = part(), power_mult = part(),
-    sneak_mult = part(), spells = spells, global = rt.global,
-  }
-  function h.apply(spell) spells[#spells] = type(spell) == "string" and rt.ref(spell) or spell end
-  if not run_hooks(ranged and "archhit" or "meleehit", h) then return false end
-  return h
-end
-
--- rt.armor_hit(actor, source) runs the armorhit hooks on one worn piece: its rating part.
-function rt.armor_hit(actor, source)
-  local a = { actor = actor, source = source, rating = part(), global = rt.global }
-  run_hooks("armorhit", a)
-  return a.rating
+  add_hook(name, def)
 end
 
 -- load_defs runs every definition file in a content folder, lowest priority first per name: a full
@@ -1445,20 +1335,11 @@ end
 -- the spells/, powers/ and items/ folders hold (they name effects and spells), for the engine, and
 -- adds each perk the perks/ folders hold as the hook of its name.
 function rt.load_effects()
-  own_hooks = {}
-  load_defs("effects", function(name, def)
-    if def.hooks then
-      for kind in pairs(def.hooks) do
-        if kind ~= "magichit" and kind ~= "hit" then warn("rt.effect " .. name .. ": hooks." .. kind .. " never runs; an effect's own hooks are magichit and hit") end
-      end
-      own_hooks[name] = hook_entry(name, def.hooks)
-    end
-    effect_def(name, def)
-  end)
+  load_defs("effects", effect_def)
   load_defs("spells", spell_def)
   load_defs("powers", power_def)
   load_defs("items", item_def)
-  load_defs("perks", function(name, def) hooks[#hooks] = hook_entry(name, def.hooks or {}) end)
+  load_defs("perks", function(name, def) add_hook(name, def.hooks or {}) end)
 end
 
 -- rt.perk(def) is a perk chain, in a perks/<name>.lua file that returns it (the name is the file's,

@@ -12,7 +12,8 @@ import "../../formats/esm"
 import "../../gamedb"
 import "../../worldstate"
 
-// save_scripts records every scripted form's changed members in ws.script_state. Call before
+// save_scripts records every scripted form's changed members in ws.script_state, and every live
+// fx.state in ws.effect_states. Call before
 // worldstate.save_to_file. Forms without instances now (unloaded cells) keep what the store holds.
 save_scripts :: proc(vm: ^VM) {
 	L := vm.L
@@ -20,6 +21,7 @@ save_scripts :: proc(vm: ^VM) {
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
+	save_fx_states(vm)
 	if !push_rt_fn(L, "save_vars") {return}
 	lua.pushlightuserdata(L, vm)
 	lua.pushcclosure(L, save_var, 1)
@@ -37,20 +39,54 @@ save_var :: proc "c" (L: ^lua.State) -> c.int {
 		worldstate.reset_script_state(vm.ctx.ws, form)
 		return 0
 	}
-	value: worldstate.Script_Value
-	if lua.istable(L, 4) {
-		arr := make([]worldstate.Script_Value, int(lua.tointeger(L, 5)))
-		for &e, i in arr {
-			lua.rawgeti(L, 4, lua.Integer(i))
-			e = saved_scalar(L, -1)
-			lua.pop(L, 1)
-		}
-		value = arr
-	} else {
-		value = saved_scalar(L, 4)
-	}
+	value := saved_array(L, 4, int(lua.tointeger(L, 5))) if lua.istable(L, 4) else saved_scalar(L, 4)
 	worldstate.add_script_var(vm.ctx.ws, form, {strings.clone(to_string(L, 2)), strings.clone(to_string(L, 3)), value})
 	return 0
+}
+
+// saved_value is the value at `idx` as a save holds it. ok=false for what a save cannot hold.
+@(private)
+saved_value :: proc(L: ^lua.State, idx: c.int) -> (v: worldstate.Script_Value, ok: bool) {
+	idx := lua.absindex(L, idx)
+	if !lua.istable(L, idx) {
+		if !can_save(L, idx) {return}
+		return saved_scalar(L, idx), true
+	}
+	n := 0
+	lua.pushnil(L)
+	for lua.next(L, idx) != 0 {
+		if !can_save(L, -1) {
+			lua.pop(L, 2)
+			return
+		}
+		n += 1
+		lua.pop(L, 1)
+	}
+	if n != int(lua.rawlen(L, idx)) {return} // it has other keys than 0 .. n-1
+	return saved_array(L, idx, n), true
+}
+
+@(private = "file")
+can_save :: proc(L: ^lua.State, idx: c.int) -> bool {
+	#partial switch lua.type(L, idx) {
+	case .BOOLEAN, .STRING: return true
+	case .NUMBER:           return !lua.isinteger(L, idx) || lua.tointeger(L, idx) == lua.Integer(i32(lua.tointeger(L, idx)))
+	case .USERDATA:
+		_, is_ref := ref_form(L, idx)
+		return is_ref || is_none(L, idx)
+	}
+	return false
+}
+
+@(private = "file")
+saved_array :: proc(L: ^lua.State, idx: c.int, n: int) -> worldstate.Script_Value {
+	arr := make([]worldstate.Script_Value, n)
+	for &e, i in arr {
+		lua.rawgeti(L, idx, lua.Integer(i))
+		e = saved_scalar(L, -1)
+		lua.pop(L, 1)
+	}
+	return arr
 }
 
 @(private = "file")
@@ -90,21 +126,16 @@ restore_var :: proc(vm: ^VM, form: script.Form_ID, v: worldstate.Script_Var) {
 	push_ref(L, form)
 	lua.pushstring(L, strings.clone_to_cstring(v.script, context.temp_allocator))
 	lua.pushstring(L, strings.clone_to_cstring(v.name, context.temp_allocator))
-	if arr, is_arr := v.value.([]worldstate.Script_Value); is_arr {
-		lua.createtable(L, c.int(len(arr)), 0)
-		for e, i in arr {
-			push_saved_scalar(L, e)
-			lua.rawseti(L, -2, lua.Integer(i))
-		}
-	} else {
-		push_saved_scalar(L, v.value)
-	}
+	push_saved_value(L, v.value)
 	if lua.pcall(L, 4, 0, 0) != 0 {log.errorf("lua: rt.restore_var: %s", to_string(L, -1))}
 }
 
-@(private = "file")
-push_saved_scalar :: proc(L: ^lua.State, v: worldstate.Script_Value) {
-	#partial switch x in v {
+// push_saved_value pushes a saved value, an array as a 0-based table.
+@(private)
+push_saved_value :: proc(L: ^lua.State, v: worldstate.Script_Value) {
+	switch x in v {
+	case []worldstate.Script_Value:
+		push_array(L, x, push_saved_value)
 	case bool:
 		lua.pushboolean(L, b32(x))
 	case i32:
@@ -121,12 +152,13 @@ push_saved_scalar :: proc(L: ^lua.State, v: worldstate.Script_Value) {
 }
 
 // reload_scripts rebuilds every instance after a save loads mid-session: the quests, aliases and
-// persistent refs, then the refs of the cells attached now.
+// persistent refs, then the refs of the cells attached now. An fx.state comes back on its first use.
 reload_scripts :: proc(vm: ^VM, db: ^gamedb.DB) -> int {
 	L := vm.L
 	top := lua.gettop(L)
 	if push_rt_fn(L, "reset") && lua.pcall(L, 0, 0, 0) != 0 {log.errorf("lua: rt.reset: %s", to_string(L, -1))}
 	lua.settop(L, top)
+	clear_fx_states(vm)
 	clear(&vm.ctx.ws.new_refs)
 	clear(&vm.ctx.ws.gone_refs)
 	clear(&vm.ctx.ws.refiles)

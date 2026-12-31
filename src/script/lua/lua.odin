@@ -24,18 +24,24 @@ import "core:log"
 import "core:strings"
 import lua "../../../vendor/lua"
 import script ".."
+import "../../worldstate"
 
 // VM binds a Lua state to the registry and an engine call-context (self/ws/db).
-// (hole lua-behaviors :tags (arch script magic) :sev struct) add a plain Lua behavior module registry inside this VM: pin module hooks with luaL_ref directly on engine structs (no own_hooks side table), add tag-filtered hooks, expose a clean sim-thread skymod.world API over worldstate verbs, and auto-save per-instance fx.state tables. Coexists with transpiled .pex rt.class scripts without breaking S4/S5 (mydocs/engine-refactor.md).
 VM :: struct {
-	L:            ^lua.State,
-	reg:          ^script.Registry,
-	ctx:          script.Call, // self/ws/db template; reg is filled by script.call()
-	host_context: runtime.Context, // captured per run so the "c"-callconv bridge can log/alloc
-	none_warned:  map[string]bool, // per-method log-once guard for None absorption (decision #2)
-	scripts:      map[string][dynamic]Script_Layer, // lowercase script name -> its files (loader.odin)
-	content:      [Content]map[string][dynamic]Script_Layer, // per content folder: lowercase name -> its files
-	steps:        [Event_Step]f32, // the last tick_begin's ms per step
+	L:                 ^lua.State,
+	reg:               ^script.Registry,
+	ctx:               script.Call, // self/ws/db template; reg is filled by script.call()
+	host_context:      runtime.Context, // captured per run so the "c"-callconv bridge can log/alloc
+	none_warned:       map[string]bool, // per-method log-once guard for None absorption (decision #2)
+	scripts:           map[string][dynamic]Script_Layer, // lowercase script name -> its files (loader.odin)
+	content:           [Content]map[string][dynamic]Script_Layer, // per content folder: lowercase name -> its files
+	steps:             [Event_Step]f32, // the last tick_begin's ms per step
+	behavior_files:    map[string][dynamic]Script_Layer, // behaviors/: module ID -> its files
+	behaviors:         map[string]Behavior_Hooks, // module ID -> its pinned callbacks, once loaded (behaviors.odin)
+	hooks:             [dynamic]Hook, // rt.hook's, world.hook's and the perks', in the order they run
+	fx_states:         map[script.Form_ID]c.int, // effect handle -> its live fx.state table, pinned
+	landed:            [dynamic]c.int, // fx.state tables of landings whose effect has not started yet
+	call_hook, global: worldstate.Script_Fn, // rt.call_hook and rt.global, pinned on first use
 }
 
 // UPVAL_VM is lua_upvalueindex(1) — the closure upvalue holding the ^VM. The
@@ -77,7 +83,7 @@ init :: proc(vm: ^VM, reg: ^script.Registry, ctx: script.Call) -> bool {
 	vm.reg = reg
 	vm.ctx = ctx
 	vm.ctx.quest_vars = {vm, quest_var}
-	if ctx.ws != nil {ctx.ws.hooks = {vm, run_magic_hit, run_magic_cost, run_weapon_cost, run_weapon_hit, run_armor_hit}}
+	if ctx.ws != nil {ctx.ws.hooks = {vm, run_magic_hit, run_magic_cost, run_weapon_cost, run_weapon_hit, run_armor_hit, unpin_effect_fn}}
 	vm.none_warned = make(map[string]bool)
 
 	// native_call(class, fn, ...) -> ret  — the one dispatch bridge. ^VM rides as
@@ -92,6 +98,7 @@ init :: proc(vm: ^VM, reg: ^script.Registry, ctx: script.Call) -> bool {
 	if !setup_rt(vm) {
 		return false
 	}
+	setup_world(vm)
 
 	return do_string(vm, PRELUDE)
 }
@@ -101,6 +108,7 @@ destroy :: proc(vm: ^VM) {
 	delete(vm.none_warned)
 	free_script_index(vm)
 	if vm.L != nil {
+		destroy_behaviors(vm)
 		lua.close(vm.L)
 		vm.L = nil
 	}

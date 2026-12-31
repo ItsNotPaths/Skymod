@@ -211,6 +211,7 @@ Saved_Anim_Reg :: struct {
 Saved_Effect :: struct {
 	handle: Form_ID,
 	effect: Active_Effect,
+	state:  []FX_Field,
 }
 
 Saved_Zone :: struct {
@@ -608,7 +609,10 @@ save_to_file :: proc(ws: ^World_State, path: string, m: Save_Manifest, bridge: ^
 	moves := make([dynamic]Saved_Move, 0, len(ws.pending_moves), context.temp_allocator)
 	for ref, move in ws.pending_moves {append(&moves, Saved_Move{ref, move})}
 	effects := make([dynamic]Saved_Effect, 0, len(ws.effects), context.temp_allocator)
-	for h, e in ws.effects {append(&effects, Saved_Effect{h, e})}
+	for h, e in ws.effects {
+		state, _ := ws.effect_states[h]
+		append(&effects, Saved_Effect{h, e, state[:]})
+	}
 	visuals := make([dynamic]Visual, 0, len(ws.visuals), context.temp_allocator)
 	for _, v in ws.visuals {append(&visuals, v)}
 	zones := make([dynamic]Saved_Zone, 0, len(ws.zones), context.temp_allocator)
@@ -1090,6 +1094,11 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 		if ok {
 			ws.effects[s.handle] = e
 			index_effect(ws, s.handle, e.target)
+			fields := make([dynamic]FX_Field, 0, len(s.state))
+			for f in s.state {
+				if value, vok := clone_value(f.value, remap, have_remap, rf); vok {append(&fields, FX_Field{strings.clone(f.name), value})}
+			}
+			set_effect_state(ws, s.handle, fields)
 		}
 	}
 	for a in body.anim_regs {
@@ -1300,7 +1309,10 @@ build_bridge :: proc(body: ^Save_Body, bridge: ^Form_Bridge) -> []Saved_Slot {
 	for f in body.projectiles {add_slot(&seen, f.ref);add_slot(&seen, f.shooter);add_slot(&seen, f.weapon)}
 	for s in body.zones {add_slot(&seen, s.ref);add_slot(&seen, s.zone.caster);add_slot(&seen, s.zone.spell);add_slot(&seen, s.zone.follow)}
 	for v in body.visuals {add_slot(&seen, v.form);add_slot(&seen, v.ref);add_slot(&seen, v.facing)}
-	for s in body.effects {add_slot(&seen, s.effect.effect);add_slot(&seen, s.effect.spell);add_slot(&seen, s.effect.target);add_slot(&seen, s.effect.caster)}
+	for s in body.effects {
+		add_slot(&seen, s.effect.effect);add_slot(&seen, s.effect.spell);add_slot(&seen, s.effect.target);add_slot(&seen, s.effect.caster)
+		for f in s.state {add_value_slots(&seen, f.value)}
+	}
 	for sc in body.scripts {
 		add_slot(&seen, sc.form)
 		for v in sc.vars {add_value_slots(&seen, v.value)}

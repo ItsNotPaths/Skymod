@@ -25,9 +25,42 @@ Active_Effect :: struct {
 	finished:  bool, // OnEffectFinish sent
 	motion:    Effect_Motion `cbor:"-"`, // a cache of effect_motion; not saved, so a mod update reaches old saves
 	tunables:  [MAX_TUNABLES]f32, // its definition's tunables as it landed (Effect_Def.tunables order)
+	phase:     Effect_Phase, // how far its behavior callbacks have run
+	landed:    i32 `cbor:"-"`, // the VM's handle of the fx.state its landing wrote, until it starts; 0 none
 }
 
-// (hole tunables-by-name :tags (magic save) :sev polish :needs (lua-behaviors)) a running effect saves its tunables by position: a mod update that adds or renames one shifts the values of effects running in an old save. Replaced by auto-saved fx.state in lua-behaviors.
+Effect_Phase :: enum u8 {
+	Landed,
+	Started,  // on_start ran
+	Finished, // on_finish ran
+}
+
+// FX_Field is one saved field of an effect's fx.state. Owned.
+FX_Field :: struct {
+	name:  string,
+	value: Script_Value,
+}
+
+// set_effect_state replaces the saved fx.state of an effect, taking ownership of `fields`.
+set_effect_state :: proc(ws: ^World_State, h: Form_ID, fields: [dynamic]FX_Field) {
+	drop_effect_state(ws, h)
+	if len(fields) > 0 {ws.effect_states[h] = fields} else {free_fx_fields(fields)}
+}
+
+@(private)
+drop_effect_state :: proc(ws: ^World_State, h: Form_ID) {
+	if fields, ok := ws.effect_states[h]; ok {free_fx_fields(fields)}
+	delete_key(&ws.effect_states, h)
+}
+
+@(private)
+free_fx_fields :: proc(fields: [dynamic]FX_Field) {
+	for f in fields {
+		delete(f.name)
+		free_script_value(f.value)
+	}
+	delete(fields)
+}
 
 // Effect_Motion is whether an effect's amount terms still change with time (effect_motion).
 Effect_Motion :: enum u8 {
@@ -221,6 +254,7 @@ remove_effect :: proc(ws: ^World_State, h: Form_ID) {
 			delete_key(&ws.effects_on, e.target)
 		}
 	}
+	drop_effect_state(ws, h)
 	delete_key(&ws.effects, h)
 }
 

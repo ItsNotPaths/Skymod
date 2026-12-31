@@ -64,6 +64,8 @@ setup_rt :: proc(vm: ^VM) -> bool {
 		{"__condition", rt_condition},
 		{"__make_zone", rt_zone},
 		{"__spawn_hazard", rt_spawn_hazard},
+		{"__add_hook", rt_add_hook},
+		{"__clear_hooks", rt_clear_hooks},
 	}
 	for h in hooks {
 		lua.pushlightuserdata(L, vm)
@@ -304,146 +306,197 @@ read_knobs :: proc(L: ^lua.State, owner, av: string, srcs: ^[dynamic]worldstate.
 	}
 }
 
-// run_magic_hit is worldstate.Hooks.magic_hit: rt.magic_hit runs the magichit hooks and the
-// effect's own, then its context gives back m, d and the tunables. def is nil for an effect
-// with no definition.
+// run_magic_hit is worldstate.Hooks.magic_hit: the magichit hooks run on m and d, then the definition's
+// own on_land and on_hit on what they made of them. The tunables come back last. def is nil for an
+// effect with no definition.
 @(private)
 run_magic_hit :: proc(data: rawptr, def: ^worldstate.Effect_Def, e: ^worldstate.Active_Effect) -> bool {
 	vm := cast(^VM)data
 	L := vm.L
+	own := def.hooks if def != nil else {}
+	has_own := own.on_land != 0 || own.on_hit != 0
+	forms := []script.Form_ID{e.effect, e.target} // not the spell: its tags are all its effects'
+	if !has_own && !any_hook(vm, .Magic_Hit, forms) {return true}
+
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
-	if !push_rt_fn(L, "magic_hit") {return true}
+	ctx := push_ctx(vm, .Magic_Hit, e.caster, e.spell)
+	set_ref(L, ctx, "target", e.target)
+	set_ref(L, ctx, "effect", e.effect)
+	if has_own { // what a behavior's fx has besides
+		set_ref(L, ctx, "caster", e.caster)
+		set_ref(L, ctx, "spell", e.spell)
+		set_num(L, ctx, "elapsed", 0)
+		lua.newtable(L)
+		lua.setfield(L, ctx, "state")
+	}
+	set_part(L, "m", e.magnitude)
+	set_part(L, "d", e.duration)
 	tunables := def.tunables[:] if def != nil else nil
-	lua.pushstring(L, strings.clone_to_cstring(strings.to_lower(def.name if def != nil else "", context.temp_allocator), context.temp_allocator))
-	for f in ([4]script.Form_ID{e.caster, e.target, e.spell, e.effect}) {push_value(L, f if f != 0 else nil)}
-	lua.pushnumber(L, lua.Number(e.magnitude))
-	lua.pushnumber(L, lua.Number(e.duration))
-	lua.createtable(L, 0, i32(len(tunables)))
-	for t, i in tunables {
-		lua.pushnumber(L, lua.Number(e.tunables[i]))
-		lua.setfield(L, -2, strings.clone_to_cstring(t.name, context.temp_allocator))
-	}
-	if lua.pcall(L, 8, 1, 0) != 0 {
-		log.errorf("lua: landing %X: %s", e.effect, to_string(L, -1))
-		return true // a broken hook does not keep the effect from starting
-	}
-	if !lua.istable(L, -1) {return false}
+	for t, i in tunables {set_num(L, ctx, strings.clone_to_cstring(t.name, context.temp_allocator), e.tunables[i])}
+
+	if !run_hooks(vm, .Magic_Hit, forms, ctx) {return false}
 	apply_part(L, "m", &e.magnitude)
 	apply_part(L, "d", &e.duration)
+	if has_own {
+		set_part(L, "m", e.magnitude)
+		set_part(L, "d", e.duration)
+		if own.on_land != 0 && !run_fn(vm, effect_label(vm, e.effect, "on_land"), own.on_land, ctx) {return false}
+		if own.on_hit != 0 && !run_fn(vm, effect_label(vm, e.effect, "on_hit"), own.on_hit, ctx) {return false}
+		apply_part(L, "m", &e.magnitude)
+		apply_part(L, "d", &e.duration)
+		keep_landed(vm, e, ctx)
+	}
 	for t, i in tunables {
-		if lua.getfield(L, -1, strings.clone_to_cstring(t.name, context.temp_allocator)) == i32(lua.TNUMBER) {e.tunables[i] = f32(lua.tonumber(L, -1))}
+		if lua.getfield(L, ctx, strings.clone_to_cstring(t.name, context.temp_allocator)) == i32(lua.TNUMBER) {e.tunables[i] = f32(lua.tonumber(L, -1))}
 		lua.pop(L, 1)
 	}
 	return true
 }
 
-// run_magic_cost is worldstate.Hooks.magic_cost: rt.magic_cost runs the magiccost hooks on `cost`.
-// False refuses the cast.
+// run_magic_cost is worldstate.Hooks.magic_cost: the magiccost hooks run on `cost`. False refuses the
+// cast.
 @(private)
 run_magic_cost :: proc(data: rawptr, caster, spell: worldstate.Form_ID, cost: ^f32) -> bool {
 	vm := cast(^VM)data
-	L := vm.L
-	top := lua.gettop(L)
-	defer lua.settop(L, top)
-	if !push_rt_fn(L, "magic_cost") {return true}
-	push_value(L, caster if caster != 0 else nil)
-	push_value(L, spell if spell != 0 else nil)
-	lua.pushnumber(L, lua.Number(cost^))
-	if lua.pcall(L, 3, 1, 0) != 0 {
-		log.errorf("lua: magiccost hooks: %s", to_string(L, -1))
-		return true
-	}
-	if !lua.istable(L, -1) {return false}
-	apply_part(L, "cost", cost)
-	return true
+	forms := []script.Form_ID{spell}
+	if !any_hook(vm, .Magic_Cost, forms) {return true}
+	top := lua.gettop(vm.L)
+	defer lua.settop(vm.L, top)
+	ctx := push_ctx(vm, .Magic_Cost, caster, spell)
+	return run_cost_hooks(vm, .Magic_Cost, forms, ctx, cost)
 }
 
-// run_weapon_cost is worldstate.Hooks.weapon_cost: rt.weapon_cost runs the meleecost or archcost
-// hooks on an attack's Stamina `cost`. False refuses it.
+// run_weapon_cost is worldstate.Hooks.weapon_cost: the meleecost or archcost hooks run on an attack's
+// Stamina `cost`. False refuses it.
 @(private)
-run_weapon_cost :: proc(data: rawptr, actor, weapon: worldstate.Form_ID, kind: combat.Attack_Kind, ranged: bool, cost: ^f32) -> bool {
+run_weapon_cost :: proc(data: rawptr, actor, weapon: worldstate.Form_ID, attack: combat.Attack_Kind, ranged: bool, cost: ^f32) -> bool {
 	vm := cast(^VM)data
-	L := vm.L
-	top := lua.gettop(L)
-	defer lua.settop(L, top)
-	if !push_rt_fn(L, "weapon_cost") {return true}
-	push_value(L, actor if actor != 0 else nil)
-	push_value(L, weapon if weapon != 0 else nil)
-	lua.pushboolean(L, b32(ranged))
-	lua.pushboolean(L, b32(.Power in kind))
-	lua.pushboolean(L, b32(.Bash in kind))
-	lua.pushnumber(L, lua.Number(cost^))
-	if lua.pcall(L, 6, 1, 0) != 0 {
-		log.errorf("lua: weapon cost hooks: %s", to_string(L, -1))
-		return true
-	}
-	if !lua.istable(L, -1) {return false}
-	apply_part(L, "cost", cost)
+	kind: Hook_Kind = .Arch_Cost if ranged else .Melee_Cost
+	forms := []script.Form_ID{weapon}
+	if !any_hook(vm, kind, forms) {return true}
+	top := lua.gettop(vm.L)
+	defer lua.settop(vm.L, top)
+	ctx := push_ctx(vm, kind, actor, weapon)
+	set_attack_kind(vm.L, ctx, attack)
+	return run_cost_hooks(vm, kind, forms, ctx, cost)
+}
+
+@(private = "file")
+run_cost_hooks :: proc(vm: ^VM, kind: Hook_Kind, forms: []script.Form_ID, ctx: c.int, cost: ^f32) -> bool {
+	set_part(vm.L, "cost", cost^)
+	run_hooks(vm, kind, forms, ctx) or_return
+	apply_part(vm.L, "cost", cost)
 	return true
 }
 
-// run_weapon_hit is worldstate.Hooks.weapon_hit: rt.weapon_hit runs the meleehit or archhit hooks,
-// which fill the attack's parts and name the spells it puts on the target. False stops the hit.
+// run_weapon_hit is worldstate.Hooks.weapon_hit: the meleehit or archhit hooks fill the attack's parts
+// and name the spells it puts on the target. False stops the hit.
 @(private)
 run_weapon_hit :: proc(data: rawptr, a: ^combat.Attack, ranged: bool, spells: ^[dynamic]worldstate.Form_ID) -> bool {
 	vm := cast(^VM)data
 	L := vm.L
+	kind: Hook_Kind = .Arch_Hit if ranged else .Melee_Hit
+	forms := []script.Form_ID{a.weapon, a.target}
+	if !any_hook(vm, kind, forms) {return true}
+
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
-	if !push_rt_fn(L, "weapon_hit") {return true}
-	for f in ([3]worldstate.Form_ID{a.attacker, a.target, a.weapon}) {push_value(L, f if f != 0 else nil)}
-	lua.pushboolean(L, b32(ranged))
-	for k in ([3]combat.Attack_Kind{{.Power}, {.Sneak}, {.Bash}}) {lua.pushboolean(L, b32(k <= a.kind))}
-	if lua.pcall(L, 7, 1, 0) != 0 {
-		log.errorf("lua: weapon hit hooks: %s", to_string(L, -1))
-		return true
+	ctx := push_ctx(vm, kind, a.attacker, a.weapon)
+	set_ref(L, ctx, "target", a.target)
+	set_attack_kind(L, ctx, a.kind)
+	parts := [?]struct {key: cstring, part: ^combat.Part}{
+		{"damage", &a.damage},
+		{"armor_pen", &a.armor_pen},
+		{"crit_chance", &a.crit_chance},
+		{"crit_damage", &a.crit_damage},
+		{"power_mult", &a.power_mult},
+		{"sneak_mult", &a.sneak_mult},
 	}
-	if !lua.istable(L, -1) {return false}
-	get_part(L, "damage", &a.damage)
-	get_part(L, "armor_pen", &a.armor_pen)
-	get_part(L, "crit_chance", &a.crit_chance)
-	get_part(L, "crit_damage", &a.crit_damage)
-	get_part(L, "power_mult", &a.power_mult)
-	get_part(L, "sneak_mult", &a.sneak_mult)
-	if lua.getfield(L, -1, "spells") == i32(lua.TTABLE) {
+	for p in parts {set_part(L, p.key)}
+	lua.newtable(L)
+	lua.pushlightuserdata(L, vm)
+	lua.pushvalue(L, -2)
+	lua.pushcclosure(L, hook_apply, 2)
+	lua.setfield(L, ctx, "apply")
+	lua.setfield(L, ctx, "spells")
+
+	run_hooks(vm, kind, forms, ctx) or_return
+	for p in parts {get_part(L, p.key, p.part)}
+	if lua.getfield(L, ctx, "spells") == i32(lua.TTABLE) {
 		for i in 0 ..< lua.Integer(lua.rawlen(L, -1)) {
 			lua.rawgeti(L, -1, i)
 			if f, ok := ref_form(L, -1); ok {append(spells, f)}
 			lua.pop(L, 1)
 		}
 	}
-	lua.pop(L, 1)
 	return true
 }
 
-// run_armor_hit is worldstate.Hooks.armor_hit: rt.armor_hit runs the armorhit hooks on one worn
-// piece's rating.
+// hook_apply is h.apply(spell): it adds a spell, by name or a form, to h.spells (upvalue 2).
+@(private = "file")
+hook_apply :: proc "c" (L: ^lua.State) -> c.int {
+	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
+	context = vm.host_context
+	spell := named_form(vm, 1)
+	if spell == 0 {return 0}
+	push_ref(L, spell)
+	lua.rawseti(L, upvalueindex(2), lua.Integer(lua.rawlen(L, upvalueindex(2))))
+	return 0
+}
+
+// named_form is the form at `idx`: a ref, a script instance's, or the one a string names
+// (worldstate.form_by_name). 0 for none.
+@(private)
+named_form :: proc(vm: ^VM, idx: c.int) -> script.Form_ID {
+	form: script.Form_ID
+	if lua.type(vm.L, idx) == .STRING {
+		form, _ = worldstate.form_by_name(vm.ctx.ws, vm.ctx.db, to_string(vm.L, idx))
+	} else {
+		form, _ = papyrus_form(vm.L, idx)
+	}
+	return form
+}
+
+// run_armor_hit is worldstate.Hooks.armor_hit: the armorhit hooks run on one worn piece's rating.
 @(private)
 run_armor_hit :: proc(data: rawptr, wearer, item: worldstate.Form_ID, rating: ^combat.Part) {
 	vm := cast(^VM)data
-	L := vm.L
-	top := lua.gettop(L)
-	defer lua.settop(L, top)
-	if !push_rt_fn(L, "armor_hit") {return}
-	push_value(L, wearer)
-	push_value(L, item)
-	if lua.pcall(L, 2, 1, 0) != 0 {
-		log.errorf("lua: armorhit hooks: %s", to_string(L, -1))
-		return
-	}
-	if lua.istable(L, -1) {read_part(L, rating)}
+	forms := []script.Form_ID{item}
+	if !any_hook(vm, .Armor_Hit, forms) {return}
+	top := lua.gettop(vm.L)
+	defer lua.settop(vm.L, top)
+	ctx := push_ctx(vm, .Armor_Hit, wearer, item)
+	set_part(vm.L, "rating")
+	run_hooks(vm, .Armor_Hit, forms, ctx)
+	get_part(vm.L, "rating", rating)
 }
 
-// apply_part makes `v` what the part `key` of the table on top of the stack says of it, from the
-// part's value when it has one (rt.magic_hit settles m and d before the effect's own hooks).
+@(private = "file")
+set_attack_kind :: proc(L: ^lua.State, ctx: c.int, kind: combat.Attack_Kind) {
+	for k in ([3]struct {key: cstring, bit: combat.Attack_Kind}{{"power", {.Power}}, {"sneak", {.Sneak}}, {"bash", {.Bash}}}) {
+		lua.pushboolean(L, b32(k.bit <= kind))
+		lua.setfield(L, ctx, k.key)
+	}
+}
+
+// set_part puts a fresh part { value, add = 0, mult = 1 } in the table on top of the stack.
+@(private = "file")
+set_part :: proc(L: ^lua.State, key: cstring, value: Maybe(f32) = nil) {
+	lua.createtable(L, 0, 4)
+	part := lua.gettop(L)
+	if v, ok := value.?; ok {set_num(L, part, "value", v)}
+	set_num(L, part, "add", 0)
+	set_num(L, part, "mult", 1)
+	lua.setfield(L, -2, key)
+}
+
+// apply_part makes `v` what the part `key` of the table on top of the stack says of it, from the part's
+// value, which a hook may have changed.
 @(private = "file")
 apply_part :: proc(L: ^lua.State, key: cstring, v: ^f32) {
-	if lua.getfield(L, -1, key) != i32(lua.TTABLE) {
-		lua.pop(L, 1)
-		return
-	}
 	defer lua.pop(L, 1)
+	if lua.getfield(L, -1, key) != i32(lua.TTABLE) {return}
 	if lua.getfield(L, -1, "value") == i32(lua.TNUMBER) {v^ = f32(lua.tonumber(L, -1))}
 	lua.pop(L, 1)
 	p := combat.KEEP
@@ -490,13 +543,7 @@ rt_spell_def :: proc "c" (L: ^lua.State) -> c.int {
 	src.form, src.display, src.use = field_str(L, 2, "form"), field_str(L, 2, "name"), field_str(L, 2, "use")
 	src.cost = field_num(L, 2, "cost")
 	read_shape(L, 2, &src)
-	tags := make([dynamic]string, context.temp_allocator)
-	if lua.getfield(L, 2, "tags") == i32(lua.TTABLE) {
-		lua.pushnil(L)
-		for lua.next(L, -2) != 0 {append(&tags, to_string(L, -1)); lua.pop(L, 1)}
-	}
-	lua.pop(L, 1)
-	src.tags, src.entries = tags[:], read_applies(L, 2)
+	src.tags, src.entries = read_tags(L, 2), read_applies(L, 2)
 	worldstate.set_spell_def(vm.ctx.ws, vm.ctx.db, src)
 	return 0
 }
@@ -529,6 +576,20 @@ read_shape :: proc(L: ^lua.State, t: c.int, src: ^worldstate.Spell_Def_Src) {
 	src.body.place = bool(lua.toboolean(L, -1))
 	lua.pop(L, 2)
 	src.lasts, src.anchor = field_str(L, s, "lasts"), field_str(L, s, "anchor")
+}
+
+// read_tags reads the table at `t`'s `tags`: a list, or one tag as a string. Temp-allocated.
+@(private)
+read_tags :: proc(L: ^lua.State, t: c.int) -> []string {
+	defer lua.pop(L, 1)
+	tags := make([dynamic]string, context.temp_allocator)
+	#partial switch lua.Type(lua.getfield(L, t, "tags")) {
+	case .STRING: append(&tags, to_string(L, -1))
+	case .TABLE:
+		lua.pushnil(L)
+		for lua.next(L, -2) != 0 {append(&tags, to_string(L, -1)); lua.pop(L, 1)}
+	}
+	return tags[:]
 }
 
 // read_applies reads the table at `t`'s `applies`: { { "EffectName", m =, d =, area =, hits = }, ... }.
@@ -606,13 +667,7 @@ rt_item_def :: proc "c" (L: ^lua.State) -> c.int {
 	context = vm.host_context
 	src := worldstate.Item_Def_Src{name = to_string(L, 1)}
 	src.form, src.use, src.casts = field_str(L, 2, "form"), field_str(L, 2, "use"), field_str(L, 2, "casts")
-	tags := make([dynamic]string, context.temp_allocator)
-	if lua.getfield(L, 2, "tags") == i32(lua.TTABLE) {
-		lua.pushnil(L)
-		for lua.next(L, -2) != 0 {append(&tags, to_string(L, -1)); lua.pop(L, 1)}
-	}
-	lua.pop(L, 1)
-	src.tags, src.entries = tags[:], read_applies(L, 2)
+	src.tags, src.entries = read_tags(L, 2), read_applies(L, 2)
 	worldstate.set_item_def(vm.ctx.ws, vm.ctx.db, src)
 	return 0
 }
@@ -634,10 +689,9 @@ rt_av_part :: proc "c" (L: ^lua.State) -> c.int {
 rt_effect_def :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
-	src := worldstate.Effect_Def_Src{name = to_string(L, 1)}
+	src := worldstate.Effect_Def_Src{name = to_string(L, 1), behavior = field_str(L, 2, "behavior"), tags = read_tags(L, 2)}
 	terms := make([dynamic]worldstate.Effect_Src, context.temp_allocator)
 	defaults := make([dynamic]worldstate.Tunable, context.temp_allocator)
-	tags := make([dynamic]string, context.temp_allocator)
 	scripts := make([dynamic]esm.Script_Attach, context.temp_allocator)
 	lua.pushnil(L)
 	for lua.next(L, 2) != 0 {
@@ -645,13 +699,11 @@ rt_effect_def :: proc "c" (L: ^lua.State) -> c.int {
 		switch {
 		case key == "form": src.form = to_string(L, -1)
 		case key == "resist": src.resist = to_string(L, -1)
-		case key == "hooks": // Lua keeps them (rt.magic_hit)
+		case key == "tags" || key == "behavior": // read above
+		case key == "hooks": // pinned below
 		case key == "stack": src.stack = to_string(L, -1)
 		case key == "nostack": src.nostack = to_string(L, -1)
 		case key == "taper": src.taper = to_string(L, -1)
-		case key == "tags":
-			lua.pushnil(L)
-			for lua.next(L, -2) != 0 {append(&tags, to_string(L, -1)); lua.pop(L, 1)}
 		case key == "script": read_moments(L, &scripts)
 		case (key == "av" || key == "caster") && lua.istable(L, -1): read_avs(L, src.name, &terms, key == "caster")
 		case lua.type(L, -1) == .NUMBER: append(&defaults, worldstate.Tunable{key, f32(lua.tonumber(L, -1))})
@@ -659,8 +711,12 @@ rt_effect_def :: proc "c" (L: ^lua.State) -> c.int {
 		}
 		lua.pop(L, 1)
 	}
-	src.terms, src.defaults, src.tags, src.scripts = terms[:], defaults[:], tags[:], scripts[:]
-	worldstate.set_effect_def(vm.ctx.ws, vm.ctx.db, src)
+	src.terms, src.defaults, src.scripts = terms[:], defaults[:], scripts[:]
+	form, ok := worldstate.set_effect_def(vm.ctx.ws, vm.ctx.db, src)
+	if !ok {return 0}
+	hooks := pin_effect_hooks(vm, src.name, src.behavior, 2)
+	def := &vm.ctx.ws.effect_defs[form]
+	def.hooks = hooks
 	return 0
 }
 
