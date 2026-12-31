@@ -5,10 +5,10 @@ package worldstate
 
 import "../formid"
 import "../formula"
-import "../recordstore"
+import ink "../inklib/bindings"
 
 Content_DB :: struct {
-	records:        ^recordstore.Store,             // borrowed; nil when unused
+	records:        ^ink.State,                     // borrowed; nil when unused
 	effect_defs:    map[Form_ID]Effect_Def,         // form -> its effect (effect_defs.odin)
 	spell_defs:     map[Form_ID]Spell_Def,          // form -> its spell (spell_defs.odin)
 	power_defs:     map[Form_ID]Power_Def,          // form -> its power or shout (power_defs.odin)
@@ -70,7 +70,7 @@ destroy_content :: proc(c: ^Content_DB, hooks: ^Hooks = nil) {
 	c^ = {}
 }
 
-// reset_content puts the definitions back to the defaults and keeps the record store.
+// reset_content puts the definitions back to the defaults and keeps the records.
 reset_content :: proc(c: ^Content_DB, hooks: ^Hooks = nil) {
 	records := c.records
 	destroy_content(c, hooks)

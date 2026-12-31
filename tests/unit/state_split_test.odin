@@ -10,8 +10,8 @@ import "core:testing"
 import "../../src/formats/esm"
 import "../../src/formid"
 import "../../src/gamedb"
+import ink "../../src/inklib/bindings"
 import "../../src/magicphys"
-import rs "../../src/recordstore"
 import "../../src/script"
 import slua "../../src/script/lua"
 import "../../src/worldstate"
@@ -117,24 +117,33 @@ fill_sim :: proc(ws: ^worldstate.World_State) {
 @(test)
 test_state_split_content_stands_alone :: proc(t: ^testing.T) {
 	expect_no_leaks(t, proc(t: ^testing.T) {
-		schema, _ := rs.compile_schema({{name = "spell", fields = {{name = "cost", type = .Int}}}})
-		defer rs.destroy_schema(schema)
-		store := rs.make_store(schema)
-		defer rs.destroy_store(store)
-		err := rs.load_mod(store, "base", nil, {{name = "defs.jsonl", text = transmute([]byte)string(`{"op":"define","kind":"spell","id":"bolt","cost":5}`)}})
-		testing.expectf(t, err == nil, "load a record: %v", err)
-		bolt :: proc(s: ^rs.Store) -> ^rs.Record {return rs.get_record(s, rs.kind_id(s.schema, "spell"), "bolt")}
+		cfg := ink.Config{mod_cap = 1, kind_cap = 1, record_cap = 8, entry_cap = 8, problem_cap = 4}
+		memory := make([]u8, ink.state_size(&cfg) + 16 * mem.Kilobyte)
+		defer delete(memory)
+		state: ^ink.State
+		testing.expect_value(t, ink.open(raw_data(memory), len(memory), &cfg, &state), ink.Result.Done)
+		testing.expect_value(t, ink.load_schema(state, `{"structs":[],"kinds":[{"name":"spell","fields":[{"name":"cost","type":"integer"}]}]}`), ink.Result.Done)
+		testing.expect_value(t, ink.add_mod(state, "base", `{"masters":[],"records":[{"verb":"define","kind":"spell","id":"bolt","cost":5}]}`), ink.Result.Done)
+		testing.expect_value(t, ink.merge(state), ink.Result.Done)
+		bolt_cost :: proc(state: ^ink.State) -> (cost: i64) {
+			record: ^ink.Record
+			value: ^ink.Value
+			ink.find(state, "spell", "bolt", &record)
+			ink.field(record, "cost", &value)
+			ink.integer(value, &cost)
+			return
+		}
 
 		c: worldstate.Content_DB
 		worldstate.init_content(&c)
 		expect_defaults(t, &c)
-		c.records = store
+		c.records = state
 		c.stolen_marks[CUP] = true
 		worldstate.reset_content(&c)
 		expect_defaults(t, &c)
-		testing.expect(t, c.records == store && bolt(c.records) != nil, "a reset keeps the record store")
+		testing.expect(t, c.records == state && bolt_cost(c.records) == 5, "a reset keeps the records")
 		worldstate.destroy_content(&c)
-		testing.expect(t, bolt(store) != nil, "the store belongs to its opener")
+		testing.expect(t, bolt_cost(state) == 5, "the state belongs to its opener")
 	})
 }
 

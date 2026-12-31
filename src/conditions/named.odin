@@ -1,7 +1,7 @@
 package conditions
 
 // Named conditions: a registry gives each predicate name a dense index, and a compiler turns CTDA
-// lists and record-store values into flat all/any/not trees. Names are read at load time only.
+// lists and inklib values into flat all/any/not trees. Names are read at load time only.
 
 import "base:runtime"
 import "core:fmt"
@@ -11,9 +11,7 @@ import "core:strings"
 import "core:sync"
 import "../formats/esm"
 import "../gamedb"
-import "../recordstore"
-
-// (hole condition-depth :tags (mods records) :sev gap) recordstore.MAX_DEPTH (4) stops a field at {"any":[leaf, leaf]}: a group in a group, or a not in a group, fails to parse as Too_Deep. compile_value takes any depth, so nested groups in a mod file need a higher limit there.
+import ink "../inklib/bindings"
 
 // ── registry ────────────────────────────────────────────────────────────────────────────────────
 
@@ -122,7 +120,7 @@ Expr_Node :: struct {
 }
 
 // Compiled_Expr is a tree with its root at nodes[0]; no nodes means no conditions, which passes.
-// Leaf texts are borrowed: the conditions or the record store must outlive it.
+// Leaf texts are borrowed: the conditions or the loaded mods must outlive it.
 Compiled_Expr :: struct {
 	nodes: []Expr_Node,
 }
@@ -211,7 +209,7 @@ put_run :: proc(reg: ^Registry, nodes: ^[dynamic]Expr_Node, at: int, run: []game
 	}
 }
 
-// ── record-store values ─────────────────────────────────────────────────────────────────────────
+// ── inklib values ───────────────────────────────────────────────────────────────────────────────
 
 // Form_Resolver turns a record ID in a "param1", "param2", "global" or "ref" string into a form.
 Form_Resolver :: struct {
@@ -248,12 +246,15 @@ Compiler :: struct {
 	nodes:    [dynamic]Expr_Node,
 }
 
-// compile_value compiles {"all":[...]}, {"any":[...]}, {"not":x}, a leaf, or a list (an `all`).
-// A leaf needs "pred"; without "op" and "value" it tests `== 1`. An unknown predicate passes.
+// compile_value compiles a list (an `all` of its elements), or a struct of one of these shapes:
+//   {"groups":[...]} or {"items":[...]}, with "mode" "all" (the default) or "any"
+//   {"all":[...]}, {"any":[...]} or {"not":x}
+//   a leaf: it needs "pred", and tests `== 1` without "op" and "value"
+// "negate" inverts a struct. An unknown predicate passes. The schema refuses unknown keys.
 // The error is "" on success, and otherwise lives in the temp allocator.
 compile_value :: proc(
 	reg: ^Registry,
-	val: recordstore.Value,
+	val: ^ink.Value,
 	resolver: Form_Resolver = {},
 	allocator := context.allocator,
 ) -> (
@@ -271,77 +272,104 @@ compile_value :: proc(
 }
 
 @(private = "file")
-put_value :: proc(c: ^Compiler, at: int, val: recordstore.Value) -> (err: string) {
-	#partial switch v in val {
-	case []recordstore.Value:
-		return put_children(c, at, .All, v)
-	case []recordstore.KV:
-		if len(v) != 1 {return put_leaf(c, at, v)}
-		switch v[0].key {
-		case "all", "any":
-			items, ok := recordstore.as_array(v[0].val)
-			if !ok {return fmt.tprintf("%q needs a list", v[0].key)}
-			return put_children(c, at, .All if v[0].key == "all" else .Any, items)
-		case "not":
-			return put_children(c, at, .Not, {v[0].val})
-		}
-		return put_leaf(c, at, v)
+put_value :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
+	#partial switch ink.value_type(val) {
+	case .List:
+		return put_children(c, at, .All, val)
+	case .Struct:
+		return put_struct(c, at, val)
 	}
 	return "a condition must be an object or a list"
 }
 
 @(private = "file")
-put_children :: proc(c: ^Compiler, at: int, kind: Node_Kind, items: []recordstore.Value) -> (err: string) {
-	first := put_group(&c.nodes, at, kind, len(items))
-	for item, i in items {
-		err = put_value(c, first + i, item)
+put_struct :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
+	at := at
+	if flag := field_of(val, "negate"); flag != nil {
+		negate: bool
+		if ink.boolean(flag, &negate) != .Done {return `bad "negate"`}
+		if negate {at = put_group(&c.nodes, at, .Not, 1)}
+	}
+	shapes := 0
+	for key in ([]string{"groups", "items", "all", "any", "not", "pred"}) {
+		if field_of(val, key) != nil {shapes += 1}
+	}
+	if shapes > 1 {return "a condition object must have only one of groups, items, all, any, not, or pred"}
+	for key in ([]string{"groups", "items"}) {
+		list := field_of(val, key)
+		if list == nil {continue}
+		mode, ok := read_mode(val)
+		if !ok {return `"mode" must be "all" or "any"`}
+		return put_children(c, at, mode, list)
+	}
+	if list := field_of(val, "all"); list != nil {return put_children(c, at, .All, list)}
+	if list := field_of(val, "any"); list != nil {return put_children(c, at, .Any, list)}
+	if child := field_of(val, "not"); child != nil {
+		return put_value(c, put_group(&c.nodes, at, .Not, 1), child)
+	}
+	return put_leaf(c, at, val)
+}
+
+@(private = "file")
+put_children :: proc(c: ^Compiler, at: int, kind: Node_Kind, list: ^ink.Value) -> (err: string) {
+	count: u32
+	if ink.list_length(list, &count) != .Done {return "a condition group needs a list"}
+	first := put_group(&c.nodes, at, kind, int(count))
+	for i in 0 ..< count {
+		item: ^ink.Value
+		ink.list_item(list, i, &item)
+		err = put_value(c, first + int(i), item)
 		if err != "" {return}
 	}
 	return
 }
 
+@(private = "file", rodata)
+LEAF_KEYS := []string {
+	"pred", "op", "value", "global", "run_on", "ref", "param1", "param2", "param3", "text",
+	"swap", "use_aliases", "use_pack_data",
+}
+
 @(private = "file")
-put_leaf :: proc(c: ^Compiler, at: int, object: []recordstore.KV) -> (err: string) {
+put_leaf :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
 	name: string
 	leaf := Leaf{cond = {function = NO_OPCODE, value = 1, param3 = -1}}
-	for pair in object {
+	for key in LEAF_KEYS {
+		field := field_of(val, key)
+		if field == nil {continue}
 		ok: bool
-		switch pair.key {
+		switch key {
 		case "pred":
-			name, ok = recordstore.as_string(pair.val)
+			ok = ink.text(field, &name) == .Done
 		case "op":
-			leaf.op, ok = read_enum(&OP_NAMES, pair.val)
+			leaf.op, ok = read_enum(&OP_NAMES, field)
 		case "value":
-			value: f64
-			value, ok = recordstore.as_float(pair.val)
-			leaf.value = f32(value)
+			leaf.value, ok = read_number(field)
 		case "global":
-			leaf.global, ok = read_form(c.resolver, pair.val)
+			leaf.global, ok = read_form(c.resolver, field)
 			leaf.flags += {.Use_Global}
 		case "run_on":
-			leaf.run_on, ok = read_enum(&RUN_ON_NAMES, pair.val)
+			leaf.run_on, ok = read_enum(&RUN_ON_NAMES, field)
 		case "ref":
-			leaf.reference, ok = read_form(c.resolver, pair.val)
+			leaf.reference, ok = read_form(c.resolver, field)
 		case "param1":
-			leaf.param1, ok = read_form(c.resolver, pair.val)
+			leaf.param1, ok = read_form(c.resolver, field)
 		case "param2":
-			leaf.param2, ok = read_form(c.resolver, pair.val)
+			leaf.param2, ok = read_form(c.resolver, field)
 		case "param3":
 			param: i64
-			param, ok = recordstore.as_int(pair.val)
+			ok = ink.integer(field, &param) == .Done
 			leaf.param3 = i32(param)
 		case "text":
-			leaf.text, ok = recordstore.as_string(pair.val)
+			ok = ink.text(field, &leaf.text) == .Done
 		case "swap":
-			ok = read_flag(&leaf.flags, .Swap, pair.val)
+			ok = read_flag(&leaf.flags, .Swap, field)
 		case "use_aliases":
-			ok = read_flag(&leaf.flags, .Use_Aliases, pair.val)
+			ok = read_flag(&leaf.flags, .Use_Aliases, field)
 		case "use_pack_data":
-			ok = read_flag(&leaf.flags, .Use_Pack_Data, pair.val)
-		case:
-			return fmt.tprintf("unknown condition key %q", pair.key)
+			ok = read_flag(&leaf.flags, .Use_Pack_Data, field)
 		}
-		if !ok {return fmt.tprintf("bad %q: %v", pair.key, pair.val)}
+		if !ok {return fmt.tprintf("bad %q", key)}
 	}
 	if name == "" {return `a condition needs a "pred"`}
 
@@ -356,30 +384,62 @@ put_leaf :: proc(c: ^Compiler, at: int, object: []recordstore.KV) -> (err: strin
 	return
 }
 
+// field_of is nil when the field is unset.
 @(private = "file")
-read_enum :: proc(names: ^[$E]string, val: recordstore.Value) -> (e: E, ok: bool) {
-	text := recordstore.as_string(val) or_return
+field_of :: proc(val: ^ink.Value, key: string) -> (field: ^ink.Value) {
+	ink.struct_field(val, key, &field)
+	return
+}
+
+@(private = "file")
+read_mode :: proc(group: ^ink.Value) -> (mode: Node_Kind, ok: bool) {
+	field := field_of(group, "mode")
+	if field == nil {return .All, true}
+	name: string
+	ink.text(field, &name)
+	switch name {
+	case "all":
+		return .All, true
+	case "any":
+		return .Any, true
+	}
+	return
+}
+
+@(private = "file")
+read_enum :: proc(names: ^[$E]string, val: ^ink.Value) -> (e: E, ok: bool) {
+	text: string
+	if ink.text(val, &text) != .Done {return}
 	for name, member in names {
 		if name == text {return member, true}
 	}
 	return
 }
 
+// read_number takes both number types: ink.decimal refuses an integer value.
 @(private = "file")
-read_flag :: proc(flags: ^esm.Condition_Flags, flag: esm.Condition_Flag, val: recordstore.Value) -> bool {
-	on := recordstore.as_bool(val) or_return
+read_number :: proc(val: ^ink.Value) -> (number: f32, ok: bool) {
+	whole: i64
+	if ink.integer(val, &whole) == .Done {return f32(whole), true}
+	decimal: f64
+	ok = ink.decimal(val, &decimal) == .Done
+	return f32(decimal), ok
+}
+
+@(private = "file")
+read_flag :: proc(flags: ^esm.Condition_Flags, flag: esm.Condition_Flag, val: ^ink.Value) -> bool {
+	on: bool
+	if ink.boolean(val, &on) != .Done {return false}
 	if on {flags^ += {flag}}
 	return true
 }
 
-// read_form reads a number as it is, and a string as a record ID.
+// read_form reads a number as it is, and a text as a record ID.
 @(private = "file")
-read_form :: proc(r: Form_Resolver, val: recordstore.Value) -> (form: Form_ID, ok: bool) {
-	#partial switch v in val {
-	case i64:
-		return Form_ID(v), true
-	case string:
-		if r.resolve != nil {return r.resolve(r.data, v)}
-	}
-	return
+read_form :: proc(r: Form_Resolver, val: ^ink.Value) -> (form: Form_ID, ok: bool) {
+	number: i64
+	if ink.integer(val, &number) == .Done {return Form_ID(number), true}
+	id: string
+	if ink.text(val, &id) != .Done || r.resolve == nil {return}
+	return r.resolve(r.data, id)
 }
