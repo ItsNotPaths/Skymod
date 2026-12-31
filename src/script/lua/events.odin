@@ -14,6 +14,7 @@ import lua "../../../vendor/lua"
 import script ".."
 import "../../audio"
 import "../../gamedb"
+import "../../physics"
 import "../../sighthost"
 import "../../worldstate"
 import "../../formats/esm"
@@ -73,7 +74,7 @@ send_own :: proc(vm: ^VM, form: script.Form_ID, event: string, args: ..any) -> b
 }
 
 // (hole anim-events-sim :tags (animation script threading unclaimed) :sev gap :needs (animation)) annotations (weaponSwing, the hit frame, FootLeft, SoundPlay, graph events) must fire in the tick that crosses them and feed send_anim_event, combat and anim_sound; they never come from main's sampler.
-// (hole anim-graph-names :tags (animation script unclaimed) :sev gap :needs (actor-states)) only Lua drivers send animation events. Scripts name Havok graph events and variables (SendAnimationEvent, Get/SetAnimationVariable*, PlayIdle, IsInKillMove); the new model needs a table that maps those names to its states.
+// (hole anim-graph-names :tags (animation script unclaimed) :sev gap) only Lua drivers send animation events. Scripts name Havok graph events and variables (SendAnimationEvent, Get/SetAnimationVariable*, PlayIdle, IsInKillMove); the new model needs a table that maps those names to its states.
 // send_anim_event delivers an animation event from `sender` to each form that registered for it,
 // and to no one else (CK: "will not be relayed to attached aliases or effects"). When `sender`
 // itself did not register, its scripts that handle OnAnimationEvent get a one-time warning.
@@ -386,7 +387,7 @@ item_passes :: proc(db: ^gamedb.DB, ws: ^worldstate.World_State, recipient: scri
 
 // tick_begin advances the script clocks, gives the refs of `loaded` cells their scripts (and OnInit),
 // then queues load/attach transitions against `attached`, due OnUpdate timers and moved items.
-tick_begin :: proc(vm: ^VM, db: ^gamedb.DB, ws: ^worldstate.World_State, t: ^Transitions, loaded, attached: []script.Form_ID, dt: f32) {
+tick_begin :: proc(vm: ^VM, db: ^gamedb.DB, ws: ^worldstate.World_State, t: ^Transitions, loaded, attached: []script.Form_ID, dt: f32, phys: ^physics.World = nil) {
 	vm.steps = {}
 	at := time.tick_now()
 	hours := advance_clocks(vm, db, ws, dt)
@@ -405,7 +406,7 @@ tick_begin :: proc(vm: ^VM, db: ^gamedb.DB, ws: ^worldstate.World_State, t: ^Tra
 	step(vm, .Attach, &at)
 	tick_transitions(vm, db, ws, t, attached)
 	step(vm, .Transitions, &at)
-	tick_triggers(vm, db, ws, dt)
+	tick_triggers(vm, db, ws, dt, phys)
 	step(vm, .Triggers, &at)
 	tick_los(vm, db, ws)
 	step(vm, .LOS, &at)

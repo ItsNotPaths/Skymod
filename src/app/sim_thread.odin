@@ -141,7 +141,7 @@ run_scripts :: proc(g: ^Game) {
 	if sp := active_space(g); sp != nil {
 		for cell in sp.cells {append(&s.attached, cell)}
 	}
-	slua.tick_begin(&g.sim.repl.vm, &g.db, &g.sim.ws, &g.sim.trans, s.loaded[:], s.attached[:], TICK_DT)
+	slua.tick_begin(&g.sim.repl.vm, &g.db, &g.sim.ws, &g.sim.trans, s.loaded[:], s.attached[:], TICK_DT, g.sim.spell_bodies.sensor_phys)
 	lap(g, .Script_Events, &t)
 	slua.tick_end(&g.sim.repl.vm, TICK_DT)
 	lap(g, .Scripts, &t)
