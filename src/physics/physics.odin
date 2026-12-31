@@ -16,10 +16,6 @@ package physics
 // LOCAL (small magnitude) and carry the world placement in the (double) body position; the static
 // mesh/hull builders and add_dynamic_body do exactly that.
 
-// (hole sensor-bodies :tags physics :sev blocker) no sensor bodies — Body_SetIsSensor is bound and never called, so trigger volumes are a box test polled each tick (script/lua/triggers.odin) and proximity stays a polled distance test (104 scripts poll GetDistance on a timer).
-// (hole shape-cast :tags physics :sev gap) no shape cast — a moving body can only be swept by the character controller, so projectiles, melee arcs and teleport-safety checks have no primitive.
-// (hole overlap-queries :tags (arch physics magic combat) :sev gap) no Jolt sphere, box or cone overlap queries returning rich Hit structs (target, pos, normal, part, material, direct); needed to replace actor-center distance loops in magicphys, triggers and combat.
-
 import "base:runtime"
 import "core:math"
 import "core:math/linalg"
@@ -30,6 +26,9 @@ import jolt "../../vendor/joltc-odin"
 
 // IDENTITY_QUAT is the no-rotation quaternion (Jolt Quat == Odin quaternion128).
 IDENTITY_QUAT :: jolt.Quat(quaternion(w = 1, x = 0, y = 0, z = 0))
+
+// UPRIGHT stands a capsule on Z: Jolt runs one along its local Y.
+UPRIGHT :: jolt.Quat(quaternion(w = 0.70710677, x = 0.70710677, y = 0, z = 0))
 
 // GRAVITY is the world's gravity vector. Skyrim is Z-UP and collision data is in Skyrim
 // units (≈69.99/m, the Havok→Skyrim scale), so real gravity (9.81 m/s²) becomes
@@ -96,12 +95,14 @@ LAYER_STATIC :: jolt.ObjectLayer(0)
 LAYER_MOVING :: jolt.ObjectLayer(1)
 LAYER_PROJECTILE :: jolt.ObjectLayer(2) // collides with nothing: a flight's hits come from rays
 LAYER_SIGHT :: jolt.ObjectLayer(3) // cutout geometry (leaves, fences): collides with nothing, only sight rays see it
+LAYER_SENSOR :: jolt.ObjectLayer(4) // trigger volumes: report moving bodies, block nothing
 
-@(private) NUM_OBJECT_LAYERS :: 4
+@(private) NUM_OBJECT_LAYERS :: 5
 @(private) BP_STATIC :: jolt.BroadPhaseLayer(0)
 @(private) BP_MOVING :: jolt.BroadPhaseLayer(1)
 @(private) BP_SIGHT :: jolt.BroadPhaseLayer(2)
-@(private) NUM_BP_LAYERS :: 3
+@(private) BP_SENSOR :: jolt.BroadPhaseLayer(3)
+@(private) NUM_BP_LAYERS :: 4
 
 // Body is an opaque handle into a World (Jolt's BodyID).
 Body :: jolt.BodyID
@@ -119,6 +120,8 @@ World :: struct {
 	// awake over the last step; body_step hands it out with the live pose as the step's segment.
 	prev:      map[Body]Pose,
 	awake:     [dynamic]Body, // scratch for the active-body query
+
+	sensors:   ^Sensor_Log,
 }
 
 // Pose is a body's position + orientation.
@@ -129,8 +132,11 @@ Pose :: struct {
 
 @(private) g_inited := false
 @(private) g_init_lock: sync.Mutex // worlds may be made on several threads (the unit tests)
-@(private) g_solid_only: ^jolt.BroadPhaseLayerFilter // queries that are not sight skip BP_SIGHT
+@(private) g_solid_only: ^jolt.BroadPhaseLayerFilter
+@(private) g_solid_and_sensor: ^jolt.BroadPhaseLayerFilter
+@(private) g_solid_and_sight: ^jolt.BroadPhaseLayerFilter
 @(private) g_jobs: ^jolt.JobSystem // one pool of cores-1 threads every world steps on
+@(private) g_scratch_lock: sync.Mutex // joltc gives every world one temp allocator; two users at once abort
 
 // init brings up Jolt's global factory/allocator (once per process). Idempotent; safe to
 // call before each world_create. Returns false if Jolt failed to initialize.
@@ -138,15 +144,28 @@ init :: proc() -> bool {
 	sync.guard(&g_init_lock)
 	if !g_inited {
 		g_inited = jolt.Init()
-		// Procs are global to every BroadPhaseLayerFilter; this is the only one.
+		// Procs are global to every BroadPhaseLayerFilter; each filter's userData is its skip mask.
 		@(static) procs := jolt.BroadPhaseLayerFilter_Procs {
-			ShouldCollide = proc "c" (_: rawptr, layer: jolt.BroadPhaseLayer) -> bool {return layer != BP_SIGHT},
+			ShouldCollide = proc "c" (skip: rawptr, layer: jolt.BroadPhaseLayer) -> bool {
+				return uintptr(skip) & layer_bit(layer) == 0
+			},
 		}
 		jolt.BroadPhaseLayerFilter_SetProcs(&procs)
-		g_solid_only = jolt.BroadPhaseLayerFilter_Create(nil)
+		g_solid_only = skip_filter(layer_bit(BP_SIGHT) | layer_bit(BP_SENSOR))
+		g_solid_and_sensor = skip_filter(layer_bit(BP_SIGHT))
+		g_solid_and_sight = skip_filter(layer_bit(BP_SENSOR))
+		jolt.ContactListener_SetProcs(&sensor_procs) // global too
 		g_jobs = jolt.JobSystemThreadPool_Create(nil)
 	}
 	return g_inited
+}
+
+@(private)
+layer_bit :: proc "contextless" (layer: jolt.BroadPhaseLayer) -> uintptr {return 1 << uintptr(layer)}
+
+@(private)
+skip_filter :: proc(skip: uintptr) -> ^jolt.BroadPhaseLayerFilter {
+	return jolt.BroadPhaseLayerFilter_Create(rawptr(skip))
 }
 
 // shutdown tears down Jolt's globals. Call once at process exit, after all worlds are
@@ -154,6 +173,9 @@ init :: proc() -> bool {
 shutdown :: proc() {
 	if g_inited {
 		jolt.JobSystem_Destroy(g_jobs)
+		for filter in ([?]^jolt.BroadPhaseLayerFilter{g_solid_only, g_solid_and_sensor, g_solid_and_sight}) {
+			jolt.BroadPhaseLayerFilter_Destroy(filter)
+		}
 		jolt.Shutdown()
 		g_inited = false
 	}
@@ -168,12 +190,14 @@ world_create :: proc(max_bodies: u32 = 65536) -> (w: World, ok: bool) {
 	w.obj_pair = jolt.ObjectLayerPairFilterTable_Create(NUM_OBJECT_LAYERS)
 	jolt.ObjectLayerPairFilterTable_EnableCollision(w.obj_pair, LAYER_MOVING, LAYER_MOVING)
 	jolt.ObjectLayerPairFilterTable_EnableCollision(w.obj_pair, LAYER_MOVING, LAYER_STATIC)
+	jolt.ObjectLayerPairFilterTable_EnableCollision(w.obj_pair, LAYER_MOVING, LAYER_SENSOR)
 
 	w.bp_iface = jolt.BroadPhaseLayerInterfaceTable_Create(NUM_OBJECT_LAYERS, NUM_BP_LAYERS)
 	jolt.BroadPhaseLayerInterfaceTable_MapObjectToBroadPhaseLayer(w.bp_iface, LAYER_STATIC, BP_STATIC)
 	jolt.BroadPhaseLayerInterfaceTable_MapObjectToBroadPhaseLayer(w.bp_iface, LAYER_MOVING, BP_MOVING)
 	jolt.BroadPhaseLayerInterfaceTable_MapObjectToBroadPhaseLayer(w.bp_iface, LAYER_PROJECTILE, BP_MOVING)
 	jolt.BroadPhaseLayerInterfaceTable_MapObjectToBroadPhaseLayer(w.bp_iface, LAYER_SIGHT, BP_SIGHT)
+	jolt.BroadPhaseLayerInterfaceTable_MapObjectToBroadPhaseLayer(w.bp_iface, LAYER_SENSOR, BP_SENSOR)
 
 	w.obj_vs_bp = jolt.ObjectVsBroadPhaseLayerFilterTable_Create(
 		w.bp_iface, NUM_BP_LAYERS, w.obj_pair, NUM_OBJECT_LAYERS,
@@ -213,6 +237,7 @@ world_create :: proc(max_bodies: u32 = 65536) -> (w: World, ok: bool) {
 		ps.pointVelocitySleepThreshold *= S
 		jolt.PhysicsSystem_SetPhysicsSettings(w.system, &ps)
 	}
+	w.sensors = sensor_log_create(w.system)
 	return w, true
 }
 
@@ -220,6 +245,7 @@ world_destroy :: proc(w: ^World) {
 	delete(w.prev)
 	delete(w.awake)
 	if w.system != nil {jolt.PhysicsSystem_Destroy(w.system)}
+	sensor_log_destroy(w.sensors)
 	// The layer-filter tables are owned by Jolt's interface registry for the process's
 	// lifetime; joltc exposes no destroy for them (one tiny set per world).
 	w^ = {}
@@ -231,7 +257,12 @@ world_destroy :: proc(w: ^World) {
 // two machines converge differently. Callers drive it from the fixed tick.
 step :: proc(w: ^World, dt: f32, collision_steps := 1) {
 	snapshot_awake(w)
-	jolt.PhysicsSystem_Update(w.system, dt, i32(collision_steps), g_jobs)
+	logged := len(w.sensors.events)
+	{
+		sync.guard(&g_scratch_lock)
+		jolt.PhysicsSystem_Update(w.system, dt, i32(collision_steps), g_jobs)
+	}
+	sort_sensor_events(w.sensors.events[logged:])
 }
 
 // snapshot_awake records the pre-step pose of the awake bodies — the only ones that can move,
@@ -320,16 +351,16 @@ optimize_broadphase :: proc(w: ^World) {
 
 // add_box / add_sphere create a primitive body at `pos` (centre). `is_dynamic` picks the
 // moving layer + activates it; otherwise it's static world geometry. Returns its Body.
-add_box :: proc(w: ^World, half_extents: [3]f32, pos: [3]f32, is_dynamic := false) -> Body {
+add_box :: proc(w: ^World, half_extents: [3]f32, pos: [3]f32, is_dynamic := false, material: u32 = 0) -> Body {
 	he := half_extents
 	shape := jolt.BoxShape_Create(&he, convex_radius)
 	// Dynamic primitives are the drop-test bodies (fall from camera height, fast) → keep CCD.
-	return make_body(w, cast(^jolt.Shape)shape, pos, IDENTITY_QUAT, is_dynamic, ccd = is_dynamic)
+	return make_body(w, tag_shape(shape, material), pos, IDENTITY_QUAT, is_dynamic, ccd = is_dynamic)
 }
 
-add_sphere :: proc(w: ^World, radius: f32, pos: [3]f32, is_dynamic := false) -> Body {
+add_sphere :: proc(w: ^World, radius: f32, pos: [3]f32, is_dynamic := false, material: u32 = 0) -> Body {
 	shape := jolt.SphereShape_Create(radius)
-	return make_body(w, cast(^jolt.Shape)shape, pos, IDENTITY_QUAT, is_dynamic, ccd = is_dynamic)
+	return make_body(w, tag_shape(shape, material), pos, IDENTITY_QUAT, is_dynamic, ccd = is_dynamic)
 }
 
 // --- static collision shapes (from NIF bhk* data; src/formats/nif/collision.odin) ---
@@ -348,8 +379,10 @@ add_sphere :: proc(w: ^World, radius: f32, pos: [3]f32, is_dynamic := false) -> 
 // Use it for source meshes whose winding can't be trusted (Havok bhk* collision destriped
 // from triangle strips alternates winding, so single-sided lets every other triangle be
 // passed through). Terrain (winding we control) can stay single-sided.
-add_static_mesh :: proc(w: ^World, verts: [][3]f32, indices: []u32, origin: [3]f32 = {0, 0, 0}, two_sided := false) -> Body {
-	shape := mesh_shape(verts, indices, two_sided)
+// `tri_materials` is one Havok material per triangle, used only when its length matches; a triangle
+// with material 0 falls back to `material`.
+add_static_mesh :: proc(w: ^World, verts: [][3]f32, indices: []u32, origin: [3]f32 = {0, 0, 0}, two_sided := false, material: u32 = 0, tri_materials: []u32 = nil) -> Body {
+	shape := mesh_shape(verts, indices, two_sided, material, tri_materials)
 	return make_body(w, shape, origin, IDENTITY_QUAT, false) if shape != nil else 0
 }
 
@@ -361,27 +394,54 @@ add_sight_mesh :: proc(w: ^World, verts: [][3]f32, indices: []u32) -> Body {
 }
 
 @(private)
-mesh_shape :: proc(verts: [][3]f32, indices: []u32, two_sided: bool) -> ^jolt.Shape {
+mesh_shape :: proc(verts: [][3]f32, indices: []u32, two_sided: bool, material: u32 = 0, tri_materials: []u32 = nil) -> ^jolt.Shape {
 	if len(verts) == 0 || len(indices) < 3 {return nil}
 	vs := make([]jolt.Vec3, len(verts), context.temp_allocator)
 	for v, i in verts {vs[i] = {v.x, v.y, v.z}}
 	nt := len(indices) / 3
 	mul := 2 if two_sided else 1
+	per_tri := len(tri_materials) == nt
 	tris := make([]jolt.IndexedTriangle, nt * mul, context.temp_allocator)
 	for i in 0 ..< nt {
 		a, b, c := indices[i * 3], indices[i * 3 + 1], indices[i * 3 + 2]
-		tris[i * mul] = {i1 = a, i2 = b, i3 = c}
+		mat := tri_materials[i] if per_tri else 0
+		tris[i * mul] = {i1 = a, i2 = b, i3 = c, userData = mat}
 		if two_sided {
-			tris[i * mul + 1] = {i1 = a, i2 = c, i3 = b} // reversed winding
+			tris[i * mul + 1] = {i1 = a, i2 = c, i3 = b, userData = mat} // reversed winding
 		}
 	}
 	settings := jolt.MeshShapeSettings_Create2(&vs[0], u32(len(vs)), &tris[0], u32(nt * mul))
 	jolt.MeshShapeSettings_SetBuildQuality(settings, .FavorRuntimePerformance)
+	jolt.MeshShapeSettings_SetPerTriangleUserData(settings, per_tri)
 	jolt.MeshShapeSettings_Sanitize(settings) // drop degenerate/duplicate triangles → clean active-edge detection
 	if mesh_active_edge_cos <= 1 {jolt.MeshShapeSettings_SetActiveEdgeCosThresholdAngle(settings, mesh_active_edge_cos)}
 	shape := jolt.MeshShapeSettings_CreateShape(settings)
 	jolt.ShapeSettings_Destroy(cast(^jolt.ShapeSettings)settings)
-	return cast(^jolt.Shape)shape
+	return tag_shape(shape, material)
+}
+
+// tag_shape stores a leaf shape's Havok material where resolve_material reads it. nil passes through.
+@(private)
+tag_shape :: proc(leaf: ^$T, material: u32) -> ^jolt.Shape {
+	shape := cast(^jolt.Shape)leaf
+	if shape != nil {jolt.Shape_SetUserData(shape, u64(material))}
+	return shape
+}
+
+// resolve_material is the Havok material of the part of a body a query hit, 0 for none.
+@(private)
+resolve_material :: proc(w: ^World, body_id: Body, sub_shape_id: jolt.SubShapeID) -> u32 {
+	body := jolt.PhysicsSystem_GetBodyPtr(w.system, body_id)
+	if body == nil {return 0}
+	shape := jolt.Body_GetShape(body)
+	if shape == nil {return 0}
+	rem: jolt.SubShapeID
+	leaf := jolt.Shape_GetLeafShape(shape, sub_shape_id, &rem)
+	if leaf == nil {leaf = shape}
+	if jolt.Shape_GetSubType(leaf) == .Mesh {
+		if material := jolt.MeshShape_GetTriangleUserData(cast(^jolt.MeshShape)leaf, rem); material != 0 {return material}
+	}
+	return u32(jolt.Shape_GetUserData(leaf))
 }
 
 // add_static_hull builds a convex-hull body from points relative to `origin` (pass local points + the
@@ -390,7 +450,7 @@ mesh_shape :: proc(verts: [][3]f32, indices: []u32, two_sided: bool) -> ^jolt.Sh
 // bhkConvexVerticesShape radius): Skyrim authors hull verts INSET and the margin brings the collision
 // surface out to the visual, so it must be honored per-shape (a global would over/under-inflate). 0 →
 // a small default so GJK still has a shrink margin.
-add_static_hull :: proc(w: ^World, points: [][3]f32, origin: [3]f32 = {0, 0, 0}, margin: f32 = 0) -> Body {
+add_static_hull :: proc(w: ^World, points: [][3]f32, origin: [3]f32 = {0, 0, 0}, margin: f32 = 0, material: u32 = 0) -> Body {
 	if len(points) < 4 {return 0}
 	ps := make([]jolt.Vec3, len(points), context.temp_allocator)
 	for p, i in points {ps[i] = {p.x, p.y, p.z}}
@@ -399,7 +459,7 @@ add_static_hull :: proc(w: ^World, points: [][3]f32, origin: [3]f32 = {0, 0, 0},
 	shape := jolt.ConvexHullShapeSettings_CreateShape(settings)
 	jolt.ShapeSettings_Destroy(cast(^jolt.ShapeSettings)settings)
 	if shape == nil {return 0}
-	return make_body(w, cast(^jolt.Shape)shape, origin, IDENTITY_QUAT, false)
+	return make_body(w, tag_shape(shape, material), origin, IDENTITY_QUAT, false)
 }
 
 // --- dynamic articulated clutter (Phase A: one Jolt body per bhkRigidBody) ---
@@ -426,6 +486,7 @@ Dyn_Shape :: struct {
 	half_h: f32, // Capsule: half cylinder height (local +Y)
 	points: [][3]f32, // Hull: points relative to the body origin
 	margin: f32, // Hull: the shape's Havok convex margin (bhkConvexVerticesShape radius; brings inset verts out to the visual surface)
+	material: u32, // Havok material ID
 }
 
 // add_dynamic_body builds ONE dynamic body from a rigid body's sub-shapes as a StaticCompoundShape,
@@ -468,14 +529,14 @@ build_sub_shape :: proc(sub: Dyn_Shape) -> ^jolt.Shape {
 		// thinner than the world-scaled radius, so clamp to half the smallest extent.
 		mn := min(sub.half.x, min(sub.half.y, sub.half.z))
 		if mn <= 0 {return nil}
-		return cast(^jolt.Shape)jolt.BoxShape_Create(&he, min(convex_radius, mn * 0.5))
+		return tag_shape(jolt.BoxShape_Create(&he, min(convex_radius, mn * 0.5)), sub.material)
 	case .Sphere:
 		if sub.radius <= 0 {return nil}
-		return cast(^jolt.Shape)jolt.SphereShape_Create(sub.radius)
+		return tag_shape(jolt.SphereShape_Create(sub.radius), sub.material)
 	case .Capsule:
 		if sub.radius <= 0 {return nil}
-		if sub.half_h <= 0 {return cast(^jolt.Shape)jolt.SphereShape_Create(sub.radius)}
-		return cast(^jolt.Shape)jolt.CapsuleShape_Create(sub.half_h, sub.radius)
+		if sub.half_h <= 0 {return tag_shape(jolt.SphereShape_Create(sub.radius), sub.material)}
+		return tag_shape(jolt.CapsuleShape_Create(sub.half_h, sub.radius), sub.material)
 	case .Hull:
 		if len(sub.points) < 4 {return nil}
 		ps := make([]jolt.Vec3, len(sub.points), context.temp_allocator)
@@ -486,8 +547,7 @@ build_sub_shape :: proc(sub: Dyn_Shape) -> ^jolt.Shape {
 		st := jolt.ConvexHullShapeSettings_Create(&ps[0], u32(len(ps)), cr)
 		sh := jolt.ConvexHullShapeSettings_CreateShape(st)
 		jolt.ShapeSettings_Destroy(cast(^jolt.ShapeSettings)st)
-		if sh == nil {return nil}
-		return cast(^jolt.Shape)sh
+		return tag_shape(sh, sub.material)
 	}
 	return nil
 }
@@ -563,25 +623,25 @@ kick :: proc(w: ^World, b: Body, vel: [3]f32) {
 
 // add_static_sphere: a static sphere at a world centre (rotation-invariant; caller folds
 // the instance scale into `radius`).
-add_static_sphere :: proc(w: ^World, center: [3]f32, radius: f32) -> Body {
+add_static_sphere :: proc(w: ^World, center: [3]f32, radius: f32, material: u32 = 0) -> Body {
 	if radius <= 0 {return 0}
 	shape := jolt.SphereShape_Create(radius)
-	return make_body(w, cast(^jolt.Shape)shape, center, IDENTITY_QUAT, false)
+	return make_body(w, tag_shape(shape, material), center, IDENTITY_QUAT, false)
 }
 
 // add_static_capsule: a static capsule between two world endpoints. Jolt's CapsuleShape is
 // Y-axis-aligned + centred, so we place it at the midpoint, length = |b-a|, rotated to align
 // +Y with the endpoint axis.
-add_static_capsule :: proc(w: ^World, a: [3]f32, b: [3]f32, radius: f32) -> Body {
+add_static_capsule :: proc(w: ^World, a: [3]f32, b: [3]f32, radius: f32, material: u32 = 0) -> Body {
 	if radius <= 0 {return 0}
 	axis := b - a
 	half_h := linalg.length(axis) * 0.5
-	if half_h <= 0 {return add_static_sphere(w, a, radius)} // degenerate → sphere
+	if half_h <= 0 {return add_static_sphere(w, a, radius, material)} // degenerate → sphere
 	shape := jolt.CapsuleShape_Create(half_h, radius)
 	center := (a + b) * 0.5
 	dir := axis / (half_h * 2)
 	rot := jolt.Quat(linalg.quaternion_between_two_vector3_f32([3]f32{0, 1, 0}, dir))
-	return make_body(w, cast(^jolt.Shape)shape, center, rot, false)
+	return make_body(w, tag_shape(shape, material), center, rot, false)
 }
 
 // make_body creates a body from a shape (the shape's creation ref is released afterward —
@@ -632,11 +692,14 @@ set_owner :: proc(w: ^World, b: Body, owner: u64) {
 }
 
 // Ray_Hit is one body a ray crossed: its owner (0 = none), how far along the ray, 0..1, and whether
-// it is cutout geometry (a sight body), which dims sight and blocks nothing.
+// it is cutout geometry (a sight body), which dims sight and blocks nothing. `material` is the Havok
+// material and `part` the sub-shape it struck.
 Ray_Hit :: struct {
 	owner:    u64,
 	fraction: f32,
 	cutout:   bool,
+	material: u32,
+	part:     u32,
 }
 
 // ray_hits returns every body the segment from→to crosses, nearest first. Mesh back faces count, so a
@@ -653,12 +716,12 @@ ray_hits :: proc(w: ^World, from, to: [3]f32, cutouts := false, allocator := con
 	settings := jolt.RayCastSettings{.CollideWithBackFaces, .IgnoreBackFaces, true}
 	query := jolt.PhysicsSystem_GetNarrowPhaseQuery(w.system)
 	callback := (^jolt.CastRayResultCallback)(rawptr(collect)) // the binding types the C function pointer as a pointer to one
-	jolt.NarrowPhaseQuery_CastRay3(query, &origin, &dir, &settings, .AllHit, callback, &found, nil if cutouts else g_solid_only, nil, nil, nil)
+	jolt.NarrowPhaseQuery_CastRay3(query, &origin, &dir, &settings, .AllHit, callback, &found, g_solid_and_sight if cutouts else g_solid_only, nil, nil, nil)
 
 	hits := make([]Ray_Hit, len(found), allocator)
 	for r, i in found {
 		cutout := jolt.BodyInterface_GetObjectLayer(w.bodies, r.bodyID) == LAYER_SIGHT
-		hits[i] = {jolt.BodyInterface_GetUserData(w.bodies, r.bodyID), r.fraction, cutout}
+		hits[i] = {jolt.BodyInterface_GetUserData(w.bodies, r.bodyID), r.fraction, cutout, resolve_material(w, r.bodyID, r.subShapeID2), r.subShapeID2}
 	}
 	slice.sort_by(hits, proc(a, b: Ray_Hit) -> bool {return a.fraction < b.fraction})
 	return hits
@@ -666,6 +729,7 @@ ray_hits :: proc(w: ^World, from, to: [3]f32, cutouts := false, allocator := con
 
 remove_body :: proc(w: ^World, b: Body) {
 	delete_key(&w.prev, b) // Jolt recycles BodyIDs; a stale blend endpoint would pose the next body wrong
+	forget_sensor_pairs(w.sensors, b)
 	jolt.BodyInterface_RemoveAndDestroyBody(w.bodies, b)
 }
 
@@ -805,7 +869,7 @@ character_create :: proc(w: ^World, feet: [3]f32, radius: f32, half_h: f32, owne
 	cap := jolt.CapsuleShape_Create(half_h, radius)
 	// Jolt capsules run along Y; rotate +90° about X (Y→Z) for our Z-up world and lift the
 	// capsule by its half-total-height so the shape's base sits at the character origin (feet).
-	q := jolt.Quat(quaternion(w = 0.70710677, x = 0.70710677, y = 0, z = 0))
+	q := UPRIGHT
 	off := jolt.Vec3{0, 0, half_h + radius} // capsule base at the character origin (feet)
 	rts := jolt.RotatedTranslatedShape_Create(&off, &q, cast(^jolt.Shape)cap)
 	jolt.Shape_Destroy(cast(^jolt.Shape)cap)
@@ -861,6 +925,7 @@ character_move :: proc(w: ^World, c: ^Character, horiz: [2]f32, jump: bool, dt: 
 		walkStairsStepForwardTest        = STEP_FWD_TEST,
 		walkStairsCosAngleForwardContact = STEP_FWD_COS,
 	}
+	sync.guard(&g_scratch_lock)
 	jolt.CharacterVirtual_ExtendedUpdate(c.cv, dt, &us, LAYER_MOVING, w.system, nil, nil)
 }
 
@@ -911,7 +976,7 @@ character_touching :: proc(w: ^World, c: ^Character) -> u64 {
 	for i in 0 ..< jolt.CharacterVirtual_GetNumActiveContacts(c.cv) {
 		ct: jolt.CharacterVirtualContact
 		jolt.CharacterVirtual_GetActiveContact(c.cv, i, &ct)
-		if ct.hadCollision && ct.motionTypeB != .Static {
+		if ct.hadCollision && !ct.isSensorB && ct.motionTypeB != .Static {
 			if owner := jolt.BodyInterface_GetUserData(w.bodies, ct.bodyB); owner != 0 {return owner}
 		}
 	}
