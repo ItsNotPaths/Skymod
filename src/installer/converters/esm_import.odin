@@ -126,6 +126,7 @@ Importer :: struct {
 	plugins:       [dynamic]^Plugin, // masters before their dependents
 	ids:           map[Form_ID]string,
 	settled:       map[^Plugin][]^Row, // settled_rows of the form being written
+	above:         map[Topic_Seen]map[Form_ID]Form_ID, // lines_above of a plugin's topics
 	out:           bufio.Writer, // the mod file being written
 	boot:          strings.Builder, // its records of BOOT_KINDS
 	boot_forms:    map[Form_ID]bool, // the forms they name
@@ -394,6 +395,46 @@ linked_form :: proc(holder: ^Plugin, loc: Located, tag: string) -> Form_ID {
 
 MAX_CHAIN :: 64 // stops a loop of links
 
+@(private = "file")
+Topic_Seen :: struct {
+	seen:  Seen,
+	topic: Form_ID,
+}
+
+// line_above is the INFO that the game tries before `info`, 0 when it is the first of its topic. Inklib puts
+// all lines with one `after` before the lines that follow those, so each line names the one right above it.
+@(private = "file")
+line_above :: proc(im: ^Importer, seen: Seen, topic, info: Form_ID) -> Form_ID {
+	key := Topic_Seen{seen, topic}
+	if key not_in im.above {im.above[key] = lines_above(im, seen, topic)}
+	return im.above[key][info]
+}
+
+@(private = "file")
+lines_above :: proc(im: ^Importer, seen: Seen, topic: Form_ID) -> map[Form_ID]Form_ID {
+	lines := make([dynamic]Form_ID)
+	add :: proc(seen: Seen, topic: Form_ID, children: []Form_ID, lines: ^[dynamic]Form_ID) {
+		for info in children {
+			_, loc, _ := latest(seen, info)
+			if loc.parent == topic && !is_deleted(loc) && !slice.contains(lines[:], info) {append(lines, info)}
+		}
+	}
+	for q in seen.by.view {add(seen, topic, children_of(q, topic), &lines)}
+	if seen.self {add(seen, topic, children_of(seen.by, topic), &lines)}
+	slice.sort(lines[:])
+
+	previous := make(map[Form_ID]Form_ID)
+	for info in lines {previous[info] = previous_info(im, seen, info)}
+	above := make(map[Form_ID]Form_ID, virtual.arena_allocator(&im.pass))
+	last: Form_ID
+	for info in gamedb.chain_order(lines[:], previous) {
+		unread := previous[info] != 0 && is_unread(im, previous[info]) // its master's order is not known
+		above[info] = previous[info] if unread else last
+		last = info
+	}
+	return above
+}
+
 // previous_info is the living INFO above `info` in its topic, 0 when it is first.
 @(private = "file")
 previous_info :: proc(im: ^Importer, seen: Seen, info: Form_ID) -> Form_ID {
@@ -505,10 +546,9 @@ numbered_child :: proc(v: ^View, kind, number_field: string, #any_int number: in
 	return r
 }
 
-// list_entry adds a row of a list; a null item adds none.
+// list_entry adds a row of a list; an item with no id (a null form) adds none.
 @(private = "file")
-list_entry :: proc(v: ^View, kind, item_field: string, item: u32) -> ^Row {
-	id := form_id(v, item)
+list_entry :: proc(v: ^View, kind, item_field, id: string) -> ^Row {
 	if id == "" {return nil}
 	r := add_row(v, kind, "")
 	r.key = id
@@ -543,7 +583,7 @@ name_entries :: proc(v: ^View) {
 	}
 	for r, i in entries {
 		if r.id == "" {r.id = fmt.aprintf("%s/%d", list, i) if old == nil else fmt.aprintf("%s/%s-%d", list, v.holder.mod, i)}
-		if r.kind == "form_list_entry" && i > 0 {put_text(r, "after", entries[i - 1].id)}
+		if i > 0 && (r.kind == "form_list_entry" || r.kind == "story_node_quest") {put_text(r, "after", entries[i - 1].id)}
 	}
 }
 
@@ -586,6 +626,23 @@ put_text :: proc(o: ^Obj, name, text: string) {
 @(private = "file")
 put_int :: proc(o: ^Obj, name: string, #any_int n: int) {put(o, name, fmt.aprint(n))}
 
+// put_some leaves out 0, which an unset number reads as.
+@(private = "file")
+put_some :: proc {
+	put_some_int,
+	put_some_num,
+}
+
+@(private = "file")
+put_some_int :: proc(o: ^Obj, name: string, #any_int n: int) {if n != 0 {put_int(o, name, n)}}
+
+@(private = "file")
+put_some_num :: proc(o: ^Obj, name: string, n: f32) {if n != 0 {put_num(o, name, n)}}
+
+// put_index leaves out -1, which is none.
+@(private = "file")
+put_index :: proc(o: ^Obj, name: string, #any_int n: int) {if n != -1 {put_int(o, name, n)}}
+
 @(private = "file")
 put_num :: proc(o: ^Obj, name: string, n: f32) {put(o, name, number(n))}
 
@@ -602,6 +659,9 @@ put_choice :: proc(o: ^Obj, name: string, #any_int i: int, choices: []string) {
 }
 
 @(private = "file")
+put_enum :: proc(o: ^Obj, name: string, value: $E, names: ^[E]string) {put_choice(o, name, value, slice.enumerated_array(names))}
+
+@(private = "file")
 put_list :: proc(o: ^Obj, name: string, items: []string) {
 	if len(items) > 0 {put(o, name, list(items))}
 }
@@ -614,18 +674,21 @@ put_ints :: proc(o: ^Obj, name: string, values: []u8) {
 }
 
 @(private = "file")
-put_form :: proc(v: ^View, o: ^Obj, name: string, raw: u32) {put_text(o, name, form_id(v, raw))}
+put_form :: proc(v: ^View, o: ^Obj, name: string, form: $F) {put_text(o, name, form_id(v, form))}
 
 @(private = "file")
-put_link :: proc(v: ^View, o: ^Obj, name, tag: string) {
-	raw, _ := esm.subrecord_formid(v.fl, tag)
+put_link :: proc(v: ^View, o: ^Obj, name, tag: string) {put_link_in(v, o, name, tag, v.fl)}
+
+@(private = "file")
+put_link_in :: proc(v: ^View, o: ^Obj, name, tag: string, fields: []esm.Field) {
+	raw, _ := esm.subrecord_formid(fields, tag)
 	put_form(v, o, name, raw)
 }
 
 @(private = "file")
-put_forms :: proc(v: ^View, o: ^Obj, name: string, raw: []u32) {
+put_forms :: proc(v: ^View, o: ^Obj, name: string, forms: []$F) {
 	items := make([dynamic]string)
-	for form in raw {if id := form_id(v, form); id != "" {append(&items, quote(id))}}
+	for form in forms {if id := form_id(v, form); id != "" {append(&items, quote(id))}}
 	put_list(o, name, items[:])
 }
 
@@ -643,10 +706,18 @@ put_lstring :: proc(v: ^View, o: ^Obj, name, tag: string, table: String_Table) {
 	if f, ok := esm.find_field(v.fl, tag); ok {put_text(o, name, lstring(v, f, table))}
 }
 
+// form_id is the inklib id of a form as the plugin stores it, or of a remapped one.
 @(private = "file")
-form_id :: proc(v: ^View, raw: u32) -> string {
-	if raw == max(u32) {return ""}
-	form := esm.remap_form(&v.holder.fm, raw)
+form_id :: proc {
+	raw_form_id,
+	global_form_id,
+}
+
+@(private = "file")
+raw_form_id :: proc(v: ^View, raw: u32) -> string {return global_form_id(v, esm.remap_form(&v.holder.fm, raw))}
+
+@(private = "file")
+global_form_id :: proc(v: ^View, form: Form_ID) -> string {
 	id := id_of(v.im, form)
 	if v.boot && id != "" {v.im.boot_forms[form] = true}
 	return id
@@ -785,6 +856,10 @@ CONVERTERS := [?]Converter {
 	{"QUST", "quest", {.Name, .Scripts}, read_quest},
 	{"DLBR", "dialogue_branch", {}, read_branch},
 	{"DIAL", "dialogue_topic", {.Name}, read_topic},
+	{"SCEN", "scene", {.Scripts}, read_scene},
+	{"SMBN", "story_node", {}, read_story_node},
+	{"SMQN", "story_node", {}, read_story_node},
+	{"SMEN", "story_node", {}, read_story_node},
 	{"PACK", "ai_package", {.Scripts}, read_package},
 	{"MESG", "message", {.Name, .Description}, read_message},
 	{"ACTI", "other_form", OTHER, read_other},
@@ -797,7 +872,6 @@ CONVERTERS := [?]Converter {
 	{"LIGH", "other_form", OTHER, read_other},
 	{"MISC", "other_form", OTHER, read_other},
 	{"MSTT", "other_form", OTHER, read_other},
-	{"SCEN", "other_form", {.Scripts}, read_other},
 	{"SLGM", "other_form", OTHER, read_other},
 	{"STAT", "other_form", {.Model}, read_other},
 	{"TACT", "other_form", OTHER, read_other},
@@ -880,9 +954,9 @@ condition_leaf :: proc(v: ^View, c: esm.Condition) -> string {
 	fn := esm.condition_function(c.function)
 	known := fn.name != ""
 	put_text(&o, "pred", fn.name if known else fmt.aprintf("function_%d", c.function))
-	put_choice(&o, "op", c.op, slice.enumerated_array(&esm.CONDITION_OP_NAMES))
+	put_enum(&o, "op", c.op, &esm.CONDITION_OP_NAMES)
 	if .Use_Global in c.flags {put_form(v, &o, "global", c.global)} else {put_num(&o, "value", c.value)}
-	put_choice(&o, "run_on", c.run_on, slice.enumerated_array(&esm.CONDITION_RUN_ON_NAMES))
+	put_enum(&o, "run_on", c.run_on, &esm.CONDITION_RUN_ON_NAMES)
 	put_form(v, &o, "ref", c.reference)
 	for raw, i in ([2]u32{c.param1, c.param2}) {
 		name := "param1" if i == 0 else "param2"
@@ -1427,7 +1501,7 @@ read_faction :: proc(v: ^View, r: ^Row) {
 	flags, _ := esm.faction_flags(v.fl)
 	put_int(r, "flags", flags)
 	for rel in esm.faction_relations(v.fl) {
-		e := list_entry(v, "faction_relation", "target", rel.faction)
+		e := list_entry(v, "faction_relation", "target", form_id(v, rel.faction))
 		if e == nil {continue}
 		put_int(e, "modifier", rel.modifier)
 		put_choice(e, "combat", rel.combat, {"neutral", "enemy", "ally", "friend"})
@@ -1487,10 +1561,7 @@ read_actor :: proc(v: ^View, r: ^Row) {
 	put_link(v, r, "crime_faction", "CRIF")
 	put_link(v, r, "template", "TPLT")
 	put_link(v, r, "default_packages", "DPLT")
-	put_link(v, r, "combat_override", "ECOR")
-	put_link(v, r, "spectator_override", "SPOR")
-	put_link(v, r, "corpse_override", "OCOR")
-	put_link(v, r, "guard_warn_override", "GWOR")
+	put_overrides(v, r, v.fl)
 	if box, ok := esm.object_box(v.fl); ok && box != {} {
 		put_vec3(r, "bounds_min", box[0])
 		put_vec3(r, "bounds_max", box[1])
@@ -1534,13 +1605,22 @@ read_actor :: proc(v: ^View, r: ^Row) {
 	put_forms(v, r, "spells", esm.formid_list(v.fl, "SPLO"))
 	put_forms(v, r, "perks", esm.formid_list(v.fl, "PRKR"))
 	put_forms(v, r, "packages", esm.formid_list(v.fl, "PKID"))
-	put_contents(v, r, "items")
+	put_contents(v, r, "items", v.fl)
+}
+
+// put_overrides writes the package lists of an actor or an alias.
+@(private = "file")
+put_overrides :: proc(v: ^View, r: ^Row, fields: []esm.Field) {
+	put_link_in(v, r, "combat_override", "ECOR", fields)
+	put_link_in(v, r, "spectator_override", "SPOR", fields)
+	put_link_in(v, r, "corpse_override", "OCOR", fields)
+	put_link_in(v, r, "guard_warn_override", "GWOR", fields)
 }
 
 @(private = "file")
-put_contents :: proc(v: ^View, r: ^Row, name: string) {
+put_contents :: proc(v: ^View, r: ^Row, name: string, fields: []esm.Field) {
 	items := make([dynamic]string)
-	for c in esm.container_contents(v.fl) {
+	for c in esm.container_contents(fields) {
 		if form_id(v, c.item) == "" {continue}
 		o: Obj
 		put_form(v, &o, "item", c.item)
@@ -1598,7 +1678,7 @@ read_consumable :: proc(v: ^View, r: ^Row) {
 read_container :: proc(v: ^View, r: ^Row) {
 	put_true(r, "respawns", esm.container_respawns(v.fl))
 	for c in esm.container_contents(v.fl) {
-		if e := list_entry(v, "container_entry", "item", c.item); e != nil {put_int(e, "count", c.count)}
+		if e := list_entry(v, "container_entry", "item", form_id(v, c.item)); e != nil {put_int(e, "count", c.count)}
 	}
 }
 
@@ -1614,7 +1694,7 @@ read_leveled_list :: proc(v: ^View, r: ^Row) {
 	put_form(v, r, "chance_global", chance_global)
 	put_int(r, "flags", flags)
 	for l in entries {
-		e := list_entry(v, "leveled_entry", "item", l.item)
+		e := list_entry(v, "leveled_entry", "item", form_id(v, l.item))
 		if e == nil {continue}
 		put_int(e, "level", l.level)
 		put_int(e, "count", l.count)
@@ -1623,12 +1703,12 @@ read_leveled_list :: proc(v: ^View, r: ^Row) {
 
 @(private = "file")
 read_form_list :: proc(v: ^View, r: ^Row) {
-	for member in esm.form_list_members(v.fl) {list_entry(v, "form_list_entry", "member", member)}
+	for member in esm.form_list_members(v.fl) {list_entry(v, "form_list_entry", "member", form_id(v, member))}
 }
 
 @(private = "file")
 read_outfit :: proc(v: ^View, r: ^Row) {
-	for item in esm.outfit_items(v.fl) {list_entry(v, "outfit_entry", "item", item)}
+	for item in esm.outfit_items(v.fl) {list_entry(v, "outfit_entry", "item", form_id(v, item))}
 }
 
 @(private = "file")
@@ -1636,57 +1716,89 @@ read_recipe :: proc(v: ^View, r: ^Row) {
 	put_link(v, r, "result", "CNAM")
 	put_link(v, r, "bench", "BNAM")
 	if q, ok := esm.find_field(v.fl, "NAM1"); ok && len(q.data) >= 2 {put_int(r, "quantity", u16_at(q.data, 0))}
-	put_contents(v, r, "ingredients")
+	put_contents(v, r, "ingredients", v.fl)
 	put_conditions(v, r, "conditions", v.fl)
 }
 
 // --- quests, dialogue and AI ---
 
-// read_quest: a subrecord belongs to the last stage (INDX) or objective (QOBJ) before it. A stage
-// with several log entries keeps the last text and all their flags.
+// put_tag writes a four-letter code; one that is all zero is unset.
+@(private = "file")
+put_tag :: proc(o: ^Obj, name: string, tag: [4]u8) {
+	tag := tag
+	put_text(o, name, esm.cstr(tag[:]))
+}
+
+@(private = "file")
+put_objects :: proc(o: ^Obj, name: string, objects: []Obj) {
+	items := make([]string, len(objects))
+	for &x, i in objects {items[i] = object(&x)}
+	put_list(o, name, items)
+}
+
 @(private = "file")
 read_quest :: proc(v: ^View, r: ^Row) {
-	stage, objective: ^Row
-	log_flags: u8
-	past_next := false
-	for f, i in v.fl {
-		n := len(f.data)
-		switch f.type {
-		case "DNAM":
-			if n < 3 {continue}
-			put_true(r, "start_game_enabled", f.data[0] & 0x01 != 0)
-			put_true(r, "run_once", f.data[1] & 0x01 != 0)
-			put_int(r, "priority", f.data[2])
-		case "ENAM":
-			if n >= 4 {put_text(r, "event", esm.cstr(f.data[:4]))}
-		case "CTDA":
-			if !past_next && stage == nil && get(r, "conditions") == "" {put_conditions(v, r, "conditions", esm.condition_run(v.fl, i))}
-		case "NEXT":
-			past_next = true
-			put_conditions(v, r, "event_conditions", esm.condition_run(v.fl, i + 1))
-		case "INDX":
-			if n < 2 {continue}
-			stage, log_flags = numbered_child(v, "quest_stage", "stage_index", u16_at(f.data, 0)), 0
-			if n >= 3 {put_int(stage, "flags", f.data[2])}
-		case "QSDT":
-			if stage == nil || n < 1 {continue}
-			log_flags |= f.data[0]
-			put_int(stage, "log_flags", log_flags)
-		case "CNAM":
-			if stage != nil {put_text(stage, "log", lstring(v, f, .DL_Strings))}
-		case "QOBJ":
-			if n >= 2 {objective = numbered_child(v, "quest_objective", "obj_index", u16_at(f.data, 0))}
-		case "NNAM":
-			if objective != nil {put_text(objective, "text", lstring(v, f, .Strings))}
+	q := esm.quest_info(v.fl)
+	put_true(r, "start_game_enabled", q.start_game_enabled)
+	put_true(r, "run_once", q.run_once)
+	put_int(r, "priority", q.priority)
+	put_tag(r, "event", q.event)
+	put_conditions(v, r, "conditions", q.conditions)
+	put_conditions(v, r, "event_conditions", q.event_conditions)
+	for s in q.stages {
+		stage := numbered_child(v, "quest_stage", "stage_index", s.index)
+		put_int(stage, "flags", s.flags)
+		items := make([]Obj, len(s.items))
+		for it, i in s.items {
+			put_some(&items[i], "flags", it.flags)
+			put_conditions(v, &items[i], "conditions", it.conditions)
 		}
+		put_objects(stage, "items", items)
+		for f in s.logs {put_text(stage, "log", lstring(v, f, .DL_Strings))} // the last text stays
+	}
+	for goal in q.objectives {
+		objective := numbered_child(v, "quest_objective", "obj_index", goal.index)
+		put_text(objective, "text", lstring(v, goal.text, .Strings))
+		targets := make([]Obj, len(goal.targets))
+		for t, i in goal.targets {
+			put_int(&targets[i], "alias", t.alias)
+			put_some(&targets[i], "flags", t.flags)
+			put_conditions(v, &targets[i], "conditions", t.conditions)
+		}
+		put_objects(objective, "targets", targets)
 	}
 	scripts := scripts_of(v)
+	above := ""
 	for a in esm.quest_aliases(v.fl) {
+		if find_row(v.rows[:], "quest_alias", fmt.aprintf("%s/%d", r.id, a.id)) != nil {continue} // scripts reach the first of two with one id
 		alias := numbered_child(v, "quest_alias", "alias_id", a.id)
-		put_text(alias, "name", a.name)
-		put_int(alias, "flags", a.flags)
+		put_text(alias, "after", above)
+		above = alias.id
+		read_alias(v, alias, a)
 		for s in scripts.aliases {if i32(s.owner.alias) == i32(a.id) {put_scripts(v, alias, s.scripts)}}
 	}
+}
+
+@(private = "file")
+read_alias :: proc(v: ^View, r: ^Row, a: esm.Quest_Alias) {
+	put_text(r, "name", a.name)
+	put_true(r, "location", a.location)
+	put_int(r, "flags", a.flags)
+	put_enum(r, "fill", a.fill, &esm.ALIAS_FILL_NAMES)
+	put_form(v, r, "target", a.target)
+	put_index(r, "alias", a.alias)
+	put_index(r, "force_into", a.force_into)
+	put_some(r, "event_member", i32(a.event_member))
+	put_true(r, "create_in", a.create_in)
+	put_some(r, "create_level", a.create_level)
+	put_conditions(v, r, "conditions", a.match)
+	put_forms(v, r, "factions", esm.formid_list(a.body, "ALFC"))
+	put_forms(v, r, "keywords", esm.keywords(a.body))
+	put_forms(v, r, "packages", esm.formid_list(a.body, "ALPC"))
+	put_overrides(v, r, a.body)
+	put_forms(v, r, "spells", esm.formid_list(a.body, "ALSP"))
+	put_contents(v, r, "items", a.body)
+	put_link_in(v, r, "display_name", "ALDN", a.body)
 }
 
 @(private = "file")
@@ -1719,46 +1831,155 @@ read_topic :: proc(v: ^View, r: ^Row) {
 @(private = "file")
 read_info :: proc(v: ^View, r: ^Row) {
 	put_parent(v, r, "dialogue_topic")
-	put_text(r, "after", id_of(v.im, previous_info(v.im, v.seen, v.form)))
-	put_lstring(v, r, "prompt", "RNAM", .Strings)
-	responses := make([dynamic]string)
-	for f, i in v.fl {
-		switch f.type {
-		case "ENAM":
-			if len(f.data) >= 2 {put_int(r, "flags", u16_at(f.data, 0))}
-		case "NAM1":
-			append(&responses, quote(lstring(v, f, .IL_Strings))) // an empty one keeps its place
-		case "CTDA":
-			if get(r, "conditions") == "" {put_conditions(v, r, "conditions", esm.condition_run(v.fl, i))}
-		}
+	put_text(r, "after", id_of(v.im, line_above(v.im, v.seen, v.loc.parent, v.form)))
+	info := esm.dialogue_info(v.fl, &v.holder.fm)
+	put_some(r, "flags", info.flags)
+	put_some(r, "reset_hours", info.reset_hours)
+	put_some(r, "favor_level", info.favor_level)
+	put_text(r, "prompt", lstring(v, info.prompt, .Strings))
+	put_forms(v, r, "links", info.links)
+	put_form(v, r, "shared", info.shared)
+	put_form(v, r, "speaker", info.speaker)
+	put_form(v, r, "walk_away", info.walk_away)
+	put_conditions(v, r, "conditions", info.conditions)
+	responses := make([]Obj, len(info.responses))
+	for said, i in info.responses {
+		o := &responses[i]
+		put_some(o, "emotion", said.emotion)
+		put_some(o, "emotion_value", said.emotion_value)
+		put_some(o, "number", said.number)
+		put_form(v, o, "sound", said.sound)
+		put_text(o, "text", lstring(v, said.text, .IL_Strings))
+		put_form(v, o, "speaker_idle", said.speaker_idle)
+		put_form(v, o, "listener_idle", said.listener_idle)
 	}
-	put_list(r, "responses", responses[:])
+	put_objects(r, "responses", responses)
+}
+
+@(private = "file")
+read_scene :: proc(v: ^View, r: ^Row) {
+	s := esm.scene_info(v.fl, &v.holder.fm)
+	put_form(v, r, "quest", s.quest)
+	put_some(r, "flags", s.flags)
+	put_conditions(v, r, "conditions", s.conditions)
+	phases := make([]Obj, len(s.phases))
+	for p, i in s.phases {
+		put_conditions(v, &phases[i], "start", p.start)
+		put_conditions(v, &phases[i], "completion", p.completion)
+	}
+	put_objects(r, "phases", phases)
+	actors := make([]Obj, len(s.actors))
+	for a, i in s.actors {
+		put_int(&actors[i], "alias", a.alias)
+		put_some(&actors[i], "flags", a.flags)
+		put_some(&actors[i], "behavior", a.behavior)
+	}
+	put_objects(r, "actors", actors)
+	actions := make([]Obj, len(s.actions))
+	for a, i in s.actions {
+		o := &actions[i]
+		put_enum(o, "action_kind", a.kind, &esm.SCENE_ACTION_KIND_NAMES)
+		put_int(o, "alias", a.alias)
+		put_some(o, "index", a.index)
+		put_some(o, "flags", a.flags)
+		put_some(o, "start", a.start)
+		put_some(o, "end", a.end)
+		put_form(v, o, "topic", a.topic)
+		put_some(o, "loop_min", a.loop_min)
+		put_some(o, "loop_max", a.loop_max)
+		put_forms(v, o, "packages", a.packages)
+		put_some(o, "seconds", a.seconds)
+	}
+	put_objects(r, "actions", actions)
+}
+
+@(private = "file")
+read_story_node :: proc(v: ^View, r: ^Row) {
+	n := esm.story_node_info(v.loc.rec.type, v.fl, &v.holder.fm)
+	put_enum(r, "node_kind", n.kind, &esm.STORY_NODE_KIND_NAMES)
+	put_form(v, r, "parent_node", n.parent)
+	put_form(v, r, "after_node", n.previous)
+	put_some(r, "flags", n.flags)
+	put_some(r, "max_concurrent", n.max_concurrent)
+	put_conditions(v, r, "conditions", n.conditions)
+	put_tag(r, "event", n.event)
+	put_some(r, "quests_to_run", n.quests_to_run)
+	for q in n.quests {
+		if e := list_entry(v, "story_node_quest", "quest", form_id(v, q.quest)); e != nil {put_some(e, "reset_hours", q.reset_hours)}
+	}
 }
 
 @(private = "file")
 read_package :: proc(v: ^View, r: ^Row) {
-	for f, i in v.fl {
-		switch f.type {
-		case "XNAM":
-			return // the procedure tree
-		case "PKDT":
-			if len(f.data) < 5 {continue}
-			flags, _ := esm.field_u32(f)
-			put_int(r, "flags", flags)
-			put_int(r, "package_type", f.data[4])
-		case "CTDA":
-			if get(r, "conditions") == "" {put_conditions(v, r, "conditions", esm.condition_run(v.fl, i))}
-		case "CNAM":
-			if raw, ok := esm.field_u32(f); ok && get(r, "combat_style") == "" {put_form(v, r, "combat_style", raw)}
-		case "QNAM":
-			if raw, ok := esm.field_u32(f); ok {put_form(v, r, "quest", raw)}
-		case "PKCU": // input count, then the template
-			if len(f.data) >= 8 {
-				raw, _ := esm.field_u32({f.type, f.data[4:]})
-				put_form(v, r, "template", raw)
-			}
-			return // the inputs follow
-		}
+	p := esm.package_info(v.fl, &v.holder.fm)
+	put_int(r, "flags", p.flags)
+	put_int(r, "package_type", p.type)
+	put_enum(r, "interrupt", p.interrupt, &esm.PACKAGE_INTERRUPT_NAMES)
+	put_enum(r, "speed", p.speed, &esm.PACKAGE_SPEED_NAMES)
+	put_some(r, "interrupt_flags", p.interrupt_flags)
+	schedule: Obj
+	put_index(&schedule, "month", p.schedule.month)
+	put_index(&schedule, "day_of_week", p.schedule.day_of_week)
+	put_index(&schedule, "date", p.schedule.date)
+	put_index(&schedule, "hour", p.schedule.hour)
+	put_index(&schedule, "minute", p.schedule.minute)
+	put_some(&schedule, "duration", p.schedule.duration)
+	if len(schedule.fields) > 0 {put(r, "schedule", object(&schedule))}
+	put_some(r, "idle_flags", p.idle.flags)
+	put_some(r, "idle_timer", p.idle.timer)
+	put_forms(v, r, "idles", p.idle.idles)
+	put_form(v, r, "combat_style", p.combat_style)
+	put_form(v, r, "quest", p.owner_quest)
+	put_form(v, r, "template", p.template)
+	put_conditions(v, r, "conditions", p.conditions)
+	inputs := make([]Obj, len(p.inputs))
+	for in_, i in p.inputs {read_package_input(v, &inputs[i], in_)}
+	put_objects(r, "inputs", inputs)
+	tree := make([]Obj, len(p.tree))
+	for n, i in p.tree {read_package_node(v, &tree[i], n)}
+	put_objects(r, "tree", tree)
+}
+
+@(private = "file")
+read_package_input :: proc(v: ^View, o: ^Obj, in_: esm.Package_Input) {
+	put_int(o, "index", in_.index)
+	put_enum(o, "input_kind", in_.kind, &esm.PACKAGE_INPUT_KIND_NAMES)
+	switch x in in_.value {
+	case bool: put_bool(o, "val_bool", x)
+	case i32:  put_int(o, "val_int", x)
+	case f32:  put_num(o, "val_float", x)
+	case esm.Package_Location:
+		put_int(o, "loc_kind", i32(x.kind))
+		put_form(v, o, "loc_form", x.form)
+		put_some(o, "loc_value", x.value)
+		put_some(o, "loc_radius", x.radius)
+	case esm.Package_Target:
+		put_int(o, "target_kind", i32(x.kind))
+		put_form(v, o, "target_form", x.form)
+		put_some(o, "target_value", x.value)
+		put_some(o, "target_count", x.count)
+	case esm.Package_Topic:
+		put_form(v, o, "topic", x.topic)
+		put_tag(o, "topic_subtype", x.subtype)
+	}
+}
+
+@(private = "file")
+read_package_node :: proc(v: ^View, o: ^Obj, n: esm.Package_Node) {
+	put_enum(o, "branch", n.branch, &esm.PACKAGE_BRANCH_NAMES)
+	put_text(o, "procedure", n.procedure)
+	put_int(o, "end", n.end)
+	put_some(o, "flags", n.flags)
+	put_true(o, "success_completes", n.success_completes)
+	put_ints(o, "inputs", n.inputs[:])
+	put_conditions(v, o, "conditions", n.conditions)
+	if over, has := n.override.?; has {
+		put_true(o, "has_override", true)
+		put_some(o, "set_flags", over.set_flags)
+		put_some(o, "clear_flags", over.clear_flags)
+		put_some(o, "set_interrupt", over.set_interrupt)
+		put_some(o, "clear_interrupt", over.clear_interrupt)
+		put_enum(o, "override_speed", over.speed, &esm.PACKAGE_SPEED_NAMES)
 	}
 }
 
@@ -1767,6 +1988,9 @@ read_message :: proc(v: ^View, r: ^Row) {
 	put_link(v, r, "quest", "QNAM")
 	if f, ok := esm.find_field(v.fl, "DNAM"); ok {
 		if n, nok := esm.field_u32(f); nok {put_int(r, "flags", n)}
+	}
+	if f, ok := esm.find_field(v.fl, "TNAM"); ok {
+		if n, nok := esm.field_u32(f); nok {put_some(r, "display_time", n)}
 	}
 	buttons := make([dynamic]string)
 	for f in v.fl {if f.type == "ITXT" {append(&buttons, quote(lstring(v, f, .Strings)))}} // Show returns a button's place
@@ -1793,6 +2017,7 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 	defer os.close(file)
 	forms := changed_forms(p)
 	im.boot, im.boot_forms = strings.builder_make(), make(map[Form_ID]bool)
+	im.above = make(map[Topic_Seen]map[Form_ID]Form_ID)
 	{
 		context.allocator = context.temp_allocator
 		masters := make([dynamic]string)
@@ -1891,8 +2116,8 @@ write_blob :: proc(im: ^Importer, p: ^Plugin, form: Form_ID, loc: Located) -> bo
 }
 
 // changed_forms are the forms `p` holds, then the masters' forms whose rows change with them: a
-// deleted cell's or topic's children, a perk below a changed one, the lines after a deleted line, and
-// the cell of a changed LAND or NAVM.
+// deleted cell's or topic's children, a perk below a changed one, the lines of a topic with a changed
+// one, and the cell of a changed LAND or NAVM.
 @(private = "file")
 changed_forms :: proc(p: ^Plugin) -> []Form_ID {
 	forms := slice.clone_to_dynamic(p.order[:])
@@ -1913,7 +2138,8 @@ changed_forms :: proc(p: ^Plugin) -> []Form_ID {
 			add(p, loc.parent, &forms, &added)
 			if overrides {add(p, old.parent, &forms, &added)}
 		case "INFO":
-			if overrides && (is_deleted(loc) || old.parent != loc.parent) {add_children(p, old.parent, &forms, &added)}
+			add_children(p, loc.parent, &forms, &added)
+			if overrides {add_children(p, old.parent, &forms, &added)}
 		case "CELL", "DIAL":
 			if is_deleted(loc) {add_children(p, form, &forms, &added)}
 		}
@@ -1934,6 +2160,7 @@ write_form :: proc(im: ^Importer, p: ^Plugin, form: Form_ID, first: ^bool) {
 		return
 	}
 	todo := changes(settled_rows(im, p, form), now)
+	if form not_in p.records && len(now) > 0 {todo = linked_changes(todo)}
 
 	// Only the id of an unread master's record is known: patch every field, and define the entries.
 	_, _, known := latest({p, false}, form)
@@ -1992,6 +2219,24 @@ changes :: proc(old, now: []^Row) -> []Change {
 	return out[:]
 }
 
+// LINKED_FIELDS come from more records than the form's own.
+@(private = "file")
+LINKED_FIELDS := [?]string{"after", "rank_count", "land_blob", "navm_blobs"}
+
+// linked_changes keeps what a plugin changes of a form that it does not hold.
+@(private = "file")
+linked_changes :: proc(todo: []Change) -> []Change {
+	out := make([dynamic]Change)
+	for c in todo {
+		if c.verb != .Patch {continue}
+		#reverse for f, i in c.row.fields {
+			if !slice.contains(LINKED_FIELDS[:], f.name) {ordered_remove(&c.row.fields, i)}
+		}
+		if len(c.row.fields) > 0 {append(&out, c)}
+	}
+	return out[:]
+}
+
 // settled_rows are a form's rows as inklib holds them after `p`'s masters: the changes of each one, in
 // order. The last master's version is not enough, because it can lack what an earlier one changed.
 @(private = "file")
@@ -2009,7 +2254,7 @@ settled_rows :: proc(im: ^Importer, p: ^Plugin, form: Form_ID) -> []^Row {
 		if !broken {apply(&rows, changes(settled_rows(im, q, form), after))}
 	}
 	if main := find_row(rows[:], last[0].kind, last[0].id); main != nil {
-		for name in ([]string{"after", "rank_count", "land_blob", "navm_blobs"}) {put(main, name, get(last[0], name))} // from every master's records
+		for name in LINKED_FIELDS {put(main, name, get(last[0], name))}
 	}
 	im.settled[p] = rows[:]
 	return rows[:]

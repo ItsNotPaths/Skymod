@@ -1,6 +1,6 @@
 package converters
 
-// Opens the boot records of every mod as one merged inklib state, for gamedb.load_actors_items and
+// Opens the boot records of every mod as one merged inklib state, for gamedb.load_boot_records and
 // worldstate.load_magic.
 
 import "core:log"
@@ -106,7 +106,7 @@ merge_mods :: proc(m: ^Loaded_Records, mods: []Mod_File) -> bool {
 		}
 		switch open_state(m, &cfg, mods) {
 		case .Full:
-			if room < 1 * mem.Gigabyte {continue}
+			if room < 2 * mem.Gigabyte {continue}
 			log.errorf("records: %d records do not fit", records)
 			return false
 		case .Done:

@@ -293,6 +293,58 @@ test_importer_writes_grup_context :: proc(t: ^testing.T) {
 	expect_set(t, children(t, fx, "dialogue_topic", "base/topic", "dialogue_info", "id"), "base/000815", "base/000817")
 }
 
+// --- the order of lines ---
+
+@(private = "file")
+expect_lines :: proc(t: ^testing.T, fx: Import_Fixture, topic: string, want: ..string, loc := #caller_location) {
+	got := children(t, fx, "dialogue_topic", topic, "dialogue_info", "id", loc)
+	testing.expectf(t, slice.equal(got, want), "got %v, want %v", got, want, loc = loc)
+}
+
+// Links that no order can follow: a loop, a line of another topic, a line of no plugin.
+@(test)
+test_importer_orders_lines_with_bad_links :: proc(t: ^testing.T) {
+	fx := start_import(t, "bad_links")
+	defer finish_import(&fx)
+	put_file(t, fx, "Base.esm", plugin_file({},
+		rec("DIAL", 0x814, edid("Topic")), topic(info(0x815, 0x816), info(0x816, 0x815), info(0x817, 0x819), info(0x818, 0x8FF), info(0x81A, 0x818)),
+		rec("DIAL", 0x81B, edid("Other")), grup(esm.GRUP_TOPIC_CHILDREN, 0x81B, info(0x819, 0))))
+	run_import(t, fx, "Base.esm")
+	load(t, &fx, "base") // no problem
+	expect_lines(t, fx, "base/topic", "base/000817", "base/000818", "base/00081a", "base/000815", "base/000816")
+	expect_lines(t, fx, "base/other", "base/000819")
+}
+
+// A mod that moves one line changes the place of lines that it does not hold.
+@(test)
+test_importer_moved_line_keeps_the_others_in_order :: proc(t: ^testing.T) {
+	fx := start_import(t, "moved_line")
+	defer finish_import(&fx)
+	put_file(t, fx, "Base.esm", plugin_file({}, rec("DIAL", 0x814, edid("Topic")), topic(info(0x815, 0), info(0x816, 0), info(0x817, 0x816))))
+	put_file(t, fx, "Move.esp", plugin_file({"Base.esm"}, topic(info(0x815, 0x817))))
+	run_import(t, fx, "Base.esm", "Move.esp")
+	load(t, &fx, "base")
+	expect_lines(t, fx, "base/topic", "base/000815", "base/000816", "base/000817")
+	load(t, &fx, "base", "move")
+	expect_lines(t, fx, "base/topic", "base/000816", "base/000817", "base/000815")
+}
+
+// A plugin that changes one line says nothing about what its masters changed in the others.
+@(test)
+test_importer_leaves_the_other_lines_alone :: proc(t: ^testing.T) {
+	fx := start_import(t, "other_lines")
+	defer finish_import(&fx)
+	put_file(t, fx, "Base.esm", plugin_file({}, rec("DIAL", 0x814, edid("Topic")), topic(info(0x815, 0), info(0x816, 0x815))))
+	put_file(t, fx, "A.esp", plugin_file({"Base.esm"}, topic(info(0x815, 0, sub("CNAM", {3})))))
+	put_file(t, fx, "B.esp", plugin_file({"Base.esm"}, topic(info(0x815, 0, sub("RNAM", zstr("Well?"))))))
+	put_file(t, fx, "C.esp", plugin_file({"Base.esm", "A.esp", "B.esp"}, topic(info(0x816, 0x815, sub("CNAM", {1})))))
+	run_import(t, fx, "Base.esm", "A.esp", "B.esp", "C.esp")
+	load(t, &fx, "base", "a", "b", "c")
+	expect(t, fx, "dialogue_info", "base/000815", "favor_level", "3")
+	expect(t, fx, "dialogue_info", "base/000815", "prompt", "Well?")
+	expect(t, fx, "dialogue_info", "base/000816", "favor_level", "1")
+}
+
 // --- geometry ---
 
 @(test)
@@ -348,7 +400,7 @@ test_importer_resolves_localized_text_to_utf8 :: proc(t: ^testing.T) {
 	defer finish_import(&fx)
 	put_file(t, fx, "Base.esm", with_header({}, esm.FLAG_LOCALIZED,
 		rec("WEAP", 0x840, edid("Blade"), sub("FULL", raw(u32(1))), sub("DESC", raw(u32(2)))),
-		rec("DIAL", 0x814, edid("Topic")), topic(info(0x815, 0, sub("NAM1", raw(u32(3)))))))
+		rec("DIAL", 0x814, edid("Topic")), topic(info(0x815, 0, sub("TRDT", raw([6]u32{})), sub("NAM1", raw(u32(3)))))))
 	put_file(t, fx, "Strings/Base_English.STRINGS", string_table(1, "Caf\xe9 \x93Blade\x94", false))
 	put_file(t, fx, "Strings/Base_English.DLSTRINGS", string_table(2, "Déjà vu", true)) // UTF-8 already
 	put_file(t, fx, "Strings/Base_English.ILSTRINGS", string_table(3, "It\x92s \"new\"\n", true))
@@ -359,7 +411,7 @@ test_importer_resolves_localized_text_to_utf8 :: proc(t: ^testing.T) {
 	load(t, &fx, "base")
 	expect(t, fx, "weapon", "base/blade", "name", "Café “Blade”")
 	expect(t, fx, "weapon", "base/blade", "description", "Déjà vu")
-	expect(t, fx, "dialogue_info", "base/000815", "responses.0", "It’s \"new\"\n")
+	expect(t, fx, "dialogue_info", "base/000815", "responses.0.text", "It’s \"new\"\n")
 }
 
 // --- ids ---

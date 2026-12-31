@@ -457,7 +457,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	g.up.db = true
 	if records, opened := converters.open_records(mod_dirs(base, &g.mprofile, installer.RECORDS_DIR), gamedb.plugin_order(&g.db)); opened {
 		g.records = records
-		gamedb.load_actors_items(&g.db, records.state, records.forms)
+		gamedb.load_boot_records(&g.db, records.state, records.forms)
 		load_race_bounds(&g.db, &g.v) // a mod's race may bring another skeleton
 	}
 
