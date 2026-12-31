@@ -280,7 +280,7 @@ Game :: struct {
 
 	// mod profile + save paths
 	mprofile:       mods.Profile,
-	magic:          converters.Magic_Records,
+	records:        converters.Loaded_Records, // the mods' merged records
 	plugins:        plugin.Plugins, // the mods' native plugins, lowest priority first
 	saves_dir:      string,
 	quicksave_path: string,
@@ -455,6 +455,11 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	}
 	g.db = load_job.db
 	g.up.db = true
+	if records, opened := converters.open_records(mod_dirs(base, &g.mprofile, installer.RECORDS_DIR), gamedb.plugin_order(&g.db)); opened {
+		g.records = records
+		gamedb.load_actors_items(&g.db, records.state, records.forms)
+		load_race_bounds(&g.db, &g.v) // a mod's race may bring another skeleton
+	}
 
 	// Static collision (ROADMAP §2e physics): a Jolt world the streamer fills with bhk*
 	// bodies as cells load. Torn down AFTER scene_destroy — see game_teardown.
@@ -545,6 +550,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// overlay). Lives for the whole session — outlives every cell stream AND traversal (which
 	// borrows, never owns it). Before the spawn bubble builds, so its cells get the overlay.
 	worldstate.init(&g.sim.ws)
+	g.sim.ws.content.records, g.sim.ws.content.record_forms = g.records.state, g.records.forms
 	g.up.ws = true
 
 	g.view.cam = Camera{yaw = 2.3, pitch = -0.3}
@@ -637,10 +643,6 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 		slua.repl_register_cmd(&g.sim.repl, "ai", "ai [ref] — an actor's package, tree nodes, mover and trip", console_cmd_ai, g)
 		slua.repl_register_cmd(&g.sim.repl, "possess", "possess [ref] — control an actor; no ref and no selection = the start character", console_cmd_possess, g)
 		slua.set_script_dirs(&g.sim.repl.vm, mod_dirs(base, &g.mprofile, installer.SCRIPTS_DIR))
-		if records, opened := converters.open_magic(mod_dirs(base, &g.mprofile, installer.RECORDS_DIR), gamedb.plugin_order(&g.db)); opened {
-			g.magic = records
-			g.sim.ws.content.records, g.sim.ws.content.record_forms = records.state, records.forms
-		}
 		slua.set_profile(&g.sim.repl.vm, slice.contains(os.args, "--profile")) // prof.scripts: each handler's time
 		rc_path, _ := filepath.join({base, "console.lua"}, context.temp_allocator)
 		slua.repl_load_rc(&g.sim.repl, rc_path)
@@ -727,7 +729,7 @@ game_teardown :: proc(g: ^Game) {
 	}
 	if g.up.formtable {mods.formtable_destroy(&g.save_ft)}
 	if g.up.ws {worldstate.destroy(&g.sim.ws)} // outlives traversal (trav borrows the overlay)
-	converters.close_magic(&g.magic) // the overlay's definitions borrow it
+	converters.close_records(&g.records) // the overlay's definitions borrow it
 	if g.up.scene {world.scene_destroy(&g.scene)} // removes chunk bodies while the phys world lives
 	world.space_destroy(&g.sim.ext)
 	collisions.destroy(&g.collisions) // after every scene that reads it

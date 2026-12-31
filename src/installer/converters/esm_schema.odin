@@ -17,10 +17,16 @@ rpg_ink_config :: proc(record_cap: u32 = 0, entry_cap: u32 = 0, mod_bytes: uint 
 	}
 }
 
-// MAGIC_KINDS are the kinds the game reads from the merged records. The importer also writes them apart, in
-// MAGIC_DIR, because a whole plugin is too big to open as the game starts.
-MAGIC_KINDS := [?]string{"magic_effect", "spell", "shout", "enchantment", "consumable", "perk", "perk_entry"}
-MAGIC_DIR :: "magic"
+// BOOT_KINDS are the kinds the game reads from the merged records. The importer also writes them apart, in
+// BOOT_DIR, because a whole plugin is too big to open as the game starts.
+BOOT_KINDS := [?]string {
+	"keyword", "global", "equip_type", "movement_type", "voice_type",
+	"magic_effect", "spell", "shout", "enchantment", "consumable", "perk", "perk_entry",
+	"race", "class", "faction", "faction_relation", "faction_rank", "actor_base",
+	"weapon", "armor", "container", "container_entry", "leveled_list", "leveled_entry",
+	"form_list", "form_list_entry", "outfit", "outfit_entry", "recipe",
+}
+BOOT_DIR :: "boot"
 
 RPG_SCHEMA_JSON :: `{
 "structs": [
@@ -94,7 +100,7 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "lasts", "type": "decimal"},
 		{"name": "follow", "type": "boolean"},
 		{"name": "place", "type": "boolean"}]},
-	{"name": "faction_rank", "fields": [
+	{"name": "actor_faction", "fields": [
 		{"name": "faction", "type": "symbol", "required": true},
 		{"name": "rank", "type": "integer", "required": true}]},
 	{"name": "item_count", "fields": [
@@ -108,6 +114,17 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "editor_id", "type": "text"},
 		{"name": "value_type", "type": "choice", "choices": ["short", "long", "float"]},
 		{"name": "value", "type": "decimal"}]},
+	{"name": "equip_type", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "parents", "type": "symbol", "many": true},
+		{"name": "use_all", "type": "boolean"}]},
+	{"name": "movement_type", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "walk_speed", "type": "decimal"},
+		{"name": "run_speed", "type": "decimal"}]},
+	{"name": "voice_type", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "flags", "type": "integer"}]},
 
 	{"name": "magic_effect", "fields": [
 		{"name": "editor_id", "type": "text"},
@@ -250,15 +267,31 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "unarmed_damage", "type": "decimal"},
 		{"name": "bonus_skills", "type": "text", "many": true},
 		{"name": "bonus_points", "type": "integer", "many": true},
-		{"name": "spells", "type": "symbol", "many": true}]},
+		{"name": "spells", "type": "symbol", "many": true},
+		{"name": "skeleton_male", "type": "text"},
+		{"name": "skeleton_female", "type": "text"},
+		{"name": "walk_move", "type": "symbol"},
+		{"name": "run_move", "type": "symbol"},
+		{"name": "voice_male", "type": "symbol"},
+		{"name": "voice_female", "type": "symbol"}]},
+	{"name": "class", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "name", "type": "text"},
+		{"name": "description", "type": "text"},
+		{"name": "flags", "type": "integer"},
+		{"name": "training_skill", "type": "text"},
+		{"name": "training_max", "type": "integer"},
+		{"name": "skill_weights", "type": "integer", "many": true},
+		{"name": "bleedout", "type": "decimal"},
+		{"name": "voice_points", "type": "integer"},
+		{"name": "health_weight", "type": "integer"},
+		{"name": "magicka_weight", "type": "integer"},
+		{"name": "stamina_weight", "type": "integer"}]},
 	{"name": "faction", "fields": [
 		{"name": "editor_id", "type": "text"},
 		{"name": "name", "type": "text"},
 		{"name": "flags", "type": "integer"},
-		{"name": "neutrals", "type": "symbol", "many": true},
-		{"name": "enemies", "type": "symbol", "many": true},
-		{"name": "allies", "type": "symbol", "many": true},
-		{"name": "friends", "type": "symbol", "many": true},
+		{"name": "has_crime", "type": "boolean"},
 		{"name": "arrest", "type": "boolean"},
 		{"name": "attack_on_detect", "type": "boolean"},
 		{"name": "murder_bounty", "type": "integer"},
@@ -267,7 +300,25 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "pickpocket_bounty", "type": "integer"},
 		{"name": "escape_bounty", "type": "integer"},
 		{"name": "werewolf_bounty", "type": "integer"},
-		{"name": "steal_multiplier", "type": "decimal"}]},
+		{"name": "steal_multiplier", "type": "decimal"},
+		{"name": "vendor_start", "type": "integer"},
+		{"name": "vendor_end", "type": "integer"},
+		{"name": "vendor_conditions", "type": "condition_expr"},
+		{"name": "vendor_chest", "type": "symbol"},
+		{"name": "jail", "type": "symbol"},
+		{"name": "follower_wait", "type": "symbol"},
+		{"name": "stolen_chest", "type": "symbol"},
+		{"name": "player_chest", "type": "symbol"},
+		{"name": "crime_group", "type": "symbol"},
+		{"name": "jail_outfit", "type": "symbol"}]},
+	{"name": "faction_relation", "parent": "faction", "fields": [
+		{"name": "target", "type": "symbol", "required": true},
+		{"name": "modifier", "type": "integer"},
+		{"name": "combat", "type": "choice", "choices": ["neutral", "enemy", "ally", "friend"]}]},
+	{"name": "faction_rank", "parent": "faction", "fields": [
+		{"name": "rank_index", "type": "integer", "required": true},
+		{"name": "male_title", "type": "text"},
+		{"name": "female_title", "type": "text"}]},
 	{"name": "actor_base", "fields": [
 		{"name": "editor_id", "type": "text"},
 		{"name": "name", "type": "text"},
@@ -276,6 +327,9 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "class", "type": "symbol"},
 		{"name": "voice", "type": "symbol"},
 		{"name": "outfit", "type": "symbol"},
+		{"name": "sleep_outfit", "type": "symbol"},
+		{"name": "gift_filter", "type": "symbol"},
+		{"name": "crime_faction", "type": "symbol"},
 		{"name": "template", "type": "symbol"},
 		{"name": "flags", "type": "integer"},
 		{"name": "template_flags", "type": "integer"},
@@ -297,9 +351,21 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "morality", "type": "integer"},
 		{"name": "mood", "type": "integer"},
 		{"name": "assistance", "type": "integer"},
-		{"name": "factions", "type": "faction_rank", "many": true},
+		{"name": "aggro_radius_behavior", "type": "boolean"},
+		{"name": "aggro_warn", "type": "integer"},
+		{"name": "aggro_warn_attack", "type": "integer"},
+		{"name": "aggro_attack", "type": "integer"},
+		{"name": "bounds_min", "type": "vec3"},
+		{"name": "bounds_max", "type": "vec3"},
+		{"name": "factions", "type": "actor_faction", "many": true},
 		{"name": "spells", "type": "symbol", "many": true},
+		{"name": "perks", "type": "symbol", "many": true},
 		{"name": "packages", "type": "symbol", "many": true},
+		{"name": "default_packages", "type": "symbol"},
+		{"name": "combat_override", "type": "symbol"},
+		{"name": "spectator_override", "type": "symbol"},
+		{"name": "corpse_override", "type": "symbol"},
+		{"name": "guard_warn_override", "type": "symbol"},
 		{"name": "items", "type": "item_count", "many": true},
 		{"name": "scripts", "type": "script_attach", "many": true}]},
 	{"name": "weapon", "fields": [
@@ -310,6 +376,8 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "value", "type": "integer"},
 		{"name": "weight", "type": "decimal"},
 		{"name": "ammo", "type": "boolean"},
+		{"name": "weapon_type", "type": "integer"},
+		{"name": "equip_type", "type": "symbol"},
 		{"name": "projectile", "type": "symbol"},
 		{"name": "damage", "type": "decimal"},
 		{"name": "speed", "type": "decimal"},
@@ -330,6 +398,7 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "armor_type", "type": "choice", "choices": ["light", "heavy", "clothing"]},
 		{"name": "armor_rating", "type": "decimal"},
 		{"name": "body_slots", "type": "integer"},
+		{"name": "equip_type", "type": "symbol"},
 		{"name": "enchantment", "type": "symbol"},
 		{"name": "scripts", "type": "script_attach", "many": true}]},
 	{"name": "consumable", "fields": [
@@ -372,8 +441,9 @@ RPG_SCHEMA_JSON :: `{
 	{"name": "form_list_entry", "parent": "form_list", "ordered": true, "fields": [
 		{"name": "member", "type": "symbol", "required": true}]},
 	{"name": "outfit", "fields": [
-		{"name": "editor_id", "type": "text"},
-		{"name": "items", "type": "symbol", "many": true}]},
+		{"name": "editor_id", "type": "text"}]},
+	{"name": "outfit_entry", "parent": "outfit", "fields": [
+		{"name": "item", "type": "symbol", "required": true}]},
 	{"name": "recipe", "fields": [
 		{"name": "editor_id", "type": "text"},
 		{"name": "result", "type": "symbol"},

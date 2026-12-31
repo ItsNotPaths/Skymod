@@ -3,9 +3,9 @@ package converters
 // Plugins to inklib. Each .esm/.esp/.esl becomes <mod>.json (one mod in RPG_SCHEMA_JSON), <mod>.ids
 // (its form ids) and blobs/<mod>/ (LAND and NAVM subrecords as stored, their form ids still local to
 // the plugin). A record is expanded to rows twice, as the plugin's masters leave it and as the plugin
-// leaves it; the mod file holds the difference. MAGIC_DIR gets the records of MAGIC_KINDS again, as a
+// leaves it; the mod file holds the difference. BOOT_DIR gets the records of BOOT_KINDS again, as a
 // <mod>.json of their own, with a <mod>.forms: the plugin's file name, then a line
-// "<id>\t<File.esm>:<hex>" for each form that they name (open_magic).
+// "<id>\t<File.esm>:<hex>" for each form that they name (open_records).
 
 import "core:bufio"
 import "core:fmt"
@@ -127,8 +127,8 @@ Importer :: struct {
 	ids:           map[Form_ID]string,
 	settled:       map[^Plugin][]^Row, // settled_rows of the form being written
 	out:           bufio.Writer, // the mod file being written
-	magic:         strings.Builder, // its records of MAGIC_KINDS
-	magic_forms:   map[Form_ID]bool, // the forms they name
+	boot:          strings.Builder, // its records of BOOT_KINDS
+	boot_forms:    map[Form_ID]bool, // the forms they name
 	stats:         Import_Stats,
 }
 
@@ -464,7 +464,7 @@ View :: struct {
 	form:   Form_ID,
 	loc:    Located,
 	fl:     []esm.Field,
-	magic:  bool, // its kind is one of MAGIC_KINDS
+	boot:   bool, // its kind is one of BOOT_KINDS
 	rows:   [dynamic]^Row, // the record's own row first
 	broken: bool,
 }
@@ -474,8 +474,8 @@ View :: struct {
 expand :: proc(im: ^Importer, seen: Seen, form: Form_ID) -> (rows: []^Row, broken: bool) {
 	holder, loc, ok := latest(seen, form)
 	if !ok || loc.conv == nil || !is_alive(im, seen, form) {return}
-	v := View{im = im, seen = seen, holder = holder, form = form, loc = loc, magic = slice.contains(MAGIC_KINDS[:], loc.conv.kind)}
-	if v.magic {im.magic_forms[form] = true}
+	v := View{im = im, seen = seen, holder = holder, form = form, loc = loc, boot = slice.contains(BOOT_KINDS[:], loc.conv.kind)}
+	if v.boot {im.boot_forms[form] = true}
 	v.fl, _, ok = esm.fields(loc.rec)
 	if !ok {return nil, true}
 	r := add_row(&v, loc.conv.kind, id_of(im, form))
@@ -648,7 +648,7 @@ form_id :: proc(v: ^View, raw: u32) -> string {
 	if raw == max(u32) {return ""}
 	form := esm.remap_form(&v.holder.fm, raw)
 	id := id_of(v.im, form)
-	if v.magic && id != "" {v.im.magic_forms[form] = true}
+	if v.boot && id != "" {v.im.boot_forms[form] = true}
 	return id
 }
 
@@ -757,12 +757,16 @@ CONVERTERS := [?]Converter {
 	{"LCTN", "location", {.Name, .Keywords}, read_location},
 	{"KYWD", "keyword", {}, nil},
 	{"GLOB", "global", {}, read_global},
+	{"EQUP", "equip_type", {}, read_equip_type},
+	{"MOVT", "movement_type", {}, read_movement_type},
+	{"VTYP", "voice_type", {}, read_voice_type},
 	{"MGEF", "magic_effect", {.Name, .Keywords, .Scripts}, read_magic_effect},
 	{"SPEL", "spell", {.Name, .Description, .Keywords, .Effects}, read_spell},
 	{"SHOU", "shout", {.Name, .Description}, read_shout},
 	{"ENCH", "enchantment", {.Name, .Effects}, read_enchantment},
 	{"PERK", "perk", {.Name, .Scripts}, read_perk},
 	{"RACE", "race", {.Name, .Description, .Keywords}, read_race},
+	{"CLAS", "class", {.Name, .Description}, read_class},
 	{"FACT", "faction", {.Name}, read_faction},
 	{"NPC_", "actor_base", {.Name, .Keywords, .Scripts}, read_actor},
 	{"WEAP", "weapon", ITEM + {.Enchantment}, read_weapon},
@@ -1349,6 +1353,13 @@ enum_slug :: proc(value: $E) -> string {
 @(private = "file")
 read_race :: proc(v: ^View, r: ^Row) {
 	put_forms(v, r, "spells", esm.formid_list(v.fl, "SPLO"))
+	skeletons, voices := esm.race_skeletons(v.fl), esm.race_voices(v.fl)
+	put_text(r, "skeleton_male", skeletons[0])
+	put_text(r, "skeleton_female", skeletons[1])
+	put_form(v, r, "voice_male", voices[0])
+	put_form(v, r, "voice_female", voices[1])
+	put_link(v, r, "walk_move", "WKMV")
+	put_link(v, r, "run_move", "RNMV")
 	i, ok := esm.race_info(v.fl)
 	if !ok {return}
 	put_int(r, "flags", i.flags)
@@ -1376,17 +1387,66 @@ read_race :: proc(v: ^View, r: ^Row) {
 }
 
 @(private = "file")
+read_class :: proc(v: ^View, r: ^Row) {
+	c, ok := esm.class_info(v.fl)
+	if !ok {return}
+	put_int(r, "flags", c.flags)
+	put_actor_value(r, "training_skill", i32(c.training_skill))
+	put_int(r, "training_max", c.training_level)
+	put_ints(r, "skill_weights", c.skill_weights[:])
+	put_num(r, "bleedout", c.bleedout_default)
+	put_int(r, "voice_points", c.voice_points)
+	put_int(r, "health_weight", c.health_weight)
+	put_int(r, "magicka_weight", c.magicka_weight)
+	put_int(r, "stamina_weight", c.stamina_weight)
+}
+
+@(private = "file")
+read_equip_type :: proc(v: ^View, r: ^Row) {
+	parents, use_all := esm.equip_type(v.fl)
+	put_forms(v, r, "parents", parents)
+	put_true(r, "use_all", use_all)
+}
+
+@(private = "file")
+read_movement_type :: proc(v: ^View, r: ^Row) {
+	walk, run, ok := esm.movement_speeds(v.fl)
+	if !ok {return}
+	put_num(r, "walk_speed", walk)
+	put_num(r, "run_speed", run)
+}
+
+@(private = "file")
+read_voice_type :: proc(v: ^View, r: ^Row) {
+	flags, _ := esm.voice_type_flags(v.fl)
+	put_int(r, "flags", flags)
+}
+
+@(private = "file")
 read_faction :: proc(v: ^View, r: ^Row) {
 	flags, _ := esm.faction_flags(v.fl)
 	put_int(r, "flags", flags)
-	sides: [esm.Combat_Reaction][dynamic]u32
 	for rel in esm.faction_relations(v.fl) {
-		if rel.combat <= max(esm.Combat_Reaction) {append(&sides[rel.combat], rel.faction)}
+		e := list_entry(v, "faction_relation", "target", rel.faction)
+		if e == nil {continue}
+		put_int(e, "modifier", rel.modifier)
+		put_choice(e, "combat", rel.combat, {"neutral", "enemy", "ally", "friend"})
 	}
-	names := [esm.Combat_Reaction]string{.Neutral = "neutrals", .Enemy = "enemies", .Ally = "allies", .Friend = "friends"}
-	for side, reaction in sides {put_forms(v, r, names[reaction], side[:])}
+	put_link(v, r, "vendor_chest", "VENC")
+	put_link(v, r, "jail", "JAIL")
+	put_link(v, r, "follower_wait", "WAIT")
+	put_link(v, r, "stolen_chest", "STOL")
+	put_link(v, r, "player_chest", "PLCN")
+	put_link(v, r, "crime_group", "CRGR")
+	put_link(v, r, "jail_outfit", "JOUT")
+	if start, end, has := esm.vendor_hours(v.fl); has {
+		put_int(r, "vendor_start", start)
+		put_int(r, "vendor_end", end)
+	}
+	read_faction_ranks(v, r)
 	c, ok := esm.faction_crime(v.fl)
 	if !ok {return}
+	put_true(r, "has_crime", true)
 	put_bool(r, "arrest", c.arrest)
 	put_bool(r, "attack_on_detect", c.attack_on_detect)
 	put_int(r, "murder_bounty", c.murder)
@@ -1398,13 +1458,43 @@ read_faction :: proc(v: ^View, r: ^Row) {
 	put_num(r, "steal_multiplier", c.steal_multiplier)
 }
 
+// read_faction_ranks: a title belongs to the last rank (RNAM) before it. The conditions are the vendor's.
+@(private = "file")
+read_faction_ranks :: proc(v: ^View, r: ^Row) {
+	rank: ^Row
+	for f, i in v.fl {
+		switch f.type {
+		case "RNAM":
+			if n, ok := esm.field_u32(f); ok {rank = numbered_child(v, "faction_rank", "rank_index", n)}
+		case "MNAM":
+			if rank != nil {put_text(rank, "male_title", lstring(v, f, .Strings))}
+		case "FNAM":
+			if rank != nil {put_text(rank, "female_title", lstring(v, f, .Strings))}
+		case "CTDA":
+			if get(r, "vendor_conditions") == "" {put_conditions(v, r, "vendor_conditions", esm.condition_run(v.fl, i))}
+		}
+	}
+}
+
 @(private = "file")
 read_actor :: proc(v: ^View, r: ^Row) {
 	put_link(v, r, "race", "RNAM")
 	put_link(v, r, "class", "CNAM")
 	put_link(v, r, "voice", "VTCK")
 	put_link(v, r, "outfit", "DOFT")
+	put_link(v, r, "sleep_outfit", "SOFT")
+	put_link(v, r, "gift_filter", "GNAM")
+	put_link(v, r, "crime_faction", "CRIF")
 	put_link(v, r, "template", "TPLT")
+	put_link(v, r, "default_packages", "DPLT")
+	put_link(v, r, "combat_override", "ECOR")
+	put_link(v, r, "spectator_override", "SPOR")
+	put_link(v, r, "corpse_override", "OCOR")
+	put_link(v, r, "guard_warn_override", "GWOR")
+	if box, ok := esm.object_box(v.fl); ok && box != {} {
+		put_vec3(r, "bounds_min", box[0])
+		put_vec3(r, "bounds_max", box[1])
+	}
 	if c, ok := esm.actor_config(v.fl); ok {
 		put_int(r, "flags", c.flags)
 		put_int(r, "template_flags", c.template_flags)
@@ -1426,6 +1516,12 @@ read_actor :: proc(v: ^View, r: ^Row) {
 	if ai, ok := esm.actor_ai(v.fl); ok {
 		for value, i in ai {put_int(r, strings.to_lower(esm.AV_NAMES[i]), value)}
 	}
+	if a, ok := esm.actor_aggro(v.fl); ok {
+		put_true(r, "aggro_radius_behavior", a.on)
+		put_int(r, "aggro_warn", int(a.warn))
+		put_int(r, "aggro_warn_attack", int(a.warn_attack))
+		put_int(r, "aggro_attack", int(a.attack))
+	}
 	factions := make([dynamic]string)
 	for m in esm.faction_memberships(v.fl) {
 		if form_id(v, m.faction) == "" {continue}
@@ -1436,6 +1532,7 @@ read_actor :: proc(v: ^View, r: ^Row) {
 	}
 	put_list(r, "factions", factions[:])
 	put_forms(v, r, "spells", esm.formid_list(v.fl, "SPLO"))
+	put_forms(v, r, "perks", esm.formid_list(v.fl, "PRKR"))
 	put_forms(v, r, "packages", esm.formid_list(v.fl, "PKID"))
 	put_contents(v, r, "items")
 }
@@ -1463,6 +1560,8 @@ read_weapon :: proc(v: ^View, r: ^Row) {
 		put_true(r, "ammo", true)
 		return
 	}
+	put_int(r, "weapon_type", esm.weapon_type(v.fl))
+	put_link(v, r, "equip_type", "ETYP")
 	g := esm.gear(type, v.fl)
 	put_num(r, "speed", g.speed)
 	put_num(r, "reach", g.reach)
@@ -1479,6 +1578,7 @@ read_armor :: proc(v: ^View, r: ^Row) {
 	put_num(r, "armor_rating", g.armor_rating)
 	slots, _ := esm.biped_slots(v.fl)
 	put_int(r, "body_slots", slots)
+	put_link(v, r, "equip_type", "ETYP")
 }
 
 @(private = "file")
@@ -1527,7 +1627,9 @@ read_form_list :: proc(v: ^View, r: ^Row) {
 }
 
 @(private = "file")
-read_outfit :: proc(v: ^View, r: ^Row) {put_forms(v, r, "items", esm.outfit_items(v.fl))}
+read_outfit :: proc(v: ^View, r: ^Row) {
+	for item in esm.outfit_items(v.fl) {list_entry(v, "outfit_entry", "item", item)}
+}
 
 @(private = "file")
 read_recipe :: proc(v: ^View, r: ^Row) {
@@ -1690,14 +1792,14 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 	file := open_out(im, path) or_return
 	defer os.close(file)
 	forms := changed_forms(p)
-	im.magic, im.magic_forms = strings.builder_make(), make(map[Form_ID]bool)
+	im.boot, im.boot_forms = strings.builder_make(), make(map[Form_ID]bool)
 	{
 		context.allocator = context.temp_allocator
 		masters := make([dynamic]string)
 		for m in p.masters {append(&masters, quote(m.mod))}
 		head := fmt.aprintf("{{\"masters\": %s,\n\"about\": {{\"plugin\": %s}},\n\"records\": [", list(masters[:]), quote(p.name))
 		io.write_string(writer(im), head)
-		strings.write_string(&im.magic, head)
+		strings.write_string(&im.boot, head)
 		first := true
 		for form in forms {
 			write_form(im, p, form, &first)
@@ -1709,21 +1811,21 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 		fmt.wprint(writer(im), "\n]}\n", flush = false)
 	}
 	flush_out(im, path) or_return
-	return write_ids(im, p) && write_magic(im, p)
+	return write_ids(im, p) && write_boot(im, p)
 }
 
-// write_magic writes a plugin's records of MAGIC_KINDS, and the forms that they name.
+// write_boot writes a plugin's records of BOOT_KINDS, and the forms that they name.
 @(private = "file")
-write_magic :: proc(im: ^Importer, p: ^Plugin) -> bool {
-	strings.write_string(&im.magic, "\n]}\n")
+write_boot :: proc(im: ^Importer, p: ^Plugin) -> bool {
+	strings.write_string(&im.boot, "\n]}\n")
 	names := strings.builder_make()
 	fmt.sbprintln(&names, p.name)
-	for form in im.magic_forms {
+	for form in im.boot_forms {
 		if slot := int(form >> 32); slot < len(im.plugins) {fmt.sbprintfln(&names, "%s\t%s:%06X", id_of(im, form), im.plugins[slot].name, u32(form) & 0xFFFFFF)}
 	}
-	dir, _ := filepath.join({im.out_dir, MAGIC_DIR})
+	dir, _ := filepath.join({im.out_dir, BOOT_DIR})
 	os.make_directory_all(dir)
-	for file in ([][2]string{{".json", strings.to_string(im.magic)}, {".forms", strings.to_string(names)}}) {
+	for file in ([][2]string{{".json", strings.to_string(im.boot)}, {".forms", strings.to_string(names)}}) {
 		path, _ := filepath.join({dir, strings.concatenate({p.mod, file[0]})})
 		if err := os.write_entire_file(path, transmute([]u8)file[1]); err != nil {
 			log.errorf("records: cannot write %s: %v", path, err)
@@ -1950,9 +2052,9 @@ write_row :: proc(im: ^Importer, c: Change, first: ^bool) {
 	strings.write_byte(&b, '}')
 	if !first^ {io.write_byte(writer(im), ',')}
 	io.write_string(writer(im), strings.to_string(b))
-	if slice.contains(MAGIC_KINDS[:], c.row.kind) {
-		if im.magic.buf[len(im.magic.buf) - 1] == '}' {strings.write_byte(&im.magic, ',')}
-		strings.write_string(&im.magic, strings.to_string(b))
+	if slice.contains(BOOT_KINDS[:], c.row.kind) {
+		if im.boot.buf[len(im.boot.buf) - 1] == '}' {strings.write_byte(&im.boot, ',')}
+		strings.write_string(&im.boot, strings.to_string(b))
 	}
 	first^ = false
 	im.stats.records += 1

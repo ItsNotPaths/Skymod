@@ -8,7 +8,7 @@ package main
 //
 //   --cell <formid>|all  also attach this cell (hex form id), or every cell; repeatable
 //   --patches <dir>      layer the scripts in <dir> over <scripts dir> (.lua replaces, .patch.lua edits)
-//   --records <dir>      a records folder: its magic (converters.open_magic), lowest priority first; repeatable
+//   --records <dir>      a records folder (converters.open_records), lowest priority first; repeatable
 //   --driver <file.lua>  run this Lua once after the attach, before the ticks (send events, set stages);
 //                        a global `driver_tick(t)` it defines is then called after every tick, t in seconds;
 //                        `driver_answer(message)` picks the button of each box a script asks for (default 0)
@@ -77,8 +77,11 @@ main :: proc() {
 	dirs := []string{args.scripts, args.patches}
 	slua.set_script_dirs(&vm, dirs[:1] if args.patches == "" else dirs)
 
-	if magic, opened := converters.open_magic(args.records[:], gamedb.plugin_order(&db)); opened {
-		ws.content.records, ws.content.record_forms = magic.state, magic.forms
+	if len(args.records) > 0 {
+		if records, opened := converters.open_records(args.records[:], gamedb.plugin_order(&db)); opened {
+			gamedb.load_actors_items(&db, records.state, records.forms)
+			ws.content.records, ws.content.record_forms = records.state, records.forms
+		}
 	}
 
 	tally := Tally{trace = args.trace}
