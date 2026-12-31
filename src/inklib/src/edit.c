@@ -219,7 +219,7 @@ ink_result ink_define(ink_state *state, ink_mod *mod, ink_str kind, ink_str id)
     if (t.entry && t.entry->verb == INK_DEFINE) return INK_REFUSED;
 
     bool       was_delete = t.entry && t.entry->verb == INK_DELETE;
-    bool       from_merged = !was_delete && t.record && t.record->view.present;
+    bool       from_merged = !was_delete && t.record && t.record->view.state == INKI_VIEW_PRESENT;
     size_t     low = state->low;
     inki_cells cells = { 0 };
     if (from_merged) result = copy_merged(state, t.record, &cells);

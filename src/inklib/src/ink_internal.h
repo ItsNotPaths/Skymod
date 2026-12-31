@@ -127,8 +127,10 @@ typedef struct {
     uint32_t     count;
 } inki_children;
 
+typedef enum { INKI_VIEW_ABSENT, INKI_VIEW_PRESENT, INKI_VIEW_DELETED } inki_view_state;
+
 typedef struct {
-    bool              present, deleted;  /* both false: not in the merged view */
+    inki_view_state   state;
     const ink_mod    *source;
     inki_slot        *slots;             /* one per field */
     ink_record       *next_defined;

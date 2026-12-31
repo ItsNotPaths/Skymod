@@ -572,38 +572,58 @@ static ink_result check_struct_cycles(inki_source *source)
     return INK_DONE;
 }
 
-static ink_result add_old_names(inki_source *source, const inki_token *tokens, uint32_t list, bool renamed,
-                                inki_field *field)
+static ink_result init_old_name(inki_source *source, const inki_token *tokens, uint32_t kind_tok, uint32_t name_tok,
+                                uint32_t line, inki_field *field)
 {
-    static const inki_key renamed_keys[] = { INKI_KEY("kind", INKI_TOKEN_STRING, true),
-                                             INKI_KEY("from", INKI_TOKEN_STRING, true),
-                                             INKI_KEY("to", INKI_TOKEN_STRING, true) };
-    static const inki_key retired_keys[] = { INKI_KEY("kind", INKI_TOKEN_STRING, true),
-                                             INKI_KEY("field", INKI_TOKEN_STRING, true) };
+    ink_str           kind = inki_token_text(&tokens[kind_tok]), name = inki_token_text(&tokens[name_tok]);
+    const inki_shape *shape = inki_find_kind(source->state, kind);
+    if (!shape) return inki_fail(source, line, INK_MISMATCH, "unknown kind '%.*s'", INKI_ARG(kind));
+    source->kind = shape->name;
+    ink_result result = check_field_name(source, shape, &tokens[name_tok]);
+    if (result != INK_DONE) return result;
+    *field = (inki_field){ .name = name, .owner = shape };
+    return INK_DONE;
+}
+
+static ink_result add_old_name(inki_source *source, inki_field *field, uint32_t line)
+{
+    if (add_name(source->state, field)) return INK_DONE;
+    return inki_fail(source, line, INK_MISMATCH, "the old name '%.*s' is still a field or is listed twice",
+                     INKI_ARG(field->name));
+}
+
+static ink_result add_renamed_names(inki_source *source, const inki_token *tokens, uint32_t list, inki_field *field)
+{
+    static const inki_key keys[] = { INKI_KEY("kind", INKI_TOKEN_STRING, true),
+                                     INKI_KEY("from", INKI_TOKEN_STRING, true),
+                                     INKI_KEY("to", INKI_TOKEN_STRING, true) };
     INKI_EACH_ITEM(tokens, list, at) {
         uint32_t   found[3], line = tokens[at].line;
-        ink_result result = inki_read_object(source, tokens, at, renamed ? "a renamed entry" : "a retired entry",
-                                             renamed ? renamed_keys : retired_keys, renamed ? 3 : 2, found, NULL);
+        ink_result result = inki_read_object(source, tokens, at, "a renamed entry", keys, 3, found, NULL);
+        if (result == INK_DONE) result = init_old_name(source, tokens, found[0], found[1], line, field);
         if (result != INK_DONE) return result;
-        ink_str           kind = inki_token_text(&tokens[found[0]]), name = inki_token_text(&tokens[found[1]]);
-        const inki_shape *shape = inki_find_kind(source->state, kind);
-        if (!shape) return inki_fail(source, line, INK_MISMATCH, "unknown kind '%.*s'", INKI_ARG(kind));
-        source->kind = shape->name;
-        result = check_field_name(source, shape, &tokens[found[1]]);
+        ink_str to = inki_token_text(&tokens[found[2]]);
+        field->target = inki_find_field(field->owner, to);
+        if (!field->target)
+            return inki_fail(source, line, INK_MISMATCH, "'%.*s' is renamed to the unknown field '%.*s'",
+                             INKI_ARG(field->name), INKI_ARG(to));
+        result = add_old_name(source, field++, line);
         if (result != INK_DONE) return result;
+    }
+    source->kind = (ink_str){ 0 };
+    return INK_DONE;
+}
 
-        *field = (inki_field){ .name = name, .owner = shape };
-        if (renamed) {
-            ink_str to = inki_token_text(&tokens[found[2]]);
-            field->target = inki_find_field(shape, to);
-            if (!field->target)
-                return inki_fail(source, line, INK_MISMATCH, "'%.*s' is renamed to the unknown field '%.*s'",
-                                 INKI_ARG(name), INKI_ARG(to));
-        }
-        if (!add_name(source->state, field))
-            return inki_fail(source, line, INK_MISMATCH, "the old name '%.*s' is still a field or is listed twice",
-                             INKI_ARG(name));
-        field++;
+static ink_result add_retired_names(inki_source *source, const inki_token *tokens, uint32_t list, inki_field *field)
+{
+    static const inki_key keys[] = { INKI_KEY("kind", INKI_TOKEN_STRING, true),
+                                     INKI_KEY("field", INKI_TOKEN_STRING, true) };
+    INKI_EACH_ITEM(tokens, list, at) {
+        uint32_t   found[2], line = tokens[at].line;
+        ink_result result = inki_read_object(source, tokens, at, "a retired entry", keys, 2, found, NULL);
+        if (result == INK_DONE) result = init_old_name(source, tokens, found[0], found[1], line, field);
+        if (result == INK_DONE) result = add_old_name(source, field++, line);
+        if (result != INK_DONE) return result;
     }
     source->kind = (ink_str){ 0 };
     return INK_DONE;
@@ -632,8 +652,8 @@ static ink_result index_names(inki_source *source, const inki_token *tokens, uin
         }
     }
     ink_result result = INK_DONE;
-    if (renamed) result = add_old_names(source, tokens, renamed, true, old);
-    if (retired && result == INK_DONE) result = add_old_names(source, tokens, retired, false, old + renamed_count);
+    if (renamed) result = add_renamed_names(source, tokens, renamed, old);
+    if (retired && result == INK_DONE) result = add_retired_names(source, tokens, retired, old + renamed_count);
     return result;
 }
 

@@ -432,7 +432,7 @@ void inki_forget_view(ink_state *state)
 
 static bool in_view(const ink_record *record)
 {
-    return record && (record->view.present || record->view.deleted);
+    return record && record->view.state != INKI_VIEW_ABSENT;
 }
 
 static bool check_order(ink_state *state)
@@ -477,8 +477,7 @@ static bool apply_define(ink_state *state, const inki_entry *entry)
         kind->last_defined = record;
         kind->record_count++;
     }
-    view->present = true;
-    view->deleted = false;
+    view->state = INKI_VIEW_PRESENT;
     view->source = entry->mod;
     return true;
 }
@@ -488,16 +487,15 @@ static ink_result apply_entry(ink_state *state, inki_entry *entry)
     static const char *const verbs[] = { "define", "patch", "delete" };
     ink_record *record = entry->record;
     inki_view  *view = &record->view;
-    if (entry->verb != INK_DEFINE && !view->present) {
+    if (entry->verb != INK_DEFINE && view->state != INKI_VIEW_PRESENT) {
         inki_report(state, false, entry->mod, entry->line, record->shape->name, record->id, "%s of a %s record",
-                    verbs[entry->verb], view->deleted ? "deleted" : "missing");
+                    verbs[entry->verb], view->state == INKI_VIEW_DELETED ? "deleted" : "missing");
         return INK_DONE;
     }
     if (entry->verb == INK_DEFINE && !apply_define(state, entry)) return INK_FULL;
     if (entry->verb == INK_DELETE) {
         if (record->shape->field_count) memset(view->slots, 0, record->shape->field_count * sizeof *view->slots);
-        view->present = false;
-        view->deleted = true;
+        view->state = INKI_VIEW_DELETED;
         view->source = entry->mod;
     }
     for (uint32_t i = 0; i < entry->cells.count; i++)
@@ -593,9 +591,9 @@ static bool check_reference(checker *c, const inki_field *field, const ink_value
         report_bad_reference(c, field, value, false);
         return true;
     }
-    if (target->view.deleted) report_bad_reference(c, field, value, true);
+    if (target->view.state == INKI_VIEW_DELETED) report_bad_reference(c, field, value, true);
     if (field->role == INKI_PARENT_FIELD) c->record->view.parent = target;
-    if (field->role == INKI_AFTER_FIELD && target->view.present) c->record->view.after = target;
+    if (field->role == INKI_AFTER_FIELD && target->view.state == INKI_VIEW_PRESENT) c->record->view.after = target;
     if (target->view.last_referring == c->slot) return true;
 
     link *made = inki_alloc(c->state, 1, sizeof *made);
@@ -670,7 +668,7 @@ static ink_result check_records(ink_state *state)
     for (uint32_t i = state->struct_count; fits && i < state->shape_count; i++) {
         for (uint32_t r = 0; fits && r < state->shapes[i].record_count; r++) {
             c.record = state->shapes[i].records[r];
-            if (c.record->view.present) fits = check_record(&c);
+            if (c.record->view.state == INKI_VIEW_PRESENT) fits = check_record(&c);
         }
     }
     fits = fits && group_referrers(state, links, c.link_count);
@@ -798,7 +796,7 @@ static void scan_conflicts(ink_state *state)
             const ink_record *record = kind->records[r];
             const inki_entry *entry = record->entries;
             /* A conflict takes the define and two more entries. */
-            if (!record->view.present || !entry->next_in_record || !entry->next_in_record->next_in_record) continue;
+            if (record->view.state != INKI_VIEW_PRESENT || !entry->next_in_record || !entry->next_in_record->next_in_record) continue;
             for (uint32_t f = 0; f < kind->field_count; f++) {
                 if (!in_conflict(record, &kind->fields[f])) continue;
                 if (state->conflicts)
@@ -877,7 +875,7 @@ ink_result ink_write_merged(const ink_state *state, char *out, size_t capacity, 
         const inki_shape *kind = &state->shapes[i];
         for (uint32_t r = 0; r < kind->record_count; r++) {
             const ink_record *record = kind->records[r];
-            if (!record->view.present) continue;
+            if (record->view.state != INKI_VIEW_PRESENT) continue;
             put_record_start(&writer, !any, "define", record);
             for (uint32_t f = 0; f < kind->field_count; f++)
                 if (record->view.slots[f].value) put_field(&writer, &kind->fields[f], record->view.slots[f].value);
@@ -965,7 +963,7 @@ ink_str ink_record_id(const ink_record *record)
 
 ink_record_state ink_record_status(const ink_record *record)
 {
-    return record && record->view.present ? INK_PRESENT : INK_DELETED;
+    return record && record->view.state == INKI_VIEW_PRESENT ? INK_PRESENT : INK_DELETED;
 }
 
 const ink_mod *ink_record_source(const ink_record *record)
