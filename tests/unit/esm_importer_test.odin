@@ -14,11 +14,14 @@ import "core:strconv"
 import "core:strings"
 import "core:testing"
 import "core:unicode/utf8"
+import "../../src/combat"
 import "../../src/conditions"
 import "../../src/formats/esm"
 import "../../src/gamedb"
 import ink "../../src/inklib/bindings"
 import conv "../../src/installer/converters"
+import "../../src/script"
+import "../../src/worldstate"
 
 // --- building plugins (all temp-allocated) ---
 
@@ -682,4 +685,101 @@ test_inflated_fields_use_the_given_allocator :: proc(t: ^testing.T) {
 	testing.expect(t, ok && slice.equal(inflated, body), "inflates")
 	testing.expect_value(t, esm.editor_id(fields), "Iron")
 	testing.expect_value(t, track.total_allocation_count, 0)
+}
+
+// --- from a plugin to a cast ---
+
+// mgef is a hostile value modifier that damages Health and FireResist resists.
+@(private = "file")
+mgef :: proc(id: u32, name: string, extra: ..[]u8) -> []u8 {
+	data: [152]u8
+	put :: proc(data: []u8, at: int, v: $T) {copy(data[at:], raw(v))}
+	put(data[:], 0, u32(esm.MGEF_HOSTILE | esm.MGEF_DETRIMENTAL))
+	put(data[:], 12, i32(20)) // Destruction
+	put(data[:], 16, i32(41)) // FireResist
+	put(data[:], 64, u32(esm.Effect_Archetype.Value_Modifier))
+	put(data[:], 68, i32(24)) // Health
+	put(data[:], 80, u32(esm.Cast_Type.Fire_And_Forget))
+	put(data[:], 88, i32(-1))
+	return rec("MGEF", id, edid(name), sub("DATA", data[:]), cat(..extra))
+}
+
+// point is a perk's entry point with one number: tab 0 holds its conditions.
+@(private = "file")
+point :: proc(at: gamedb.Entry_Point, func: gamedb.Perk_Function, value: f32, conditions: ..[]u8) -> []u8 {
+	tab := cat(sub("PRKC", {0}), cat(..conditions)) if len(conditions) > 0 else nil
+	return cat(sub("PRKE", {2, 0, 0}), sub("DATA", {u8(at), u8(func), 3}), tab, sub("EPFT", {1}), sub("EPFD", raw(value)), sub("PRKF"))
+}
+
+// What a plugin says about a spell and a perk is what casting it and holding it do, and an authored mod
+// changes it: a plugin is imported, its records are opened and loaded, and the spell lands and ticks.
+@(test)
+test_import_to_cast :: proc(t: ^testing.T) {
+	fx := start(t, "to_cast")
+	defer finish(&fx)
+	HOUR, MGEF, SPELL, PERK :: 0x810, 0x820, 0x821, 0x822
+	night := ctda(.GreaterOrEqual, {}, transmute(u32)f32(20), HOUR, .Subject)
+	put_file(t, fx, "Base.esm", plugin({},
+		rec("GLOB", HOUR, edid("TestHour"), sub("FNAM", {'f'}), sub("FLTV", raw(f32(12)))),
+		mgef(MGEF, "TestBurn"),
+		rec("SPEL", SPELL, edid("TestBolt"),
+			sub("SPIT", raw([3]u32{40, 0, 0}), raw(f32(0.5)), raw(u32(esm.Cast_Type.Fire_And_Forget)), raw(u32(esm.Delivery.Contact)), raw([2]f32{}), raw(u32(0))),
+			sub("EFID", raw(u32(MGEF))), sub("EFIT", raw(f32(10)), raw(u32(0)), raw(u32(2)))),
+		rec("PERK", PERK, edid("TestPerk"), sub("DATA", {0, 0, 1, 1, 0}),
+			point(.Mod_Spell_Magnitude, .Multiply_Value, 1.5),
+			point(.Mod_Spell_Cost, .Multiply_Value, 0.5, night),
+			point(.Mod_Attack_Damage, .Multiply_Value, 2))))
+	run(t, fx, "Base.esm")
+	load(t, &fx, "base")
+	expect(t, fx, "magic_effect", "base/testburn", "stat_mods.0.stat", "Health")
+	expect(t, fx, "magic_effect", "base/testburn", "stat_mods.0.detrimental", "true")
+	testing.expect_value(t, len(children(t, fx, "perk", "base/testperk", "perk_entry", "id")), 3)
+
+	authored, _ := filepath.join({fx.root, "authored"}, context.temp_allocator)
+	os.make_directory_all(authored)
+	tweak, _ := filepath.join({authored, "tweak.json"}, context.temp_allocator)
+	TWEAK :: `{"masters": ["base"], "records": [{"verb": "patch", "kind": "spell", "id": "base/testbolt", "cost": 30}]}`
+	testing.expect(t, os.write_entire_file(tweak, transmute([]u8)string(TWEAK)) == nil, "write the authored mod")
+
+	order := make(map[string]u32, context.temp_allocator)
+	order["base.esm"] = 0
+	records, opened := conv.open_magic({fx.out, authored}, order)
+	testing.expect(t, opened, "open")
+	defer conv.close_magic(&records)
+
+	db: gamedb.DB
+	db.plugin_slots = order
+	db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
+	ws: worldstate.World_State
+	worldstate.init(&ws)
+	defer worldstate.destroy(&ws)
+	ws.content.records, ws.content.record_forms = records.state, records.forms
+	worldstate.load_magic(&ws, &db)
+	testing.expect(t, SPELL in ws.content.spell_defs && MGEF in ws.content.effect_defs, "each record keeps its plugin's form")
+	testing.expect(t, worldstate.has_tag(&ws, &db, SPELL, "magic.fire") && worldstate.has_tag(&ws, &db, SPELL, "school.destruction"), "tags")
+	testing.expect_value(t, worldstate.effect_resistance(&ws, &db, MGEF), "FireResist")
+	testing.expect_value(t, ws.content.spell_defs[SPELL].cost, 30) // the authored mod's
+
+	CASTER, TARGET :: gamedb.Form_ID(0x701), gamedb.Form_ID(0x700)
+	worldstate.av_set_base(&ws, TARGET, "Health", 100)
+	worldstate.perk_add(&ws, CASTER, PERK)
+	cost :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, hour: f32) -> f32 {
+		ws.globals[HOUR] = hour
+		n, _ := worldstate.cast_cost(ws, db, CASTER, SPELL, "", 30)
+		return n
+	}
+	testing.expect(t, cost(&ws, &db, 12) == 30 && cost(&ws, &db, 22) == 15, "the perk halves the cost at night")
+
+	c := script.Call{ws = &ws, db = &db}
+	script.start_spell(&c, SPELL, TARGET, CASTER)
+	running := script.spell_effects(&ws, TARGET, SPELL)
+	testing.expect_value(t, len(running), 1)
+	if len(running) != 1 {return}
+	for _ in 0 ..< 3 {worldstate.advance_effect(&ws, &db, running[0], 1)}
+	testing.expect_value(t, worldstate.av_current(&ws, &db, TARGET, "Health"), 70) // 10 * 1.5 for 2 s
+
+	a := combat.attack(CASTER, TARGET, 0)
+	spells := make([dynamic]gamedb.Form_ID, context.temp_allocator)
+	worldstate.perk_attack(&ws, &db, &a, &spells)
+	testing.expect_value(t, a.damage, combat.Part{mult = 2})
 }

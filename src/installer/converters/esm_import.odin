@@ -3,7 +3,9 @@ package converters
 // Plugins to inklib. Each .esm/.esp/.esl becomes <mod>.json (one mod in RPG_SCHEMA_JSON), <mod>.ids
 // (its form ids) and blobs/<mod>/ (LAND and NAVM subrecords as stored, their form ids still local to
 // the plugin). A record is expanded to rows twice, as the plugin's masters leave it and as the plugin
-// leaves it; the mod file holds the difference.
+// leaves it; the mod file holds the difference. MAGIC_DIR gets the records of MAGIC_KINDS again, as a
+// <mod>.json of their own, with a <mod>.forms: the plugin's file name, then a line
+// "<id>\t<File.esm>:<hex>" for each form that they name (open_magic).
 
 import "core:bufio"
 import "core:fmt"
@@ -14,6 +16,7 @@ import "core:mem"
 import "core:mem/virtual"
 import "core:os"
 import "core:path/filepath"
+import "core:reflect"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -124,6 +127,8 @@ Importer :: struct {
 	ids:           map[Form_ID]string,
 	settled:       map[^Plugin][]^Row, // settled_rows of the form being written
 	out:           bufio.Writer, // the mod file being written
+	magic:         strings.Builder, // its records of MAGIC_KINDS
+	magic_forms:   map[Form_ID]bool, // the forms they name
 	stats:         Import_Stats,
 }
 
@@ -447,7 +452,7 @@ Obj :: struct {
 Row :: struct {
 	using obj: Obj,
 	kind, id:  string, // id is "" until name_entries, for a list entry
-	key:       string, // a list entry's item; "" for a row that is not one
+	key:       string, // a list entry's item, or what a perk entry does; "" for a row that is neither
 }
 
 // View is one plugin's version of a record while its rows are made.
@@ -459,6 +464,7 @@ View :: struct {
 	form:   Form_ID,
 	loc:    Located,
 	fl:     []esm.Field,
+	magic:  bool, // its kind is one of MAGIC_KINDS
 	rows:   [dynamic]^Row, // the record's own row first
 	broken: bool,
 }
@@ -468,7 +474,8 @@ View :: struct {
 expand :: proc(im: ^Importer, seen: Seen, form: Form_ID) -> (rows: []^Row, broken: bool) {
 	holder, loc, ok := latest(seen, form)
 	if !ok || loc.conv == nil || !is_alive(im, seen, form) {return}
-	v := View{im = im, seen = seen, holder = holder, form = form, loc = loc}
+	v := View{im = im, seen = seen, holder = holder, form = form, loc = loc, magic = slice.contains(MAGIC_KINDS[:], loc.conv.kind)}
+	if v.magic {im.magic_forms[form] = true}
 	v.fl, _, ok = esm.fields(loc.rec)
 	if !ok {return nil, true}
 	r := add_row(&v, loc.conv.kind, id_of(im, form))
@@ -638,7 +645,11 @@ put_lstring :: proc(v: ^View, o: ^Obj, name, tag: string, table: String_Table) {
 
 @(private = "file")
 form_id :: proc(v: ^View, raw: u32) -> string {
-	return "" if raw == max(u32) else id_of(v.im, esm.remap_form(&v.holder.fm, raw))
+	if raw == max(u32) {return ""}
+	form := esm.remap_form(&v.holder.fm, raw)
+	id := id_of(v.im, form)
+	if v.magic && id != "" {v.im.magic_forms[form] = true}
+	return id
 }
 
 // lstring reads a text subrecord. `table` is where its kind of text is; some ids are in another one.
@@ -1094,6 +1105,96 @@ read_global :: proc(v: ^View, r: ^Row) {
 	if ok {put_num(r, "value", value)}
 }
 
+// put_stat_mods writes what the archetype does to actor values (esm.effect_stat_mods).
+@(private = "file")
+put_stat_mods :: proc(r: ^Row, info: esm.Magic_Effect_Info) {
+	mods, count := esm.effect_stat_mods(info)
+	items := make([dynamic]string)
+	for m in mods[:count] {
+		o: Obj
+		put_text(&o, "stat", m.stat)
+		switch m.knob {
+		case .Auto:
+		case .Amount:   put_text(&o, "knob", "amount")
+		case .Capacity: put_text(&o, "knob", "capacity")
+		}
+		if m.flat != 0 {put_num(&o, "flat", m.flat)}
+		if m.scale != 1 {put_num(&o, "scale", m.scale)}
+		if m.taper_duration > 0 {
+			put_num(&o, "taper_weight", m.taper_weight)
+			put_num(&o, "taper_curve", m.taper_curve)
+			put_num(&o, "taper_duration", m.taper_duration)
+		}
+		put_true(&o, "detrimental", m.detrimental)
+		put_true(&o, "recover", m.recover)
+		put_true(&o, "on_caster", m.on_caster)
+		append(&items, object(&o))
+	}
+	put_list(r, "stat_mods", items[:])
+}
+
+// put_effect_rules writes what the archetype and flags mean when the effect lands: its stacking, who
+// is immune, and the highest level its magnitude reaches (CK).
+@(private = "file")
+put_effect_rules :: proc(v: ^View, r: ^Row, info: esm.Magic_Effect_Info) {
+	if info.flags & esm.MGEF_NO_RECAST != 0 {put_text(r, "stack", "keep")}
+	put_true(r, "dispel_keywords", info.flags & esm.MGEF_DISPEL_WITH_KEYWORDS != 0)
+	#partial switch info.archetype {
+	case .Peak_Value_Modifier:
+		put_form(v, r, "nostack", info.related)
+	case .Calm, .Frenzy, .Demoralize, .Turn_Undead, .Rally, .Reanimate, .Command_Summoned, .Banish:
+		put_bool(r, "level_cap", true)
+	case .Paralysis:
+		put_list(r, "immune", {quote("kw.ImmuneParalysis")})
+	}
+}
+
+// put_effect_tags writes what an effect is, for the hooks and perks that look for it. Its keywords are
+// tags too (kw.<editor id>), from the field `keywords`.
+@(private = "file")
+put_effect_tags :: proc(v: ^View, r: ^Row, info: esm.Magic_Effect_Info) {
+	tags := make([dynamic]string)
+	add :: proc(tags: ^[dynamic]string, parts: ..string) {append(tags, quote(strings.concatenate(parts)))}
+	hostile := info.flags & esm.MGEF_HOSTILE != 0
+	if hostile {add(&tags, "hostile")}
+	if name, ok := reflect.enum_name_from_value(info.archetype); ok {add(&tags, "archetype.", strings.to_lower(name))}
+	switch skill := esm.av_name(info.magic_skill); skill {
+	case "Alteration", "Conjuration", "Destruction", "Illusion", "Restoration":
+		TIERS := [?]string{"novice", "apprentice", "adept", "expert", "master"}
+		add(&tags, "school.", strings.to_lower(skill))
+		add(&tags, "tier.", TIERS[min(info.skill_level / 25, 4)])
+	}
+	resist := esm.av_name(info.resist_av)
+	switch {
+	case resist == "FireResist" || has_keyword_named(v, "MagicDamageFire"):      add(&tags, "magic.fire")
+	case resist == "FrostResist" || has_keyword_named(v, "MagicDamageFrost"):    add(&tags, "magic.frost")
+	case resist == "ElectricResist" || has_keyword_named(v, "MagicDamageShock"): add(&tags, "magic.shock")
+	}
+	#partial switch info.archetype {
+	case .Value_Modifier, .Peak_Value_Modifier, .Dual_Value_Modifier:
+		switch esm.av_name(info.primary_av) {
+		case "Health", "Magicka", "Stamina":
+			if !hostile && info.flags & (esm.MGEF_DETRIMENTAL | esm.MGEF_RECOVER) == 0 {add(&tags, "restore")}
+		}
+	case .Summon_Creature, .Reanimate:
+		add(&tags, "summon")
+	}
+	BOTH :: esm.MGEF_POWER_AFFECTS_DURATION | esm.MGEF_POWER_AFFECTS_MAGNITUDE
+	if info.flags & BOTH == esm.MGEF_POWER_AFFECTS_DURATION {add(&tags, "power.duration")}
+	put_list(r, "tags", tags[:])
+}
+
+@(private = "file")
+has_keyword_named :: proc(v: ^View, edid: string) -> bool {
+	for raw in esm.keywords(v.fl) {
+		_, loc, ok := latest(v.seen, esm.remap_form(&v.holder.fm, raw))
+		if !ok {continue}
+		fl, _, _ := esm.fields(loc.rec)
+		if strings.equal_fold(esm.editor_id(fl), edid) {return true}
+	}
+	return false
+}
+
 @(private = "file")
 read_magic_effect :: proc(v: ^View, r: ^Row) {
 	put_lstring(v, r, "description", "DNAM", .Strings)
@@ -1119,6 +1220,9 @@ read_magic_effect :: proc(v: ^View, r: ^Row) {
 	put_form(v, r, "projectile", m.projectile)
 	put_form(v, r, "explosion", m.explosion)
 	for art, slot in m.art {put_form(v, r, strings.to_lower(fmt.aprint(slot)), art)}
+	put_stat_mods(r, m)
+	put_effect_rules(v, r, m)
+	put_effect_tags(v, r, m)
 }
 
 @(private = "file")
@@ -1133,6 +1237,21 @@ read_spell :: proc(v: ^View, r: ^Row) {
 	put_num(r, "cast_duration", s.cast_duration)
 	put_num(r, "range", s.range)
 	put_form(v, r, "half_cost_perk", s.half_cost_perk)
+	#partial switch s.type {
+	case .Ability:
+		put_text(r, "use", "passive")
+	case .Power:
+		put_text(r, "use", "power")
+		put_text(r, "cooldown", "24h") // once a game day
+	case .Lesser_Power:
+		put_text(r, "use", "power")
+	case:
+		put_text(r, "use", "held" if s.cast_type == .Concentration else "charged")
+	}
+	#partial switch s.type {
+	case .Poison:  put_list(r, "tags", {quote("poison")})
+	case .Disease: put_list(r, "tags", {quote("disease")})
+	}
 }
 
 @(private = "file")
@@ -1176,6 +1295,53 @@ read_perk :: proc(v: ^View, r: ^Row) {
 	put_link(v, r, "next_perk", "NNAM")
 	put_int(r, "rank_count", rank_count(v.im, v.seen, v.form))
 	put_conditions(v, r, "conditions", v.fl, stop_at = "PRKE") // later ones belong to entries
+	for e in esm.perk_entries(v.fl) {read_perk_entry(v, e)}
+}
+
+@(private = "file")
+read_perk_entry :: proc(v: ^View, e: esm.Raw_Perk_Entry) {
+	r := add_row(v, "perk_entry", "")
+	form := form_id(v, e.form)
+	r.key = fmt.aprintf("%v %d %d %s", e.kind, e.point, e.function, form)
+	put_text(r, "perk", v.rows[0].id)
+	put_int(r, "priority", e.priority)
+	switch e.kind {
+	case .Quest:
+		put_text(r, "entry_kind", "quest")
+		put_text(r, "quest", form)
+		put_int(r, "stage", e.stage)
+		return
+	case .Ability:
+		put_text(r, "entry_kind", "ability")
+		put_text(r, "spell", form)
+		return
+	case .Entry_Point:
+	}
+	put_text(r, "entry_kind", "entry_point")
+	put_text(r, "entry_point", enum_slug(gamedb.Entry_Point(e.point)))
+	function := gamedb.Perk_Function(e.function)
+	put_text(r, "func", enum_slug(function))
+	#partial switch function {
+	case .Add_AV_Mult, .Set_AV_Mult, .Multiply_AV_Mult, .Multiply_1_Plus_AV_Mult: // the first value is an actor value's index
+		put_actor_value(r, "stat", i32(e.values[0]))
+		put_num(r, "value", e.values[1])
+	case .Select_Spell:
+		put_text(r, "spell", form)
+	case:
+		put_num(r, "value", e.values[0])
+		if e.param_type == 2 {put_num(r, "value2", e.values[1])}
+	}
+	TABS := [?]string{"tab_0", "tab_1", "tab_2"}
+	for t in e.tabs {
+		if int(t.tab) < len(TABS) {put_conditions(v, r, TABS[t.tab], t.fields)}
+	}
+}
+
+// enum_slug is a value's name in lower case, "" for one the enum lacks.
+@(private = "file")
+enum_slug :: proc(value: $E) -> string {
+	name, _ := reflect.enum_name_from_value(value)
+	return strings.to_lower(name)
 }
 
 // --- actors and items ---
@@ -1524,11 +1690,14 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 	file := open_out(im, path) or_return
 	defer os.close(file)
 	forms := changed_forms(p)
+	im.magic, im.magic_forms = strings.builder_make(), make(map[Form_ID]bool)
 	{
 		context.allocator = context.temp_allocator
 		masters := make([dynamic]string)
 		for m in p.masters {append(&masters, quote(m.mod))}
-		fmt.wprintf(writer(im), "{{\"masters\": %s,\n\"about\": {{\"plugin\": %s}},\n\"records\": [", list(masters[:]), quote(p.name), flush = false)
+		head := fmt.aprintf("{{\"masters\": %s,\n\"about\": {{\"plugin\": %s}},\n\"records\": [", list(masters[:]), quote(p.name))
+		io.write_string(writer(im), head)
+		strings.write_string(&im.magic, head)
 		first := true
 		for form in forms {
 			write_form(im, p, form, &first)
@@ -1540,7 +1709,28 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 		fmt.wprint(writer(im), "\n]}\n", flush = false)
 	}
 	flush_out(im, path) or_return
-	return write_ids(im, p)
+	return write_ids(im, p) && write_magic(im, p)
+}
+
+// write_magic writes a plugin's records of MAGIC_KINDS, and the forms that they name.
+@(private = "file")
+write_magic :: proc(im: ^Importer, p: ^Plugin) -> bool {
+	strings.write_string(&im.magic, "\n]}\n")
+	names := strings.builder_make()
+	fmt.sbprintln(&names, p.name)
+	for form in im.magic_forms {
+		if slot := int(form >> 32); slot < len(im.plugins) {fmt.sbprintfln(&names, "%s\t%s:%06X", id_of(im, form), im.plugins[slot].name, u32(form) & 0xFFFFFF)}
+	}
+	dir, _ := filepath.join({im.out_dir, MAGIC_DIR})
+	os.make_directory_all(dir)
+	for file in ([][2]string{{".json", strings.to_string(im.magic)}, {".forms", strings.to_string(names)}}) {
+		path, _ := filepath.join({dir, strings.concatenate({p.mod, file[0]})})
+		if err := os.write_entire_file(path, transmute([]u8)file[1]); err != nil {
+			log.errorf("records: cannot write %s: %v", path, err)
+			return false
+		}
+	}
+	return true
 }
 
 // open_out points im.out at a new file. The buffer lasts for the pass.
@@ -1744,20 +1934,26 @@ apply :: proc(rows: ^[dynamic]^Row, todo: []Change) {
 
 @(private = "file")
 write_row :: proc(im: ^Importer, c: Change, first: ^bool) {
-	w := writer(im)
-	fmt.wprintf(w, "%s\n{{\"verb\": \"%s\", \"kind\": \"%s\", \"id\": \"%s\"", "" if first^ else ",", VERB_NAMES[c.verb], c.row.kind, c.row.id, flush = false)
+	b := strings.builder_make()
+	fmt.sbprintf(&b, "\n{{\"verb\": \"%s\", \"kind\": \"%s\", \"id\": \"%s\"", VERB_NAMES[c.verb], c.row.kind, c.row.id)
 	if c.verb != .Delete {
 		cleared := make([dynamic]string)
 		for f in c.row.fields {
 			if f.json == "" {
 				append(&cleared, quote(f.name))
 			} else {
-				fmt.wprintf(w, ", \"%s\": %s", f.name, f.json, flush = false)
+				fmt.sbprintf(&b, ", \"%s\": %s", f.name, f.json)
 			}
 		}
-		if len(cleared) > 0 {fmt.wprintf(w, ", \"clear\": %s", list(cleared[:]), flush = false)}
+		if len(cleared) > 0 {fmt.sbprintf(&b, ", \"clear\": %s", list(cleared[:]))}
 	}
-	io.write_byte(w, '}')
+	strings.write_byte(&b, '}')
+	if !first^ {io.write_byte(writer(im), ',')}
+	io.write_string(writer(im), strings.to_string(b))
+	if slice.contains(MAGIC_KINDS[:], c.row.kind) {
+		if im.magic.buf[len(im.magic.buf) - 1] == '}' {strings.write_byte(&im.magic, ',')}
+		strings.write_string(&im.magic, strings.to_string(b))
+	}
 	first^ = false
 	im.stats.records += 1
 }

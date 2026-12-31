@@ -28,7 +28,7 @@ SCRIPTS_DIR    :: "scripts"      // a mod's scripts folder: <mod>/scripts/<name>
 AUDIO_MOD      :: "baseaudio"    // <base>/content/baseaudio — the content mod holding converted game audio
 UI_MOD         :: "baseui"       // <base>/content/baseui — the content mod holding our UI and its vanilla art
 RECORDS_MOD    :: "baserecords"  // <base>/content/baserecords — the content mod holding the plugins as inklib mods
-RECORDS_DIR    :: "records"      // a mod's records folder: <mod>/records/<name>.json, its .ids and blobs/
+RECORDS_DIR    :: "records"      // a mod's records folder: <mod>/records/<name>.json, its .ids, blobs/ and magic/
 BETHASSETS_DIR :: "bethassets"   // a content mod's VFS-mounted asset root
 MANIFEST       :: "manifest.txt" // <base>/content/manifest.txt — the boot gate marker
 Progress       :: converters.Progress
@@ -36,16 +36,14 @@ progress_read  :: converters.progress_read
 // Bump a part's version when its converter's output changes, so an older install re-runs that part.
 SCRIPTS_VERSION :: 4
 AUDIO_VERSION   :: 4
-MAGIC_VERSION   :: 7
 UI_VERSION      :: 1
-RECORDS_VERSION :: 1
+RECORDS_VERSION :: 2
 
 // Part is a converted piece of the install. Each has its own key in the manifest; a part whose key
 // changed runs again alone, and the others keep their output.
 Part :: enum {
 	Scripts,
 	Audio,
-	Magic,
 	UI,
 	Records,
 }
@@ -59,8 +57,6 @@ part_key :: proc(p: Part) -> string {
 		return fmt.tprintf("v%d %x", SCRIPTS_VERSION, converters.rewrites_hash())
 	case .Audio:
 		return fmt.tprintf("v%d", AUDIO_VERSION)
-	case .Magic:
-		return fmt.tprintf("v%d", MAGIC_VERSION)
 	case .UI:
 		return fmt.tprintf("v%d %x", UI_VERSION, converters.ui_hash())
 	case .Records:
@@ -177,18 +173,6 @@ install :: proc(source, base: string, progress: ^Progress = nil) -> bool {
 			return false
 		}
 		log.infof("installer: converted %d sound(s) to Ogg, %d unreadable", ast.converted, ast.failed)
-	}
-	if .Magic in stale {
-		magic_dir, _ := filepath.join({content, SCRIPTS_MOD, SCRIPTS_DIR}, context.temp_allocator)
-		for sub in ([]string{"effects", "spells", "powers", "items", "perks"}) { // the translator's alone
-			old, _ := filepath.join({magic_dir, sub}, context.temp_allocator)
-			os.remove_all(old)
-		}
-		mst, mok := converters.convert_magic(data, plugins, magic_dir, progress)
-		if !mok {
-			return false
-		}
-		log.infof("installer: translated %d effect(s), %d spell(s) and power(s), %d item(s) and %d perk(s) to Lua, %d record(s) not", mst.effects, mst.spells, mst.items, mst.perks, mst.skipped)
 	}
 	if .UI in stale {
 		ui_dir, _ := filepath.join({content, UI_MOD, BETHASSETS_DIR}, context.temp_allocator)

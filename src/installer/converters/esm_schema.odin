@@ -17,6 +17,11 @@ rpg_ink_config :: proc(record_cap: u32 = 0, entry_cap: u32 = 0, mod_bytes: uint 
 	}
 }
 
+// MAGIC_KINDS are the kinds the game reads from the merged records. The importer also writes them apart, in
+// MAGIC_DIR, because a whole plugin is too big to open as the game starts.
+MAGIC_KINDS := [?]string{"magic_effect", "spell", "shout", "enchantment", "consumable", "perk", "perk_entry"}
+MAGIC_DIR :: "magic"
+
 RPG_SCHEMA_JSON :: `{
 "structs": [
 	{"name": "vec3", "fields": [
@@ -64,8 +69,31 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "effect", "type": "symbol", "required": true},
 		{"name": "magnitude", "type": "decimal"},
 		{"name": "area", "type": "integer"},
-		{"name": "duration", "type": "integer"},
+		{"name": "duration", "type": "decimal"},
+		{"name": "hits", "type": "choice", "choices": ["area", "direct"]},
 		{"name": "conditions", "type": "condition_expr"}]},
+	{"name": "stat_mod", "fields": [
+		{"name": "stat", "type": "text", "required": true},
+		{"name": "knob", "type": "choice", "choices": ["amount", "capacity"]},
+		{"name": "flat", "type": "decimal"},
+		{"name": "scale", "type": "decimal"},
+		{"name": "taper_weight", "type": "decimal"},
+		{"name": "taper_curve", "type": "decimal"},
+		{"name": "taper_duration", "type": "decimal"},
+		{"name": "detrimental", "type": "boolean"},
+		{"name": "recover", "type": "boolean"},
+		{"name": "on_caster", "type": "boolean"}]},
+	{"name": "spell_shape", "fields": [
+		{"name": "form", "type": "choice", "choices": ["self", "beam", "spray", "projectile", "aura"], "required": true},
+		{"name": "range", "type": "decimal"},
+		{"name": "speed", "type": "decimal"},
+		{"name": "gravity", "type": "decimal"},
+		{"name": "radius", "type": "decimal"},
+		{"name": "spread", "type": "decimal"},
+		{"name": "burst", "type": "decimal"},
+		{"name": "lasts", "type": "decimal"},
+		{"name": "follow", "type": "boolean"},
+		{"name": "place", "type": "boolean"}]},
 	{"name": "faction_rank", "fields": [
 		{"name": "faction", "type": "symbol", "required": true},
 		{"name": "rank", "type": "integer", "required": true}]},
@@ -113,6 +141,14 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "impact_data", "type": "symbol"},
 		{"name": "enchant_art", "type": "symbol"},
 		{"name": "imod", "type": "symbol"},
+		{"name": "stat_mods", "type": "stat_mod", "many": true},
+		{"name": "behavior", "type": "text"},
+		{"name": "stack", "type": "choice", "choices": ["restart", "add", "keep"]},
+		{"name": "nostack", "type": "text"},
+		{"name": "tags", "type": "text", "many": true},
+		{"name": "level_cap", "type": "boolean"},
+		{"name": "immune", "type": "text", "many": true},
+		{"name": "dispel_keywords", "type": "boolean"},
 		{"name": "conditions", "type": "condition_expr"},
 		{"name": "scripts", "type": "script_attach", "many": true}]},
 	{"name": "spell", "fields": [
@@ -129,6 +165,13 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "cast_duration", "type": "decimal"},
 		{"name": "range", "type": "decimal"},
 		{"name": "half_cost_perk", "type": "symbol"},
+		{"name": "use", "type": "choice", "choices": ["charged", "held", "passive", "power"]},
+		{"name": "shape", "type": "spell_shape"},
+		{"name": "anchor", "type": "text"},
+		{"name": "cooldown", "type": "text"},
+		{"name": "timer", "type": "text"},
+		{"name": "mult", "type": "text"},
+		{"name": "tags", "type": "text", "many": true},
 		{"name": "effects", "type": "effect_item", "many": true}]},
 	{"name": "shout", "fields": [
 		{"name": "editor_id", "type": "text"},
@@ -136,7 +179,12 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "description", "type": "text"},
 		{"name": "words", "type": "symbol", "many": true},
 		{"name": "spells", "type": "symbol", "many": true},
-		{"name": "recovery", "type": "decimal", "many": true}]},
+		{"name": "recovery", "type": "decimal", "many": true},
+		{"name": "shape", "type": "spell_shape"},
+		{"name": "cooldown", "type": "text"},
+		{"name": "timer", "type": "text"},
+		{"name": "mult", "type": "text"},
+		{"name": "tags", "type": "text", "many": true}]},
 	{"name": "enchantment", "fields": [
 		{"name": "editor_id", "type": "text"},
 		{"name": "name", "type": "text"},
@@ -149,6 +197,10 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "delivery", "type": "choice", "choices": ["self", "contact", "aimed", "target_actor", "target_location"]},
 		{"name": "base_enchantment", "type": "symbol"},
 		{"name": "worn_restrictions", "type": "symbol"},
+		{"name": "use", "type": "choice", "choices": ["charged", "held", "passive"]},
+		{"name": "shape", "type": "spell_shape"},
+		{"name": "anchor", "type": "text"},
+		{"name": "tags", "type": "text", "many": true},
 		{"name": "effects", "type": "effect_item", "many": true}]},
 	{"name": "perk", "fields": [
 		{"name": "editor_id", "type": "text"},
@@ -162,6 +214,20 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "rank_count", "type": "integer", "low": 1},
 		{"name": "conditions", "type": "condition_expr"},
 		{"name": "scripts", "type": "script_attach", "many": true}]},
+	{"name": "perk_entry", "parent": "perk", "fields": [
+		{"name": "entry_kind", "type": "choice", "choices": ["quest", "ability", "entry_point"], "required": true},
+		{"name": "priority", "type": "integer"},
+		{"name": "entry_point", "type": "text"},
+		{"name": "func", "type": "text"},
+		{"name": "stat", "type": "text"},
+		{"name": "value", "type": "decimal"},
+		{"name": "value2", "type": "decimal"},
+		{"name": "spell", "type": "symbol"},
+		{"name": "quest", "type": "symbol"},
+		{"name": "stage", "type": "integer"},
+		{"name": "tab_0", "type": "condition_expr"},
+		{"name": "tab_1", "type": "condition_expr"},
+		{"name": "tab_2", "type": "condition_expr"}]},
 
 	{"name": "race", "fields": [
 		{"name": "editor_id", "type": "text"},
@@ -276,6 +342,11 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "consumable_type", "type": "choice", "choices": ["potion", "poison", "ingredient", "scroll"]},
 		{"name": "cast_type", "type": "choice", "choices": ["constant", "fire_and_forget", "concentration", "scroll"]},
 		{"name": "delivery", "type": "choice", "choices": ["self", "contact", "aimed", "target_actor", "target_location"]},
+		{"name": "use", "type": "choice", "choices": ["inventory", "hand"]},
+		{"name": "casts", "type": "symbol"},
+		{"name": "shape", "type": "spell_shape"},
+		{"name": "anchor", "type": "text"},
+		{"name": "tags", "type": "text", "many": true},
 		{"name": "effects", "type": "effect_item", "many": true},
 		{"name": "scripts", "type": "script_attach", "many": true}]},
 	{"name": "container", "fields": [
