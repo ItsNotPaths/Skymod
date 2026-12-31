@@ -4,9 +4,9 @@ package gamedb
 // records held in memory and queryable — by FormID, by cell. Built in one walk of a
 // plugin's bytes (src/formats/esm) and consumed by src/world to build a scene.
 //
-// (hole records-actors-items :tags (arch records combat player) :sev struct :needs (esm-importer esm-child-list-kinds esm-localized-strings esm-id-remap-map)) migrate NPC_, RACE, CLAS, FACT, WEAP, ARMO, ALCH, INGR, CONT, LVLI, LVLN, COBJ, OTFT, FLST and PERK onto C99 inklib / Content_DB using child kinds for patchable list entries.
-// (hole records-narrative-ai :tags (arch records quest dialogue ai) :sev struct :needs (esm-importer esm-child-list-kinds esm-grup-context esm-localized-strings esm-vanilla-quirks)) migrate QUST, DIAL, DLBR, INFO, SCEN, SMBN/SMQN/SMEN, PACK and MESG onto C99 inklib using parent and ordered child kinds (after), replacing Skyrim-specific dialogue and AI lookup structs with generic RPG graphs.
-// (hole records-world-cells :tags (arch records world) :sev struct :needs (esm-importer esm-grup-context esm-binary-geo-blobs esm-disabled-vs-delete esm-id-remap-map)) migrate WRLD, CELL, LCTN, ECZN, WTHR, CLMT, REGN and placed references (REFR, ACHR, PHZD) onto single-file inklib mods loaded once at boot (keeping LAND/NAVM as compact binary chunks), removing live ESM parsing from boot and streaming.
+// (hole records-actors-items :tags (arch records combat player) :sev struct) migrate NPC_, RACE, CLAS, FACT, WEAP, ARMO, ALCH, INGR, CONT, LVLI, LVLN, COBJ, OTFT, FLST and PERK onto C99 inklib / Content_DB using child kinds for patchable list entries.
+// (hole records-narrative-ai :tags (arch records quest dialogue ai) :sev struct) migrate QUST, DIAL, DLBR, INFO, SCEN, SMBN/SMQN/SMEN, PACK and MESG onto C99 inklib using parent and ordered child kinds (after), replacing Skyrim-specific dialogue and AI lookup structs with generic RPG graphs.
+// (hole records-world-cells :tags (arch records world) :sev struct) migrate WRLD, CELL, LCTN, ECZN, WTHR, CLMT, REGN and placed references (REFR, ACHR, PHZD) onto single-file inklib mods loaded once at boot (keeping LAND/NAVM as compact binary chunks), removing live ESM parsing from boot and streaming.
 //
 // Iteration-1 scope: index interior cells, their REFR placements, and the base-form
 // model paths those REFRs resolve to (the static-world subset). Multi-master: build_plugins

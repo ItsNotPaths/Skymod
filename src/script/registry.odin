@@ -15,7 +15,7 @@ package script
 // type-checks, logs once, and returns its fallback (native_fallbacks) — it never crashes.
 // Only the call-frequency hot set (see natives.odin) has real bodies; the long tail
 // stays stubbed until needed.
-// (hole papyrus-fence :tags (arch script) :sev struct :needs (records-narrative-ai esm-id-remap-map esm-vanilla-quirks)) fence Papyrus rt.class, __autoprop, params.lua, GetFormFromFile (.ids map) and natives_*.odin into a dedicated compatibility layer over worldstate verbs so legacy .pex mods keep working without leaking Papyrus conventions into new RPG systems.
+// (hole papyrus-fence :tags (arch script) :sev struct :needs (records-narrative-ai)) fence Papyrus rt.class, __autoprop, params.lua, GetFormFromFile (.ids map) and natives_*.odin into a dedicated compatibility layer over worldstate verbs so legacy .pex mods keep working without leaking Papyrus conventions into new RPG systems.
 
 import "base:runtime"
 import "core:log"
