@@ -74,6 +74,9 @@ test_installer_boot_gate :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(ms, "plugin = MyMod.esp"), "manifest lists the plugin")
 	testing.expect(t, strings.contains(ms, "part.Scripts = ") && strings.contains(ms, "part.Audio = "), "a key per part")
 
+	records, _ := filepath.join({install_base, installer.CONTENT_DIR, installer.RECORDS_MOD, installer.RECORDS_DIR}, context.temp_allocator)
+	testing.expect(t, strings.contains(ms, "part.Records = ") && os.is_dir(records), "plugins converted to records")
+
 	// A part whose key changed is the only one redone.
 	lines := strings.split_lines(ms, context.temp_allocator)
 	kept := strings.builder_make(context.temp_allocator)

@@ -27,6 +27,8 @@ SCRIPTS_MOD    :: "basescripts"  // <base>/content/basescripts — the content m
 SCRIPTS_DIR    :: "scripts"      // a mod's scripts folder: <mod>/scripts/<name>.lua and <name>.patch.lua
 AUDIO_MOD      :: "baseaudio"    // <base>/content/baseaudio — the content mod holding converted game audio
 UI_MOD         :: "baseui"       // <base>/content/baseui — the content mod holding our UI and its vanilla art
+RECORDS_MOD    :: "baserecords"  // <base>/content/baserecords — the content mod holding the plugins as inklib mods
+RECORDS_DIR    :: "records"      // a mod's records folder: <mod>/records/<name>.json, its .ids and blobs/
 BETHASSETS_DIR :: "bethassets"   // a content mod's VFS-mounted asset root
 MANIFEST       :: "manifest.txt" // <base>/content/manifest.txt — the boot gate marker
 Progress       :: converters.Progress
@@ -36,22 +38,16 @@ SCRIPTS_VERSION :: 4
 AUDIO_VERSION   :: 4
 MAGIC_VERSION   :: 7
 UI_VERSION      :: 1
+RECORDS_VERSION :: 1
 
 // Part is a converted piece of the install. Each has its own key in the manifest; a part whose key
 // changed runs again alone, and the others keep their output.
-// (hole esm-importer :tags (arch records mods) :sev struct) install-time .esm/.esp importer that converts each binary plugin into one comprehensive inklib JSON mod file (exact inklibdesign.md format, loaded once at boot into C99 libinkwell.a). Convert ESM/ESP records now; leave heavy binary assets (.nif, .hkx, .lip, .bik) until their consuming subsystems are built (mydocs/engine-refactor.md).
-// (hole esm-child-list-kinds :tags (arch records mods) :sev gap :needs (esm-importer)) inklib many-lists replace whole, so patchable list rows (LVLI/LVLN/LVSP weighted entries including duplicate items, CONT items, FLST members, QUST stages/aliases, DIAL INFOs) must be child kinds with deterministic <owner>/<slot> IDs so mods adding different entries never conflict.
-// (hole esm-grup-context :tags (arch records world dialogue) :sev gap :needs (esm-importer)) binary REFR/ACHR get cell and persistent only from enclosing GRUP blocks and INFO gets topic and order only from GRUP plus PNAM; importer must emit explicit cell, persistent, dialogue_topic and after fields.
-// (hole esm-binary-geo-blobs :tags (arch records world ai) :sev gap :needs (esm-importer)) LAND heightmaps/splats and NAVM navmeshes are dense binary geometry; keep them as compact binary chunks referenced by path/ID from cell records instead of JSON float arrays.
-// (hole esm-localized-strings :tags (arch records mods) :sev gap :needs (esm-importer)) localized .esm plugins store integer string IDs in FULL/DESC/CNAM/NAM1; importer must resolve .STRINGS/.DLSTRINGS/.ILSTRINGS tables into UTF-8 text at import time.
-// (hole esm-id-remap-map :tags (arch records mods script) :sev gap :needs (esm-importer)) binary .esp FormIDs depend on each plugin's MAST table; convert masters first, emit <mod>/<edid_lower> for named records (tie-broken with _<hex6>) and <mod>/<hex6> for unnamed REFR/INFO records, and write a <mod>.ids sidecar map (local_24bit -> ink_id) for dependent .esp imports and papyrus-fence GetFormFromFile.
-// (hole esm-disabled-vs-delete :tags (arch records world quest) :sev gap :needs (esm-importer)) Skyrim mods set INITIALLY_DISABLED and XESP enable-parents instead of deleting refs scripts hold; importer must preserve disabled, enable_parent and enable_opposite on placements distinct from inklib verb delete.
-// (hole esm-vanilla-quirks :tags (arch records magic quest) :sev gap :needs (esm-importer)) importer must translate CTDA OR-runs losslessly into all/any/not condition structs (all 8 run_on targets), preserve VMAD script attachments and properties on all 22+ record types for papyrus-fence, and walk PERK NNAM chains instead of trusting num_ranks.
 Part :: enum {
 	Scripts,
 	Audio,
 	Magic,
 	UI,
+	Records,
 }
 
 // part_key is what a part's output depends on: its converter version, and for scripts and UI the
@@ -67,6 +63,8 @@ part_key :: proc(p: Part) -> string {
 		return fmt.tprintf("v%d", MAGIC_VERSION)
 	case .UI:
 		return fmt.tprintf("v%d %x", UI_VERSION, converters.ui_hash())
+	case .Records:
+		return fmt.tprintf("v%d", RECORDS_VERSION)
 	}
 	return ""
 }
@@ -160,6 +158,7 @@ install :: proc(source, base: string, progress: ^Progress = nil) -> bool {
 	esms := list_by_ext(data, ".esm")
 	esps := list_by_ext(data, ".esp")
 	esls := list_by_ext(data, ".esl")
+	plugins := slice.concatenate([][]string{esms, esls, esps}, context.temp_allocator)
 
 	ordered := archive_order(data, archives, {esms, esls, esps})
 	stale := stale_parts(base)
@@ -185,11 +184,7 @@ install :: proc(source, base: string, progress: ^Progress = nil) -> bool {
 			old, _ := filepath.join({magic_dir, sub}, context.temp_allocator)
 			os.remove_all(old)
 		}
-		plugins := make([dynamic]string, context.temp_allocator)
-		append(&plugins, ..esms)
-		append(&plugins, ..esls)
-		append(&plugins, ..esps)
-		mst, mok := converters.convert_magic(data, plugins[:], magic_dir, progress)
+		mst, mok := converters.convert_magic(data, plugins, magic_dir, progress)
 		if !mok {
 			return false
 		}
@@ -204,6 +199,15 @@ install :: proc(source, base: string, progress: ^Progress = nil) -> bool {
 			return false
 		}
 		log.infof("installer: extracted %d UI file(s) for game %s, %d asset(s) missing, %d bank file(s) unlinked", ust.written, version, ust.missing, ust.unlinked)
+	}
+	if .Records in stale {
+		records_dir, _ := filepath.join({content, RECORDS_MOD, RECORDS_DIR}, context.temp_allocator)
+		os.remove_all(records_dir) // the importer's alone
+		rst, rok := converters.import_plugins(data, plugins, records_dir, progress, ordered)
+		if !rok {
+			return false
+		}
+		log.infof("installer: converted %d plugin(s) to %d record(s) and %d geometry file(s), %d record(s) skipped", rst.plugins, rst.records, rst.blobs, rst.skipped)
 	}
 	log.infof("installer: parts redone %v, kept %v", stale, ~stale)
 
