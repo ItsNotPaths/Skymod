@@ -328,10 +328,12 @@ n_set_open :: proc(c: ^Call, args: []Value) -> Value {
 
 // ── Game / Debug globals ─────────────────────────────────────────────────────
 
+// GetFormFromFile(aiFormID, asFilename): an imported record's form, else a loaded plugin's.
 n_get_form_from_file :: proc(c: ^Call, args: []Value) -> Value {
-	form, ok := gamedb.form_from_file(c.db, u32(arg_i32(args, 0, 0)), arg_str(args, 1))
-	if !ok {return nil}
-	return form
+	id, file := u32(arg_i32(args, 0, 0)), arg_str(args, 1)
+	if form, ok := resolve_plugin_form(c.reg, id, file); ok {return form}
+	if form, ok := gamedb.form_from_file(c.db, id, file); ok {return form}
+	return nil
 }
 
 n_get_player :: proc(c: ^Call, args: []Value) -> Value {

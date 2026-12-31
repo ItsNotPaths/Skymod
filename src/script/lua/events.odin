@@ -46,7 +46,7 @@ send_own :: proc(vm: ^VM, form: script.Form_ID, event: string, args: ..any) -> b
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(L, "send") {return false}
+	if !push_rt_fn(vm, "send") {return false}
 	push_ref(L, form)
 	lua.pushstring(L, strings.clone_to_cstring(event, context.temp_allocator))
 	for a in args {
@@ -86,7 +86,7 @@ send_anim_event :: proc(vm: ^VM, sender: script.Form_ID, event: string) {
 	L := vm.L
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
-	if !push_rt_fn(L, "check_anim_handler") {return}
+	if !push_rt_fn(vm, "check_anim_handler") {return}
 	push_ref(L, sender)
 	lua.pushstring(L, strings.clone_to_cstring(event, context.temp_allocator))
 	if lua.pcall(L, 2, 0, 0) != 0 {log.errorf("lua: rt.check_anim_handler: %s", to_string(L, -1))}
@@ -161,7 +161,7 @@ ticking :: proc(vm: ^VM, form: script.Form_ID) -> bool {
 	L := vm.L
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
-	if !push_rt_fn(L, "ticking") {return false}
+	if !push_rt_fn(vm, "ticking") {return false}
 	push_ref(L, form)
 	if lua.pcall(L, 1, 1, 0) != 0 {
 		log.errorf("lua: rt.ticking: %s", to_string(L, -1))
@@ -467,16 +467,6 @@ tick_end :: proc(vm: ^VM, dt: f32) -> int {
 	return ran
 }
 
-// set_profile turns the per-handler timing of prof_report on or off.
-set_profile :: proc(vm: ^VM, on: bool) {
-	call_rt(vm, "profile", 1 if on else 0)
-}
-
-// prof_report logs the `top` costliest script handlers over the last `ticks` ticks, and starts over.
-prof_report :: proc(vm: ^VM, ticks, top: int) {
-	call_rt(vm, "prof_report", f64(ticks), f64(top))
-}
-
 // drain runs every queued event. Returns how many events ran.
 drain :: proc(vm: ^VM) -> int {
 	return call_rt(vm, "drain")
@@ -521,7 +511,7 @@ call_rt :: proc(vm: ^VM, name: cstring, args: ..f64) -> int {
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(L, name) {return 0}
+	if !push_rt_fn(vm, name) {return 0}
 	for a in args {lua.pushnumber(L, lua.Number(a))}
 	if lua.pcall(L, i32(len(args)), 1, 0) != 0 {
 		log.errorf("lua: rt.%s: %s", name, to_string(L, -1))
@@ -530,9 +520,12 @@ call_rt :: proc(vm: ^VM, name: cstring, args: ..f64) -> int {
 	return int(lua.tointeger(L, -1))
 }
 
-// push_rt_fn pushes skymod.rt[name]. The caller restores the stack.
+// push_rt_fn pushes skymod.rt[name]; false in a VM without the Papyrus layer, where no form has a script
+// instance. The caller restores the stack.
 @(private)
-push_rt_fn :: proc(L: ^lua.State, name: cstring) -> bool {
+push_rt_fn :: proc(vm: ^VM, name: cstring) -> bool {
+	if !vm.papyrus {return false}
+	L := vm.L
 	lua.getglobal(L, "require")
 	lua.pushstring(L, "skymod.rt")
 	if lua.pcall(L, 1, 1, 0) != 0 {

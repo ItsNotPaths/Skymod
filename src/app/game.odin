@@ -635,6 +635,17 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	plugin.apply(&g.plugins, graphics.SEAM, graphics.VERSION, &g.view.graphics)
 	script.init(&g.sreg)
 	g.up.sreg = true
+	if g.records.state != nil {
+		for dir in mod_dirs(base, &g.mprofile, installer.RECORDS_DIR) {
+			script.load_ids_dir(&g.sreg, dir, proc(user: rawptr, kind, ink_id: string) -> (Form_ID, bool) {
+				g := (^Game)(user)
+				if text, ok := g.records.forms[ink_id]; ok {
+					if form, fok := gamedb.form_from_text(&g.db, text); fok {return form, true}
+				}
+				return worldstate.form_by_name(&g.sim.ws, &g.db, ink_id, kind)
+			}, g)
+		}
+	}
 	g.repl_ok = console_repl_init(&g.sim.repl, &g.sreg, &g.sim.ws, &g.db, &g.audio, &g.v, &g.sim.noclip)
 	if g.repl_ok {
 		g.sim.agents.quest_vars = g.sim.repl.vm.ctx.quest_vars

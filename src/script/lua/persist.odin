@@ -22,7 +22,7 @@ save_scripts :: proc(vm: ^VM) {
 	defer lua.settop(L, top)
 
 	save_fx_states(vm)
-	if !push_rt_fn(L, "save_vars") {return}
+	if !push_rt_fn(vm, "save_vars") {return}
 	lua.pushlightuserdata(L, vm)
 	lua.pushcclosure(L, save_var, 1)
 	if lua.pcall(L, 1, 0, 0) != 0 {log.errorf("lua: rt.save_vars: %s", to_string(L, -1))}
@@ -122,7 +122,7 @@ restore_var :: proc(vm: ^VM, form: script.Form_ID, v: worldstate.Script_Var) {
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(L, "restore_var") {return}
+	if !push_rt_fn(vm, "restore_var") {return}
 	push_ref(L, form)
 	lua.pushstring(L, strings.clone_to_cstring(v.script, context.temp_allocator))
 	lua.pushstring(L, strings.clone_to_cstring(v.name, context.temp_allocator))
@@ -156,7 +156,7 @@ push_saved_value :: proc(L: ^lua.State, v: worldstate.Script_Value) {
 reload_scripts :: proc(vm: ^VM, db: ^gamedb.DB) -> int {
 	L := vm.L
 	top := lua.gettop(L)
-	if push_rt_fn(L, "reset") && lua.pcall(L, 0, 0, 0) != 0 {log.errorf("lua: rt.reset: %s", to_string(L, -1))}
+	if push_rt_fn(vm, "reset") && lua.pcall(L, 0, 0, 0) != 0 {log.errorf("lua: rt.reset: %s", to_string(L, -1))}
 	lua.settop(L, top)
 	clear_fx_states(vm)
 	clear(&vm.ctx.ws.new_refs)
@@ -178,7 +178,7 @@ quest_var :: proc(data: rawptr, quest: script.Form_ID, name: string) -> (f32, bo
 	vm.host_context = context
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
-	if !push_rt_fn(L, "quest_var") {return 0, false}
+	if !push_rt_fn(vm, "quest_var") {return 0, false}
 	push_value(L, quest)
 	lua.pushstring(L, strings.clone_to_cstring(strings.to_lower(name, context.temp_allocator), context.temp_allocator))
 	if lua.pcall(L, 2, 1, 0) != 0 {

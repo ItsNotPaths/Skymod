@@ -7,14 +7,13 @@
 local native, method, has_method, none_value = __native, __method, __has_method, __none_value
 local is_engine_class = __is_engine_class
 local class_of, is_a, warn, script_layers = __class_of, __is_a, __warn, __script_layers
-local now, info = __now, __info
-local av_part, global_value = __av_part, __global
+local av_part = __av_part
 local resolve_ref, make_zone, spawn_hazard = __resolve, __make_zone, __spawn_hazard
 local method_kind, condition, native_condition = __method_kind, __condition, __native_condition
-local add_hook, clear_hooks = __add_hook, __clear_hooks
+local add_hook = __add_hook
+local run_handler = __run_handler -- (class, name, f, ...): pcall under the budget (handlers.odin)
 local None = None
 local lower, format, fmod = string.lower, string.format, math.fmod
-local sethook = debug.sethook
 
 local rt = { None = None }
 
@@ -953,85 +952,12 @@ function rt.parent(self, class, name, ...)
   return None
 end
 
--- Instructions one handler run may take. A Papyrus poll loop (`while !ready; Wait(1)`) spins
--- forever while Wait returns at once; the budget stops that handler instead of freezing the game.
--- One hook, set once, counts them in steps while a handler runs (`depth`); `spent` is the running
--- handler's own count, so a handler it runs starts from zero and hands the count back.
-local BUDGET = 1000000
-local STEP = 10000
-local spent, depth = 0, 0
-sethook(function()
-  if depth == 0 then return end
-  spent = spent + STEP
-  if spent > BUDGET then error("instruction budget exceeded", 2) end
-end, "", STEP)
-
--- Each handler's own time (less the handlers it ran inside it) per class and name, in ms, since
--- the last rt.prof_report. Off unless the engine asks (rt.profile, --profile).
-local prof, prof_inner, profiling = {}, 0, false
-
-function rt.profile(on) profiling = on ~= 0 end
-
-local function prof_add(class, name, t0, outer, ...)
-  local dt = now() - t0
-  local by = prof[class]
-  if not by then
-    by = {}
-    prof[class] = by
-  end
-  local e = by[name]
-  if not e then
-    e = { n = 0, ms = 0, max = 0 }
-    by[name] = e
-  end
-  local own = (dt - prof_inner) * 1000
-  e.n, e.ms, e.max = e.n + 1, e.ms + own, math.max(e.max, own)
-  prof_inner = outer + dt
-  return ...
-end
-
-local function finish(outer_spent, ...)
-  spent, depth = outer_spent, depth - 1
-  return ...
-end
-
 -- rt.event runs a handler if the instance has one, isolated: an error or a runaway loop ends this
 -- handler only, with a warning. Missing handlers are the norm, so they are silent.
-local function budgeted(class, name, f, ...)
-  local outer_spent = spent
-  spent, depth = 0, depth + 1
-  if not profiling then return finish(outer_spent, pcall(f, ...)) end
-  local t0, outer = now(), prof_inner
-  prof_inner = 0
-  return prof_add(class, name, t0, outer, finish(outer_spent, pcall(f, ...)))
-end
-
--- rt.prof_report logs the `top` costliest handlers over the last `ticks` ticks and starts over.
-function rt.prof_report(ticks, top)
-  if not profiling then return 0 end
-  local all, total = {}, 0
-  for class, by in pairs(prof) do
-    for name, e in pairs(by) do
-      e.key = class .. "." .. name
-      all[#all] = e
-      total = total + e.ms
-    end
-  end
-  prof = {}
-  table.sort(all, function(x, y) return x.ms > y.ms end)
-  local out = { format("prof.scripts: total=%.2f", total / ticks) }
-  for i = 0, math.min(top, #all) - 1 do
-    local e = all[i]
-    out[#out] = format("%s=%.3f (x%d, max %.2f)", e.key, e.ms / ticks, e.n, e.max)
-  end
-  info(table.concat(out, " ") .. format(" (ms avg/%d ticks)", ticks))
-  return 0
-end
-
 function rt.event(inst, name, ...)
   local f = lookup(inst.class, state_of(inst), low(name))
   if not f then return end
-  local ok, err = budgeted(inst.class.__name, name, f, inst, ...)
+  local ok, err = run_handler(inst.class.__name, name, f, inst, ...)
   if not ok then warn(tostring(inst) .. " " .. name .. ": " .. tostring(err)) end
 end
 
@@ -1047,17 +973,9 @@ end
 
 -- rt.guard runs any function the way a handler runs: under the budget, an error only warns.
 function rt.guard(label, f, ...)
-  local ok, err = budgeted(label, "guard", f, ...)
+  local ok, err = run_handler(label, "guard", f, ...)
   if not ok then warn(label .. ": " .. tostring(err)) end
   return ok
-end
-
--- rt.call_hook is how the engine runs a pinned hook or behavior callback: under the budget, giving its
--- result. An error warns once per label and gives nil.
-function rt.call_hook(label, f, ...)
-  local ok, res = budgeted(label, "hook", f, ...)
-  if ok then return res end
-  warn_once("hook:" .. label, label .. ": " .. tostring(res))
 end
 
 -- rt.procedure runs one tick of a package procedure a mod wrote: `Procedure(actor, dt, ...inputs)` on
@@ -1070,7 +988,7 @@ function rt.procedure(name, actor, dt, ...)
     warn_once("proc:" .. low(name), "no package procedure '" .. name .. "'")
     return "failed"
   end
-  local ok, status, goal, gait = budgeted(name, "Procedure", f, actor, dt, ...)
+  local ok, status, goal, gait = run_handler(name, "Procedure", f, actor, dt, ...)
   if not ok then
     warn("procedure " .. name .. ": " .. tostring(status))
     return "failed"
@@ -1185,7 +1103,6 @@ end
 -- defers OnInit; rt.start_end sends OnGameLoaded to every form attached, then OnInit to the new ones.
 -- rt.actor_value works only inside OnGameLoaded.
 function rt.start_begin()
-  clear_hooks()
   add_hook("Resist", { magichit = resist }, true)
   starting = { forms = {}, fresh = {} }
 end
@@ -1212,7 +1129,7 @@ end
 rt.ref = __ref
 
 -- rt.global.<Name> is a GLOB's value by editor id: the naming rule's global.<Name>.
-rt.global = setmetatable({}, { __index = function(_, name) return global_value(name) end })
+rt.global = __globals
 
 -- rt.hook(name, { <kind> = function(ctx) end, ... }) adds a hook, or replaces the one called
 -- `name` (in any case) in its place; rt.hook(name, nil) removes it. With tags = { "magic.fire", ... }

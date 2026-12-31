@@ -9,10 +9,8 @@ import "core:math"
 import "core:reflect"
 import "core:slice"
 import "core:strings"
-import "core:sys/posix"
 import lua "../../../vendor/lua"
 import script ".."
-import "../../combat"
 import "../../formats/esm"
 import "../../gamedb"
 import "../../worldstate"
@@ -39,14 +37,11 @@ setup_rt :: proc(vm: ^VM) -> bool {
 		{"__class_of", rt_class_of},
 		{"__is_a", rt_is_a},
 		{"__warn", rt_warn},
-		{"__info", rt_info},
-		{"__now", rt_now},
 		{"__script_layers", rt_script_layers},
 		{"__anim_event", rt_anim_event},
 		{"__actor_value", rt_actor_value},
 		{"__formula", rt_formula},
 		{"__level_up_choice", rt_level_up_choice},
-		{"__global", rt_global},
 		{"__av_part", rt_av_part},
 		{"__seed_spell", rt_seed_spell},
 		{"__faction", rt_faction},
@@ -59,13 +54,15 @@ setup_rt :: proc(vm: ^VM) -> bool {
 		{"__make_zone", rt_zone},
 		{"__spawn_hazard", rt_spawn_hazard},
 		{"__add_hook", rt_add_hook},
-		{"__clear_hooks", rt_clear_hooks},
+		{"__run_handler", rt_run_handler},
 	}
 	for h in hooks {
 		lua.pushlightuserdata(L, vm)
 		lua.pushcclosure(L, h.fn, 1)
 		lua.setglobal(L, h.name)
 	}
+	push_globals(L)
+	lua.setglobal(L, "__globals")
 
 	return preload(L, "skymod.params", PARAMS_SRC) && preload(L, "skymod.rt", RT_SRC)
 }
@@ -124,6 +121,15 @@ rt_seed_spell :: proc "c" (L: ^lua.State) -> c.int {
 	owner, _ := ref_form(L, 1)
 	spell, _ := ref_form(L, 2)
 	worldstate.seed_spell(vm.ctx.ws, owner, spell, i32(lua.tointeger(L, 3)))
+	return 0
+}
+
+// __add_hook(name, def, core) is rt.hook's engine half.
+@(private)
+rt_add_hook :: proc "c" (L: ^lua.State) -> c.int {
+	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
+	context = vm.host_context
+	set_hook(vm, to_string(L, 1), 2, bool(lua.toboolean(L, 3)))
 	return 0
 }
 
@@ -239,279 +245,6 @@ faction_flag :: proc(name: string) -> (u32, bool) {
 		if f.name == name {return f.bit, true}
 	}
 	return 0, false
-}
-
-// run_magic_hit is worldstate.Hooks.magic_hit: the magichit hooks run on m and d.
-@(private)
-run_magic_hit :: proc(data: rawptr, e: ^worldstate.Active_Effect, m, d: ^worldstate.Hooked) -> bool {
-	vm := cast(^VM)data
-	L := vm.L
-	forms := []script.Form_ID{e.effect, e.target} // not the spell: its tags are all its effects'
-	if !any_hook(vm, .Magic_Hit, forms) {return true}
-	top := lua.gettop(L)
-	defer lua.settop(L, top)
-	ctx := push_landing(vm, e, m^, d^)
-	run_hooks(vm, .Magic_Hit, forms, ctx) or_return
-	get_hooked(L, "m", m)
-	get_hooked(L, "d", d)
-	return true
-}
-
-// run_own_hit is worldstate.Hooks.own_hit: a defined effect's on_land, then its on_hit, run on its m and d.
-@(private)
-run_own_hit :: proc(data: rawptr, def: ^worldstate.Effect_Def, e: ^worldstate.Active_Effect) -> bool {
-	vm := cast(^VM)data
-	L := vm.L
-	own := def.hooks
-	if own.on_land == 0 && own.on_hit == 0 {return true}
-	top := lua.gettop(L)
-	defer lua.settop(L, top)
-	m, d := worldstate.hooked(e.magnitude), worldstate.hooked(e.duration)
-	ctx := push_landing(vm, e, m, d)
-	set_ref(L, ctx, "caster", e.caster) // what a running effect's fx has besides
-	set_ref(L, ctx, "spell", e.spell)
-	set_num(L, ctx, "elapsed", 0)
-	lua.newtable(L)
-	lua.setfield(L, ctx, "state")
-	if own.on_land != 0 {run_fn(vm, effect_label(vm, e.effect, "on_land"), own.on_land, ctx) or_return}
-	if own.on_hit != 0 {run_fn(vm, effect_label(vm, e.effect, "on_hit"), own.on_hit, ctx) or_return}
-	get_hooked(L, "m", &m)
-	get_hooked(L, "d", &d)
-	e.magnitude, e.duration = worldstate.hooked_value(m), worldstate.hooked_value(d)
-	keep_landed(vm, e, ctx)
-	return true
-}
-
-// push_landing pushes the context of an effect that lands, and returns its index.
-@(private = "file")
-push_landing :: proc(vm: ^VM, e: ^worldstate.Active_Effect, m, d: worldstate.Hooked) -> c.int {
-	ctx := push_ctx(vm, .Magic_Hit, e.caster, e.spell)
-	set_ref(vm.L, ctx, "target", e.target)
-	set_ref(vm.L, ctx, "effect", e.effect)
-	set_hooked(vm.L, "m", m)
-	set_hooked(vm.L, "d", d)
-	return ctx
-}
-
-// run_magic_cost is worldstate.Hooks.magic_cost: the magiccost hooks run on `cost`. False refuses the
-// cast.
-@(private)
-run_magic_cost :: proc(data: rawptr, caster, spell: worldstate.Form_ID, cost: ^worldstate.Hooked) -> bool {
-	vm := cast(^VM)data
-	forms := []script.Form_ID{spell}
-	if !any_hook(vm, .Magic_Cost, forms) {return true}
-	top := lua.gettop(vm.L)
-	defer lua.settop(vm.L, top)
-	ctx := push_ctx(vm, .Magic_Cost, caster, spell)
-	return run_cost_hooks(vm, .Magic_Cost, forms, ctx, cost)
-}
-
-// run_weapon_cost is worldstate.Hooks.weapon_cost: the meleecost or archcost hooks run on an attack's
-// Stamina `cost`. False refuses it.
-@(private)
-run_weapon_cost :: proc(data: rawptr, actor, weapon: worldstate.Form_ID, attack: combat.Attack_Kind, ranged: bool, cost: ^worldstate.Hooked) -> bool {
-	vm := cast(^VM)data
-	kind: Hook_Kind = .Arch_Cost if ranged else .Melee_Cost
-	forms := []script.Form_ID{weapon}
-	if !any_hook(vm, kind, forms) {return true}
-	top := lua.gettop(vm.L)
-	defer lua.settop(vm.L, top)
-	ctx := push_ctx(vm, kind, actor, weapon)
-	set_attack_kind(vm.L, ctx, attack)
-	return run_cost_hooks(vm, kind, forms, ctx, cost)
-}
-
-@(private = "file")
-run_cost_hooks :: proc(vm: ^VM, kind: Hook_Kind, forms: []script.Form_ID, ctx: c.int, cost: ^worldstate.Hooked) -> bool {
-	set_hooked(vm.L, "cost", cost^)
-	run_hooks(vm, kind, forms, ctx) or_return
-	get_hooked(vm.L, "cost", cost)
-	return true
-}
-
-// run_weapon_hit is worldstate.Hooks.weapon_hit: the meleehit or archhit hooks fill the attack's parts
-// and name the spells it puts on the target. False stops the hit.
-@(private)
-run_weapon_hit :: proc(data: rawptr, a: ^combat.Attack, ranged: bool, spells: ^[dynamic]worldstate.Form_ID) -> bool {
-	vm := cast(^VM)data
-	L := vm.L
-	kind: Hook_Kind = .Arch_Hit if ranged else .Melee_Hit
-	forms := []script.Form_ID{a.weapon, a.target}
-	if !any_hook(vm, kind, forms) {return true}
-
-	top := lua.gettop(L)
-	defer lua.settop(L, top)
-	ctx := push_ctx(vm, kind, a.attacker, a.weapon)
-	set_ref(L, ctx, "target", a.target)
-	set_attack_kind(L, ctx, a.kind)
-	parts := [?]struct {key: cstring, part: ^combat.Part}{
-		{"damage", &a.damage},
-		{"armor_pen", &a.armor_pen},
-		{"crit_chance", &a.crit_chance},
-		{"crit_damage", &a.crit_damage},
-		{"power_mult", &a.power_mult},
-		{"sneak_mult", &a.sneak_mult},
-	}
-	for p in parts {set_part(L, p.key, p.part^)}
-	lua.newtable(L)
-	lua.pushlightuserdata(L, vm)
-	lua.pushvalue(L, -2)
-	lua.pushcclosure(L, hook_apply, 2)
-	lua.setfield(L, ctx, "apply")
-	lua.setfield(L, ctx, "spells")
-
-	run_hooks(vm, kind, forms, ctx) or_return
-	for p in parts {get_part(L, p.key, p.part)}
-	if lua.getfield(L, ctx, "spells") == i32(lua.TTABLE) {
-		for i in 0 ..< lua.Integer(lua.rawlen(L, -1)) {
-			lua.rawgeti(L, -1, i)
-			if f, ok := ref_form(L, -1); ok {append(spells, f)}
-			lua.pop(L, 1)
-		}
-	}
-	return true
-}
-
-// hook_apply is h.apply(spell): it adds a spell, by name or a form, to h.spells (upvalue 2).
-@(private = "file")
-hook_apply :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	spell := named_form(vm, 1)
-	if spell == 0 {return 0}
-	push_ref(L, spell)
-	lua.rawseti(L, upvalueindex(2), lua.Integer(lua.rawlen(L, upvalueindex(2))))
-	return 0
-}
-
-// named_form is the form at `idx`: a ref, a script instance's, or the one a string names
-// (worldstate.form_by_name). 0 for none.
-@(private)
-named_form :: proc(vm: ^VM, idx: c.int) -> script.Form_ID {
-	form: script.Form_ID
-	if lua.type(vm.L, idx) == .STRING {
-		form, _ = worldstate.form_by_name(vm.ctx.ws, vm.ctx.db, to_string(vm.L, idx))
-	} else {
-		form, _ = papyrus_form(vm.L, idx)
-	}
-	return form
-}
-
-// run_armor_hit is worldstate.Hooks.armor_hit: the armorhit hooks run on one worn piece's rating.
-@(private)
-run_armor_hit :: proc(data: rawptr, wearer, item: worldstate.Form_ID, rating: ^combat.Part) {
-	vm := cast(^VM)data
-	forms := []script.Form_ID{item}
-	if !any_hook(vm, .Armor_Hit, forms) {return}
-	top := lua.gettop(vm.L)
-	defer lua.settop(vm.L, top)
-	ctx := push_ctx(vm, .Armor_Hit, wearer, item)
-	set_part(vm.L, "rating", rating^)
-	run_hooks(vm, .Armor_Hit, forms, ctx)
-	get_part(vm.L, "rating", rating)
-}
-
-@(private = "file")
-set_attack_kind :: proc(L: ^lua.State, ctx: c.int, kind: combat.Attack_Kind) {
-	for k in ([3]struct {key: cstring, bit: combat.Attack_Kind}{{"power", {.Power}}, {"sneak", {.Sneak}}, {"bash", {.Bash}}}) {
-		lua.pushboolean(L, b32(k.bit <= kind))
-		lua.setfield(L, ctx, k.key)
-	}
-}
-
-// set_part puts the part { value, add, mult, set } in the table on top of the stack.
-@(private = "file")
-set_part :: proc(L: ^lua.State, key: cstring, p: combat.Part, value: Maybe(f32) = nil) {
-	lua.createtable(L, 0, 4)
-	part := lua.gettop(L)
-	if v, ok := value.?; ok {set_num(L, part, "value", v)}
-	set_num(L, part, "add", p.add)
-	set_num(L, part, "mult", p.mult)
-	if p.has_set {set_num(L, part, "set", p.set)}
-	lua.setfield(L, -2, key)
-}
-
-@(private = "file")
-set_hooked :: proc(L: ^lua.State, key: cstring, n: worldstate.Hooked) {set_part(L, key, n.part, n.value)}
-
-// get_hooked reads the part `key` of the table on top of the stack, and its value, which a hook may have
-// changed.
-@(private = "file")
-get_hooked :: proc(L: ^lua.State, key: cstring, n: ^worldstate.Hooked) {
-	defer lua.pop(L, 1)
-	if lua.getfield(L, -1, key) != i32(lua.TTABLE) {return}
-	read_part(L, &n.part)
-	n.value = field_number(L, "value") or_else n.value
-}
-
-// get_part reads the part `key` of the table on top of the stack.
-@(private = "file")
-get_part :: proc(L: ^lua.State, key: cstring, p: ^combat.Part) {
-	if lua.getfield(L, -1, key) == i32(lua.TTABLE) {read_part(L, p)}
-	lua.pop(L, 1)
-}
-
-// read_part reads the part on top of the stack: add, mult and set.
-@(private = "file")
-read_part :: proc(L: ^lua.State, p: ^combat.Part) {
-	p^ = combat.KEEP
-	p.add = field_number(L, "add") or_else p.add
-	p.mult = field_number(L, "mult") or_else p.mult
-	p.set, p.has_set = field_number(L, "set")
-}
-
-// field_number is a number in the table on top of the stack.
-@(private = "file")
-field_number :: proc(L: ^lua.State, key: cstring) -> (f32, bool) {
-	defer lua.pop(L, 1)
-	if lua.getfield(L, -1, key) != i32(lua.TNUMBER) {return 0, false}
-	return f32(lua.tonumber(L, -1)), true
-}
-
-// __global(name) reads the GLOB with that editor id: global.<Name>. 0 for none.
-@(private)
-rt_global :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	g, ok := gamedb.global_by_editor_id(vm.ctx.db, to_string(L, 1))
-	lua.pushnumber(L, lua.Number(worldstate.global_value(vm.ctx.ws, vm.ctx.db, g) if ok else 0))
-	return 1
-}
-
-// read_tags reads the table at `t`'s `tags`: a list, or one tag as a string. Temp-allocated.
-@(private)
-read_tags :: proc(L: ^lua.State, t: c.int) -> []string {
-	defer lua.pop(L, 1)
-	tags := make([dynamic]string, context.temp_allocator)
-	#partial switch lua.Type(lua.getfield(L, t, "tags")) {
-	case .STRING: append(&tags, to_string(L, -1))
-	case .TABLE:
-		lua.pushnil(L)
-		for lua.next(L, -2) != 0 {append(&tags, to_string(L, -1)); lua.pop(L, 1)}
-	}
-	return tags[:]
-}
-
-@(private)
-field_str :: proc(L: ^lua.State, t: c.int, key: cstring) -> string {
-	lua.getfield(L, t, key)
-	defer lua.pop(L, 1)
-	return to_string(L, -1) if lua.type(L, -1) != .NIL else ""
-}
-
-@(private)
-field_ref :: proc(L: ^lua.State, t: c.int, key: cstring) -> script.Form_ID {
-	lua.getfield(L, t, key)
-	defer lua.pop(L, 1)
-	f, _ := ref_form(L, -1)
-	return f
-}
-
-@(private)
-field_num :: proc(L: ^lua.State, t: c.int, key: cstring) -> f32 {
-	lua.getfield(L, t, key)
-	defer lua.pop(L, 1)
-	return f32(lua.tonumber(L, -1))
 }
 
 // __av_part(ref, name, part) reads ref.av.<name>.<part> (worldstate.av_part).
@@ -644,16 +377,6 @@ rt_warn :: proc "c" (L: ^lua.State) -> c.int {
 	return 0
 }
 
-@(private)
-rt_info :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	log.infof("%s", to_string(L, 1))
-	return 0
-}
-
-// __now() is a steady clock in seconds, for timing handlers. libc's clock_gettime: time.tick_now on
-// Linux is a raw syscall, ~0.3 us, and every handler reads the clock twice.
 // __make_zone(def) is rt.zone's engine half: it makes the zone and returns its ref.
 @(private)
 rt_zone :: proc "c" (L: ^lua.State) -> c.int {
@@ -780,14 +503,6 @@ rt_condition :: proc "c" (L: ^lua.State) -> c.int {
 	} else {
 		lua.pushnumber(L, lua.Number(v))
 	}
-	return 1
-}
-
-@(private)
-rt_now :: proc "c" (L: ^lua.State) -> c.int {
-	ts: posix.timespec
-	posix.clock_gettime(.MONOTONIC, &ts)
-	lua.pushnumber(L, lua.Number(f64(ts.tv_sec) + f64(ts.tv_nsec) * 1e-9))
 	return 1
 }
 

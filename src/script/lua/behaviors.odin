@@ -1,8 +1,8 @@
 package script_lua
 
-// Behavior modules, and the hooks scripts add (rt.hook, world.hook). A module is a plain Lua file that
+// Behavior modules, and the hooks scripts add (world.hook, rt.hook). A module is a plain Lua file that
 // returns a table of optional callbacks. Every function here is pinned once (luaL_ref) on the struct
-// that owns it, and runs under the handler budget (rt.call_hook).
+// that owns it, and runs under the handler budget (run_handler).
 
 import "core:c"
 import "core:log"
@@ -160,32 +160,15 @@ unpin_effect_fn :: proc(data: rawptr, fn: Script_Fn) {
 	unpin((^VM)(data).L, fn)
 }
 
-// push_rt pushes skymod.rt[name], pinned in `slot` on first use.
-@(private = "file")
-push_rt :: proc(L: ^lua.State, name: cstring, slot: ^Script_Fn) -> bool {
-	if slot^ == 0 {
-		push_rt_fn(L, name) or_return
-		slot^ = pin(L)
-		lua.pop(L, 1) // push_rt_fn leaves the rt table under the function
-	}
-	push_pinned(L, slot^)
-	return true
-}
-
-// call_fn calls the function under the top `nargs` values through rt.call_hook. It pops them all and
-// leaves one result: nil after an error, which it logs.
+// call_fn calls the function under the top `nargs` values as a handler. It pops them all and leaves one
+// result: nil after an error, which it logs once per label.
 @(private = "file")
 call_fn :: proc(vm: ^VM, label: string, nargs: c.int) {
 	L := vm.L
 	vm.host_context = context
-	base := lua.gettop(L) - nargs - 1
-	if push_rt(L, "call_hook", &vm.call_hook) {
-		lua.pushstring(L, strings.clone_to_cstring(label, context.temp_allocator))
-		lua.rotate(L, base + 1, 2)
-		if lua.pcall(L, nargs + 2, 1, 0) == 0 {return}
-		log.errorf("lua: %s: %s", label, to_string(L, -1))
-	}
-	lua.settop(L, base)
+	if run_handler(vm, L, label, "hook", nargs, 1) {return}
+	warn_once(vm, strings.concatenate({"hook:", label}, context.temp_allocator), "%s: %s", label, to_string(L, -1))
+	lua.pop(L, 1)
 	lua.pushnil(L)
 }
 
@@ -347,8 +330,8 @@ push_ctx :: proc(vm: ^VM, kind: Hook_Kind, actor, source: script.Form_ID) -> c.i
 	lua.setfield(L, ctx, "kind")
 	set_ref(L, ctx, "actor", actor)
 	set_ref(L, ctx, "source", source)
-	if push_rt(L, "global", &vm.global) {lua.setfield(L, ctx, "global")}
-	lua.settop(L, ctx)
+	push_globals(L)
+	lua.setfield(L, ctx, "global")
 	return ctx
 }
 
@@ -362,24 +345,6 @@ set_ref :: proc(L: ^lua.State, t: c.int, key: cstring, form: script.Form_ID) {
 set_num :: proc(L: ^lua.State, t: c.int, key: cstring, v: f32) {
 	lua.pushnumber(L, lua.Number(v))
 	lua.setfield(L, t, key)
-}
-
-// __add_hook(name, def, core) is rt.hook's engine half.
-@(private)
-rt_add_hook :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	set_hook(vm, to_string(L, 1), 2, bool(lua.toboolean(L, 3)))
-	return 0
-}
-
-// __clear_hooks() drops every hook, as a game starts.
-@(private)
-rt_clear_hooks :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	clear_hooks(vm)
-	return 0
 }
 
 // ── effects ──────────────────────────────────────────────────────────────────

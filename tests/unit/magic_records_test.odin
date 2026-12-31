@@ -5,9 +5,11 @@ package unit_tests
 // lua_behaviors_test.odin; the way from a plugin to a cast is in esm_importer_test.odin.
 
 import "core:fmt"
+import "core:mem"
 import "core:testing"
 import "../../src/combat"
 import "../../src/conditions"
+import "../../src/formats/esm"
 import "../../src/formid"
 import "../../src/gamedb"
 import "../../src/worldstate"
@@ -345,4 +347,106 @@ test_perk_spell_points :: proc(t: ^testing.T) {
 	worldstate.perk_add(&b.ws, TARGET, form(&b, "perk", "ward"))
 	m, d = land(t, &b, bolt, "burn")
 	testing.expect(t, m == 15 && d == 6, "then the target's perks")
+}
+
+@(private = "file")
+SCRIPTED :: `
+	{"verb": "define", "kind": "spell", "id": "base/some_spell"},
+	{"verb": "define", "kind": "magic_effect", "id": "fx", "scripts": [{"name": "OldScript", "props": [
+		{"name": "Count", "prop_type": "int", "val_int": 3},
+		{"name": "Target", "prop_type": "object", "val_ref": "base/some_spell"}]}]}`
+
+// fx_scripts are the scripts of the effect "fx", whose plugin still has StaleScript on it.
+@(private = "file")
+fx_scripts :: proc(b: ^Bench) -> []esm.Script_Attach {
+	fx := form(b, "magic_effect", "fx")
+	b.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
+	stale := make([]esm.Script_Attach, 1, context.temp_allocator)
+	stale[0] = {name = "StaleScript"}
+	b.db.form_scripts[fx] = {scripts = stale}
+	return worldstate.effect_scripts(&b.ws, &b.db, fx)
+}
+
+// An effect runs the scripts its record names, as the last mod left them, and not its plugin's.
+@(test)
+test_effect_scripts :: proc(t: ^testing.T) {
+	{
+		b: Bench
+		bench_init(t, &b, SCRIPTED)
+		defer bench_destroy(&b)
+		scripts := fx_scripts(&b)
+		testing.expect(t, len(scripts) == 1 && scripts[0].name == "OldScript" && len(scripts[0].props) == 2, "the record's script")
+		if len(scripts) == 1 && len(scripts[0].props) == 2 {
+			count, target := scripts[0].props[0], scripts[0].props[1]
+			testing.expect(t, count.name == "Count" && count.kind == .Int && count.value.(i32) == 3, "an int")
+			testing.expect_value(t, target.value.(esm.Prop_Object), esm.Prop_Object{form(&b, "spell", "base/some_spell"), -1})
+		}
+		without := worldstate.effect_scripts(nil, &b.db, form(&b, "magic_effect", "fx"))
+		testing.expect(t, len(without) == 1 && without[0].name == "StaleScript", "the plugin's, with no world")
+	}
+	{
+		b: Bench
+		bench_init(t, &b, SCRIPTED, `{"verb": "patch", "kind": "magic_effect", "id": "fx", "scripts": [
+			{"name": "NewScript", "props": [{"name": "Speed", "prop_type": "float", "val_float": 1.5}]}, {"name": "Gone", "removed": true}]}`)
+		defer bench_destroy(&b)
+		scripts := fx_scripts(&b)
+		testing.expect(t, len(scripts) == 2 && scripts[0].name == "NewScript" && scripts[0].props[0].value.(f32) == 1.5, "a patch replaces the list")
+		testing.expect(t, len(scripts) == 2 && esm.script_attach_removed(scripts[1]), "a script it takes off")
+	}
+	for patch in ([]string{`"clear": ["scripts"]`, `"scripts": []`}) {
+		b: Bench
+		bench_init(t, &b, SCRIPTED, fmt.tprintf(`{{"verb": "patch", "kind": "magic_effect", "id": "fx", %s}}`, patch))
+		defer bench_destroy(&b)
+		testing.expectf(t, len(fx_scripts(&b)) == 0, "%s leaves none", patch)
+	}
+	{
+		b: Bench
+		bench_init(t, &b, `{"verb": "define", "kind": "magic_effect", "id": "fx"}`)
+		defer bench_destroy(&b)
+		scripts := fx_scripts(&b)
+		testing.expect(t, len(scripts) == 1 && scripts[0].name == "StaleScript", "a record that says nothing of scripts keeps the plugin's")
+	}
+}
+
+// Every property type comes back as the importer wrote it.
+@(test)
+test_effect_script_props :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, `{"verb": "define", "kind": "spell", "id": "s"},
+		{"verb": "define", "kind": "magic_effect", "id": "fx", "scripts": [{"name": "All", "props": [
+			{"name": "a", "prop_type": "string", "val_text": "hi"},
+			{"name": "b", "prop_type": "bool", "val_bool": true},
+			{"name": "c", "prop_type": "object", "val_ref": "s", "val_int": 0},
+			{"name": "d", "prop_type": "object_array", "val_list": ["s", "s#4", ""]},
+			{"name": "e", "prop_type": "string_array", "val_list": ["x", "y"]},
+			{"name": "f", "prop_type": "int_array", "val_list": ["-1", "2"]},
+			{"name": "g", "prop_type": "float_array", "val_list": ["0.5", "2"]},
+			{"name": "h", "prop_type": "bool_array", "val_list": ["true", "false"]},
+			{"name": "i", "prop_type": "object"},
+			{"name": "j", "prop_type": "nonsense"}]}]}`)
+	defer bench_destroy(&b)
+	scripts := fx_scripts(&b)
+	if !testing.expect(t, len(scripts) == 1 && len(scripts[0].props) == 9, "each known type") {return}
+	s := form(&b, "spell", "s")
+	want := []esm.Prop_Value {
+		"hi", true, esm.Prop_Object{s, 0}, []esm.Prop_Object{{s, -1}, {s, 4}, {0, -1}}, []string{"x", "y"},
+		[]i32{-1, 2}, []f32{0.5, 2}, []bool{true, false}, esm.Prop_Object{0, -1},
+	}
+	for p, i in scripts[0].props {
+		testing.expectf(t, fmt.tprint(p.value) == fmt.tprint(want[i]), "%s: %v, want %v", p.name, p.value, want[i])
+	}
+}
+
+@(test)
+test_effect_scripts_no_leaks :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	{
+		context.allocator = mem.tracking_allocator(&track)
+		test_effect_scripts(t)
+		test_effect_script_props(t)
+	}
+	for _, leak in track.allocation_map {testing.expectf(t, false, "leaked %d bytes from %v", leak.size, leak.location)}
+	testing.expect_value(t, len(track.bad_free_array), 0)
 }

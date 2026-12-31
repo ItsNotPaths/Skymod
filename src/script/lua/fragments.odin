@@ -67,7 +67,7 @@ run_fragment :: proc(vm: ^VM, form: script.Form_ID, file, fn: string, args: ..sc
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(L, "fragment") {return}
+	if !push_rt_fn(vm, "fragment") {return}
 	push_ref(L, form)
 	lua.pushstring(L, strings.clone_to_cstring(file, context.temp_allocator))
 	lua.pushstring(L, strings.clone_to_cstring(fn, context.temp_allocator))

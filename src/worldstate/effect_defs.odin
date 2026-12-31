@@ -1,9 +1,8 @@
 package worldstate
 
 // Magic effects the inklib records define (magic_load.odin): the engine's table of them, keyed by form. A
-// definition stands in for its MGEF's numbers, tags, conditions and stacking. Its VMAD scripts and its
-// archetype's class still come from the plugin. Not saved: each game start loads them again.
-// (hole effect-script-records :tags (magic records script) :sev gap :needs (papyrus-fence)) a mod's change to `scripts` on a magic_effect record does nothing: effect_scripts reads the plugin's VMAD.
+// definition stands in for its MGEF's numbers, tags, conditions, stacking and scripts. Its archetype's
+// class still comes from the plugin. Not saved: each game start loads them again.
 
 import "core:log"
 import "core:math"
@@ -14,18 +13,20 @@ import "../gamedb"
 Stat_Mod :: esm.Stat_Mod
 
 Effect_Def :: struct {
-	name:       string, // owned: its inklib id
-	mods:       []Stat_Mod, // owned
-	resist:     string, // owned: the AV that resists it (GetResistance); "" none
-	stack:      Stack_Rule,
-	nostack:    string, // owned: its group, where only the strongest runs; "" none
-	taper:      f32, // seconds a timed copy goes on after its duration
-	level_cap:  bool, // it lands only on a target whose level is at most its magnitude
-	immune:     []string, // owned: a target with one of these tags stops it
-	dispels:    []string, // owned: the tags it dispels as it lands
-	conditions: Expr, // what lets it land: the subject is the one hit, the target its caster
-	behavior:   string, // owned: its Lua behavior module's ID; "" none
-	hooks:      Effect_Hooks, // the VM pins them from `behavior`; unpinned with the definition
+	name:        string, // owned: its inklib id
+	mods:        []Stat_Mod, // owned
+	resist:      string, // owned: the AV that resists it (GetResistance); "" none
+	stack:       Stack_Rule,
+	nostack:     string, // owned: its group, where only the strongest runs; "" none
+	taper:       f32, // seconds a timed copy goes on after its duration
+	level_cap:   bool, // it lands only on a target whose level is at most its magnitude
+	immune:      []string, // owned: a target with one of these tags stops it
+	dispels:     []string, // owned: the tags it dispels as it lands
+	conditions:  Expr, // what lets it land: the subject is the one hit, the target its caster
+	behavior:    string, // owned: its Lua behavior module's ID; "" none
+	scripts:     []esm.Script_Attach, // owned: the Papyrus scripts on it
+	has_scripts: bool, // a mod set or cleared `scripts`, so the plugin's do not count
+	hooks:       Effect_Hooks, // the VM pins them from `behavior`; unpinned with the definition
 }
 
 // Script_Fn is a Lua function the VM pinned (a luaL_ref handle); 0 = unset.
@@ -112,11 +113,16 @@ effect_resistance :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> 
 	return esm.av_name(mgef.info.resist_av)
 }
 
-// effect_scripts are the scripts an effect's instance runs: its VMAD's, and its archetype's class, with
-// what the archetype names as its property (the actor a summon places, the bound weapon, a cloak's spell).
-effect_scripts :: proc(db: ^gamedb.DB, effect: Form_ID, allocator := context.temp_allocator) -> []esm.Script_Attach {
+// effect_scripts are the scripts an effect's instance runs: its own, and its archetype's class, with what
+// the archetype names as its property (the actor a summon places, the bound weapon, a cloak's spell). Its
+// own are its record's, else its plugin's. They belong to the definition or the DB.
+effect_scripts :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID, allocator := context.temp_allocator) -> []esm.Script_Attach {
+	own := gamedb.form_scripts(db, effect)
+	if ws != nil {
+		if d, defined := ws.content.effect_defs[effect]; defined && d.has_scripts {own = d.scripts}
+	}
 	scripts := make([dynamic]esm.Script_Attach, allocator)
-	append(&scripts, ..gamedb.form_scripts(db, effect))
+	append(&scripts, ..own)
 	mgef, _ := gamedb.magic_effect_of(db, effect)
 	class := gamedb.archetype_class(mgef.info.archetype)
 	if class == "" {return scripts[:]}
@@ -154,4 +160,5 @@ free_effect_def :: proc(hooks: ^Hooks, d: ^Effect_Def) {
 	free_tags(d.immune)
 	free_tags(d.dispels)
 	free_expr(d.conditions)
+	esm.free_form_scripts({scripts = d.scripts})
 }

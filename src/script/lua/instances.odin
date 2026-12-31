@@ -22,7 +22,7 @@ attach :: proc(vm: ^VM, form: script.Form_ID, scripts: []esm.Script_Attach, init
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(L, "attach") {return 0}
+	if !push_rt_fn(vm, "attach") {return 0}
 	push_ref(L, form)
 	lua.createtable(L, c.int(len(scripts)), 0)
 	n := 0
@@ -67,6 +67,7 @@ new_game :: proc(vm: ^VM, db: ^gamedb.DB) -> int {
 // mods create their actor values before any OnInit. Form order keeps a run reproducible. Returns
 // how many instances were made.
 start_game :: proc(vm: ^VM, db: ^gamedb.DB) -> int {
+	clear_hooks(vm)
 	call_rt(vm, "start_begin")
 	worldstate.load_magic(vm.ctx.ws, db)
 	bind_effect_behaviors(vm)
@@ -245,7 +246,7 @@ sync_refs :: proc(vm: ^VM) {
 // attach_effect gives an effect its scripts' instances (worldstate.effect_scripts).
 @(private)
 attach_effect :: proc(vm: ^VM, h: script.Form_ID) -> int {
-	return attach_known(vm, h, worldstate.effect_scripts(vm.ctx.db, vm.ctx.ws.effects[h].effect))
+	return attach_known(vm, h, worldstate.effect_scripts(vm.ctx.ws, vm.ctx.db, vm.ctx.ws.effects[h].effect))
 }
 
 // detach is rt.detach: the form's instances go. Reports whether it had any.
@@ -254,7 +255,7 @@ detach :: proc(vm: ^VM, form: script.Form_ID) -> bool {
 	L := vm.L
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
-	if !push_rt_fn(L, "detach") {return false}
+	if !push_rt_fn(vm, "detach") {return false}
 	push_ref(L, form)
 	if lua.pcall(L, 1, 1, 0) != 0 {
 		log.errorf("lua: rt.detach: %s", to_string(L, -1))

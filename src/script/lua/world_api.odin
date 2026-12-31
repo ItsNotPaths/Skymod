@@ -1,7 +1,8 @@
 package script_lua
 
 // skymod.world: what a behavior sees and does to the world. Each verb calls worldstate directly, not the
-// native registry. Refs may be refs or script instances, and vectors are { x =, y =, z = }.
+// native registry. A ref argument may be a script instance where the Papyrus layer is on (read_ref).
+// Vectors are { x =, y =, z = }.
 
 import "core:c"
 import "core:strings"
@@ -44,7 +45,10 @@ VERBS := [?]Verb {
 	{"hook", world_hook},
 }
 
-// setup_world makes require("skymod.world") work.
+@(private = "file")
+GLOBALS_KEY :: "skymod.globals"
+
+// setup_world makes require("skymod.world") work, and the `global` table of hook contexts.
 @(private)
 setup_world :: proc(vm: ^VM) {
 	L := vm.L
@@ -54,6 +58,26 @@ setup_world :: proc(vm: ^VM) {
 	lua.pushcclosure(L, open_world, 1)
 	lua.setfield(L, -2, "skymod.world")
 	lua.pop(L, 2)
+
+	lua.newtable(L)
+	lua.newtable(L)
+	lua.pushlightuserdata(L, vm)
+	lua.pushcclosure(L, globals_index, 1)
+	lua.setfield(L, -2, "__index")
+	lua.setmetatable(L, -2)
+	lua.setfield(L, lua.REGISTRYINDEX, GLOBALS_KEY)
+}
+
+// push_globals pushes the `global` table: global.<Name> is a GLOB's value by editor id, 0 for none.
+@(private)
+push_globals :: proc(L: ^lua.State) {lua.getfield(L, lua.REGISTRYINDEX, GLOBALS_KEY)}
+
+@(private = "file")
+globals_index :: proc "c" (L: ^lua.State) -> c.int {
+	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
+	context = vm.host_context
+	g, ok := gamedb.global_by_editor_id(vm.ctx.db, to_string(L, 2))
+	return push_num(L, worldstate.global_value(vm.ctx.ws, vm.ctx.db, g) if ok else 0)
 }
 
 @(private = "file")
@@ -93,7 +117,7 @@ ref_arg :: proc(vm: ^VM, i: c.int) -> script.Form_ID {
 
 @(private = "file")
 opt_ref_arg :: proc(vm: ^VM, i: c.int) -> script.Form_ID {
-	form, _ := papyrus_form(vm.L, i)
+	form, _ := read_ref(vm, vm.L, i)
 	return worldstate.resolve(vm.ctx.ws, form)
 }
 
@@ -225,7 +249,7 @@ check_health :: proc(vm: ^VM, actor: script.Form_ID, av: string) {
 	if av == "Health" {script.check_death(&cc, actor, 0)}
 }
 
-// has_tag(form, tag): None has no tags.
+// has_tag(form, tag): no form has no tags.
 @(private = "file")
 world_has_tag :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	form := opt_ref_arg(vm, 1)

@@ -15,7 +15,16 @@ package script
 // type-checks, logs once, and returns its fallback (native_fallbacks) — it never crashes.
 // Only the call-frequency hot set (see natives.odin) has real bodies; the long tail
 // stays stubbed until needed.
-// (hole papyrus-fence :tags (arch script) :sev struct) fence Papyrus rt.class, __autoprop, params.lua, GetFormFromFile (.ids map) and natives_*.odin into a dedicated compatibility layer over worldstate verbs so legacy .pex mods keep working without leaking Papyrus conventions into new RPG systems.
+//
+// The Papyrus fence. The native registry and everything that keeps legacy scripts running is a compatibility
+// layer over worldstate's verbs. New systems use the engine layer, and nothing in it needs the other.
+//   Papyrus: here, registry.odin, papyrus_ids.odin, natives.odin and natives_*.odin; in lua/, papyrus.odin,
+//     rt.odin, rt.lua, params.lua, the instances and their events (instances, events, fragments, scenes,
+//     transitions, triggers, barks, procedures, loader's scripts, persist's members) and the console.
+//   Engine: in lua/, lua.odin, ref.odin, world_api.odin, behaviors.odin, hooks.odin and handlers.odin. A VM
+//     from init_behaviors has these alone. The shared drivers (start_game, tick_effects, sync_refs) skip
+//     script instances there (push_rt_fn).
+//   Some natives_*.odin files also hold rules that both layers call (check_death, source_item).
 // (hole behavior-multi-attach :tags (arch script magic records) :sev struct) replace the single behavior string on records with a parented child kind (such as effect_behavior) so multiple mods attach separate Lua behaviors to one record without conflict.
 // (hole behavior-params :tags (arch script records) :sev gap :needs (behavior-multi-attach)) give each attached behavior row a params data block in inklib passed into Lua callbacks, so mods compose reusable behaviors through data and Creation Kit editors instead of duplicating Lua files.
 // (hole behavior-state-isolation :tags (arch script save) :sev gap :needs (behavior-multi-attach)) isolate fx.state per attached behavior ID on active effects and save deltas so multiple behaviors on one effect never collide on state keys.
@@ -82,6 +91,7 @@ Registry :: struct {
 	natives:   map[Key]Native,         // implemented (class.fn) → impl
 	declared:  map[Key]Manifest_Entry, // the whole manifest (auto-stub surface)
 	warned:    map[Key]bool,           // unimplemented-native log-once guard
+	ids:       Papyrus_IDs,            // what GetFormFromFile's ids name (papyrus_ids.odin)
 	allocator: runtime.Allocator,
 }
 
@@ -92,6 +102,7 @@ init :: proc(reg: ^Registry, allocator := context.allocator) {
 	reg.natives = make(map[Key]Native, allocator)
 	reg.declared = make(map[Key]Manifest_Entry, allocator)
 	reg.warned = make(map[Key]bool, allocator)
+	reg.ids = make(Papyrus_IDs, allocator)
 
 	for e in native_manifest {
 		reg.declared[key_own(e.class, e.fn, allocator)] = e
@@ -106,6 +117,7 @@ destroy :: proc(reg: ^Registry) {
 	delete(reg.declared)
 	for k in reg.warned {delete(string(k), reg.allocator)}
 	delete(reg.warned)
+	destroy_ids(reg)
 }
 
 // register installs (or overrides) a native implementation.

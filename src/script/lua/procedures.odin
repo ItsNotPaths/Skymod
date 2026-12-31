@@ -15,7 +15,7 @@ run_procedure :: proc(user: rawptr, name: string, actor: script.Form_ID, dt: f32
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(L, "procedure") {return .Failed}
+	if !push_rt_fn(vm, "procedure") {return .Failed}
 	rt := top + 1 // push_rt_fn leaves the rt table under the function
 	lua.pushstring(L, strings.clone_to_cstring(name, context.temp_allocator))
 	push_ref(L, actor)
