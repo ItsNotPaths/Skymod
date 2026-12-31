@@ -254,7 +254,7 @@ Tuning :: struct {
 // on run_game's stack, always passed as ^Game — several subsystems hold pointers INTO it
 // (space.phys → phys, space.ws → ws, the REPL closure → noclip, save_bridge → save_ft),
 // so its address must be stable for the session. No `using` on the sub-structs: callers name the owner.
-// (hole editor-seam :tags (arch world render ui records) :sev struct :needs (record-store state-split game-struct-split records-world-cells)) separate Skyrim-free engine libraries (record-store, assetdb, physics, world, render, audio, ui) from the Game shell in src/app/ so a future Creation Kit links the exact same libraries, opens Content_DB read/write via the edit API, and renders live cells over the same world viewport (mydocs/engine-refactor.md).
+// (hole editor-seam :tags (arch world render ui records) :sev struct :needs (state-split records-world-cells)) separate Skyrim-free engine libraries (record-store, assetdb, physics, world, render, audio, ui) from the Game shell in src/app/ so a future Creation Kit links the exact same libraries, opens Content_DB read/write via the edit API, and renders live cells over the same world viewport (mydocs/engine-refactor.md).
 Game :: struct {
 	// borrowed from main() for the whole session
 	logging: ^slog.Logging,

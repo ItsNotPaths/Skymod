@@ -39,7 +39,7 @@ UI_VERSION      :: 1
 
 // Part is a converted piece of the install. Each has its own key in the manifest; a part whose key
 // changed runs again alone, and the others keep their output.
-// (hole esm-importer :tags (arch records mods) :sev struct :needs (record-store)) install-time .esm/.esp importer that converts Bethesda records into record-store JSON/JSONL mod packs slice by slice (defs first, per-cell placements last). Convert ESM/ESP records now; leave binary assets (.nif, .hkx, .lip, .bik) until their consuming subsystems are built (mydocs/engine-refactor.md).
+// (hole esm-importer :tags (arch records mods) :sev struct) install-time .esm/.esp importer that converts Bethesda records into record-store JSON/JSONL mod packs slice by slice (defs first, per-cell placements last). Convert ESM/ESP records now; leave binary assets (.nif, .hkx, .lip, .bik) until their consuming subsystems are built (mydocs/engine-refactor.md).
 Part :: enum {
 	Scripts,
 	Audio,
