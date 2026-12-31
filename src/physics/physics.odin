@@ -18,6 +18,7 @@ package physics
 
 // (hole sensor-bodies :tags physics :sev blocker) no sensor bodies — Body_SetIsSensor is bound and never called, so trigger volumes are a box test polled each tick (script/lua/triggers.odin) and proximity stays a polled distance test (104 scripts poll GetDistance on a timer).
 // (hole shape-cast :tags physics :sev gap) no shape cast — a moving body can only be swept by the character controller, so projectiles, melee arcs and teleport-safety checks have no primitive.
+// (hole overlap-queries :tags (arch physics magic combat) :sev gap) no Jolt sphere, box or cone overlap queries returning rich Hit structs (target, pos, normal, part, material, direct); needed to replace actor-center distance loops in magicphys, triggers and combat.
 
 import "base:runtime"
 import "core:math"

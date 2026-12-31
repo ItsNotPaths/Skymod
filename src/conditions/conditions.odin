@@ -44,7 +44,8 @@ Quest_Vars :: struct {
 	read: proc(data: rawptr, quest: Form_ID, name: string) -> (f32, bool),
 }
 
-// (hole condition-groups :tags (mods quest) :sev wish) a mod can only write a condition list the CK way (OR runs bind tighter than AND, no parentheses), so (A AND B) OR (C AND D) must be expanded into AND-ed OR blocks; a mod-authored expression with real grouping could compile to this evaluator.
+// (hole named-conditions :tags (arch records query dialogue quest ai) :sev struct :needs (record-store lua-behaviors)) replace numeric CTDA opcodes with named predicates in record-store, preserving all 8 run_on targets, alias/package/event parameters and real boolean grouping (all/any/not). Compile at load time to dense Odin function-pointer tables for hot dialogue and AI paths (83,759 Skyrim conditions), with optional Lua predicates and a name/id bridge for skymod_conditions (mydocs/engine-refactor.md).
+// (hole condition-groups :tags (mods quest) :sev wish :needs (named-conditions)) a mod can only write a condition list the CK way (OR runs bind tighter than AND, no parentheses), so (A AND B) OR (C AND D) must be expanded into AND-ed OR blocks; a mod-authored expression with real grouping could compile to this evaluator.
 // all evaluates a condition list the way the format defines it: an AND, with runs of OR.
 //
 // A condition whose Or flag is set is joined to the FOLLOWING one as an OR, so consecutive

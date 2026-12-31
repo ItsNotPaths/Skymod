@@ -7,6 +7,7 @@ import "../gamedb"
 // Zone is a volume made at runtime (rt.zone, a hazard): a created ref with a shape. Actors cross it
 // as they cross an authored trigger (OnTriggerEnter, OnTriggerLeave). It may cast a spell on the
 // actors inside that are hostile to its caster.
+// (hole world-bodies) runtime zones unify with magicphys shapes into one Jolt-backed world-body and volume system.
 Zone :: struct {
 	shape:  esm.Primitive,
 	left:   f32,     // seconds until it goes; 0: until deleted

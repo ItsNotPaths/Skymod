@@ -26,6 +26,7 @@ import lua "../../../vendor/lua"
 import script ".."
 
 // VM binds a Lua state to the registry and an engine call-context (self/ws/db).
+// (hole lua-behaviors :tags (arch script magic) :sev struct) add a plain Lua behavior module registry inside this VM: pin module hooks with luaL_ref directly on engine structs (no own_hooks side table), add tag-filtered hooks, expose a clean sim-thread skymod.world API over worldstate verbs, and auto-save per-instance fx.state tables. Coexists with transpiled .pex rt.class scripts without breaking S4/S5 (mydocs/engine-refactor.md).
 VM :: struct {
 	L:            ^lua.State,
 	reg:          ^script.Registry,

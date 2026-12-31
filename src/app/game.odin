@@ -186,6 +186,7 @@ Frame_State :: struct {
 // (space.phys → phys, space.ws → ws, the REPL closure → noclip, save_bridge → save_ft),
 // so its address must be stable for the session. Fields are declared in bring-up order.
 // (hole game-struct-split :sev struct) Game holds main's view, menus, dev tools, tuning and the sim boundary in one struct; per-concern structs (Dev, Menus) would make each field's owner plain.
+// (hole editor-seam :tags (arch world render ui records) :sev struct :needs (record-store state-split game-struct-split records-world-cells)) separate Skyrim-free engine libraries (record-store, assetdb, physics, world, render, audio, ui) from the Game shell in src/app/ so a future Creation Kit links the exact same libraries, opens Content_DB read/write via the edit API, and renders live cells over the same world viewport (mydocs/engine-refactor.md).
 Game :: struct {
 	// borrowed from main() for the whole session
 	logging: ^slog.Logging,

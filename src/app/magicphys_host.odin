@@ -102,7 +102,7 @@ drop_markers :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, markers: ^[dyn
 	}
 }
 
-// (hole spell-body-saves :tags (magic save unclaimed) :sev gap) spell bodies and landing markers are not saved: a spell in flight at a save is gone after a load, and a marker an effect still held at the save is never deleted.
+// (hole spell-body-saves :tags (magic save unclaimed) :sev gap :needs (world-bodies)) spell bodies and landing markers are not saved: a spell in flight at a save is gone after a load, and a marker an effect still held at the save is never deleted.
 spell_bodies_destroy :: proc(b: ^Spell_Bodies) {
 	delete(b.list)
 	delete(b.markers)
@@ -139,7 +139,7 @@ magicphys_def :: proc "c" (data: rawptr, spell: Form_ID) -> magicphys.Def {
 	return {d.shape, strings.clone_to_cstring(d.anchor, context.temp_allocator)}
 }
 
-// (hole thick-strike :tags (magic physics) :sev polish :needs (shape-cast)) a strike is a thin ray: the radius is ignored, so a thick beam or projectile slips past what only its edge would touch.
+// (hole thick-strike :tags (magic physics) :sev polish :needs (shape-cast world-bodies)) a strike is a thin ray: the radius is ignored, so a thick beam or projectile slips past what only its edge would touch.
 @(private = "file")
 magicphys_strike :: proc "c" (data: rawptr, from, to: [3]f32, radius: f32, skip: Form_ID) -> magicphys.Strike {
 	h := (^Magicphys_Host)(data)
@@ -153,7 +153,8 @@ magicphys_strike :: proc "c" (data: rawptr, from, to: [3]f32, radius: f32, skip:
 	return {}
 }
 
-// (hole anchor-names :tags (magic animation unclaimed) :sev gap :needs (animation)) every anchor is the chest, facing the actor's way: "hand.left", "hand.right" and the rest need the skeleton's nodes.
+// (hole actor-sockets :tags (arch magic combat animation) :sev gap) named actor socket resolver ("hand.right", "hand.left", "mouth", "chest", "weapon.tip") returning {pos, dir} from capsule offsets today, exposed to Lua (world.socket) and combat so scripts never hardcode chest math.
+// (hole anchor-names :tags (magic animation unclaimed) :sev gap :needs (animation actor-sockets)) every anchor is the chest, facing the actor's way: "hand.left", "hand.right" and the rest need the skeleton's nodes.
 @(private = "file")
 magicphys_anchor :: proc "c" (data: rawptr, actor: Form_ID, name: cstring) -> magicphys.Anchor {
 	h := (^Magicphys_Host)(data)
@@ -186,7 +187,7 @@ magicphys_remove :: proc "c" (data: rawptr, id: magicphys.Body_ID) {
 	append(&h.removes, id)
 }
 
-// (hole area-entries :tags (magic unclaimed) :sev gap) a hit lands every entry of the spell: `hits = "direct"` entries (62 of 227 area spells mix areas) land on area hits too, and an actor struck and in the burst gets the spell once, as a direct hit.
+// (hole area-entries :tags (magic unclaimed) :sev gap :needs (world-bodies)) a hit lands every entry of the spell: `hits = "direct"` entries (62 of 227 area spells mix areas) land on area hits too, and an actor struck and in the burst gets the spell once, as a direct hit.
 @(private = "file")
 magicphys_hit :: proc "c" (data: rawptr, hit: magic.Hit) {
 	h := (^Magicphys_Host)(data)

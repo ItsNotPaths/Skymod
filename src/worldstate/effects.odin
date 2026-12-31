@@ -27,7 +27,7 @@ Active_Effect :: struct {
 	tunables:  [MAX_TUNABLES]f32, // its definition's tunables as it landed (Effect_Def.tunables order)
 }
 
-// (hole tunables-by-name :tags (magic save) :sev polish) a running effect saves its tunables by position: a mod update that adds or renames one shifts the values of effects running in an old save.
+// (hole tunables-by-name :tags (magic save) :sev polish :needs (lua-behaviors)) a running effect saves its tunables by position: a mod update that adds or renames one shifts the values of effects running in an old save. Replaced by auto-saved fx.state in lua-behaviors.
 
 // Effect_Motion is whether an effect's amount terms still change with time (effect_motion).
 Effect_Motion :: enum u8 {

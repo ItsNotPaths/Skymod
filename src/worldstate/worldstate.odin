@@ -26,6 +26,7 @@ import "../gamedb"
 Form_ID :: u64
 
 // World_State is the overlay a save holds plus the session state a load leaves alone.
+// (hole state-split :tags (arch save world threading) :sev struct) split World_State into three distinct stores: layered Content_DB (read/write in CK, read-only in game), pure sparse Save_State (only runtime divergence plus auto-saved script instance state), and transient Sim_Session (tick queues, resident chunks, live bodies, UI snapshots). Moves runtime content defs (effect_defs, spell_defs, power_defs, item_defs, mod_avs, formulas, level_choices) out of the save overlay (mydocs/engine-refactor.md).
 World_State :: struct {
 	using overlay: Overlay,
 	using runtime: Runtime,

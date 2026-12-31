@@ -4,6 +4,11 @@ package gamedb
 // records held in memory and queryable — by FormID, by cell. Built in one walk of a
 // plugin's bytes (src/formats/esm) and consumed by src/world to build a scene.
 //
+// (hole record-store :tags (arch records mods) :sev struct) gamedb is a read-only mirror of binary ESM records, so mods cannot field-patch cleanly and a Creation Kit has no write path. Build a fast layered text record store (inklib shape: define/patch/delete/clear, parent, ordered, provenance, conflicts, edit API) using arena allocation, zero-copy slices, ASCII fast-path numbers, interned u16 field indices, and JSONL per-domain and per-cell files (mydocs/engine-refactor.md).
+// (hole records-actors-items :tags (arch records combat player) :sev struct :needs (esm-importer state-split)) migrate NPC_, RACE, CLAS, FACT, WEAP, ARMO, ALCH, INGR, CONT, LVLI, LVLN, COBJ, OTFT, FLST and PERK onto record-store / Content_DB.
+// (hole records-narrative-ai :tags (arch records quest dialogue ai) :sev struct :needs (esm-importer named-conditions state-split)) migrate QUST, DIAL, DLBR, INFO, SCEN, SMBN/SMQN/SMEN, PACK and MESG onto record-store using parent and ordered child kinds, replacing Skyrim-specific dialogue and AI lookup structs with generic RPG graphs.
+// (hole records-world-cells :tags (arch records world) :sev struct :needs (esm-importer state-split)) migrate WRLD, CELL, LCTN, ECZN, WTHR, CLMT, REGN and per-cell placed references (REFR, ACHR, PHZD) to per-cell JSONL chunks streamed lazily on worker threads, removing live ESM parsing from boot and streaming.
+//
 // Iteration-1 scope: index interior cells, their REFR placements, and the base-form
 // model paths those REFRs resolve to (the static-world subset). Multi-master: build_plugins
 // merges a resolved load order (loadorder.odin), remapping every plugin's local FormIDs into

@@ -21,6 +21,7 @@ Body_ID :: distinct u32 // the host's; 0 = none
 // summon), to Projectile; Aimed Beam and Target_Actor to Beam; Aimed Flame and Cone to Spray; Self
 // with an area, and an explosion where a beam or projectile lands, to Aura. Self without an area and
 // Contact (a weapon or unarmed hit carries it) have none.
+// (hole world-bodies :tags (arch magic physics) :sev gap :needs (sensor-bodies shape-cast overlap-queries lua-behaviors actor-sockets)) unify magicphys spell shapes and rt.zone volumes into one Jolt-backed world-body and volume system driven by Lua delivery behaviors using swept shapes, overlap volumes, sockets and rich Hit impulses (mydocs/engine-refactor.md).
 Primitive :: enum u8 {
 	None, // lands on the target at once
 	Beam, // a segment to the first thing it strikes, at once
