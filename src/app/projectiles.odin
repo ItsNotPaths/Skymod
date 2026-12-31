@@ -45,7 +45,10 @@ fire :: proc(g: ^Game, f: worldstate.Fire) {
 		if node, nok := collisions.projectile_node(&g.collisions, models.intern(modl)); nok {m, has_node = m * node, true}
 	}
 	pos, dir := (m * [4]f32{0, 0, 0, 1}).xyz, (m * [4]f32{0, 1, 0, 0}).xyz
-	if is_actor_ref(g, f.source) && !has_node {pos = worldstate.actor_chest(&g.sim.ws, &g.db, f.source)}
+	if is_actor_ref(g, f.source) && !has_node {
+		chest, _ := worldstate.actor_socket(&g.sim.ws, &g.db, f.source, "chest")
+		pos = chest.pos
+	}
 	cell := worldstate.ref_cell(&g.sim.ws, &g.db, f.source)
 	worldstate.launch(&g.sim.ws, &g.db, ammo.projectile, cell, pos, dir, f.source, f.weapon, weapon.damage + ammo.damage)
 }

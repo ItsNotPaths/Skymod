@@ -69,13 +69,13 @@ use_hand :: proc(g: ^Game, c: ^script.Call, hand: gamedb.Slot, target: Form_ID) 
 // meets within `reach`.
 @(private = "file")
 swing_target :: proc(g: ^Game, phys: ^physics.World, attacker: Form_ID, reach: f32) -> (best: Form_ID) {
-	chest := worldstate.actor_chest(&g.sim.ws, &g.db, attacker)
+	chest, _ := worldstate.actor_socket(&g.sim.ws, &g.db, attacker, "chest")
 	yaw := worldstate.ref_rot(&g.sim.ws, &g.db, attacker).z
 	nearest := f32(2)
 	for i in 0 ..< SWING_RAYS {
 		a := yaw + SWING_CONE * (f32(i) / f32(SWING_RAYS - 1) * 2 - 1)
-		to := chest + [3]f32{math.sin(a), math.cos(a), 0} * reach
-		for h in physics.ray_hits(phys, chest, to) {
+		to := chest.pos + [3]f32{math.sin(a), math.cos(a), 0} * reach
+		for h in physics.ray_hits(phys, chest.pos, to) {
 			target := Form_ID(h.owner)
 			if target == attacker || target == 0 {continue}
 			_, destructible := gamedb.destructible_of(&g.db, worldstate.ref_base(&g.sim.ws, &g.db, target))

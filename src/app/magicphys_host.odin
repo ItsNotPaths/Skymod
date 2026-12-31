@@ -4,7 +4,6 @@ package main
 // spell bodies, and applying what the model answers.
 
 import "base:runtime"
-import "core:math"
 import "core:strings"
 import "../gamedb"
 import "../magic"
@@ -48,9 +47,12 @@ tick_magicphys :: proc(g: ^Game) {
 	defer clear(&ws.launches)
 	casts := make([dynamic]magicphys.Cast, 0, len(ws.launches), context.temp_allocator)
 	for l in ws.launches {
-		from := worldstate.actor_chest(ws, &g.db, l.caster)
-		aim := smath.normalize3(worldstate.actor_chest(ws, &g.db, l.target) - from) if l.target != 0 else facing(ws, &g.db, l.caster)
-		append(&casts, magicphys.Cast{l.spell, l.caster, l.target, from, aim})
+		from, _ := worldstate.actor_socket(ws, &g.db, l.caster, "chest")
+		if l.target != 0 {
+			to, _ := worldstate.actor_socket(ws, &g.db, l.target, "chest")
+			from.dir = smath.normalize3(to.pos - from.pos)
+		}
+		append(&casts, magicphys.Cast{l.spell, l.caster, l.target, from.pos, from.dir})
 	}
 	sp := active_space(g)
 	h := Magicphys_Host{ctx = context, ws = ws, db = &g.db, phys = sp.phys if sp != nil else nil, bodies = &g.sim.spell_bodies}
@@ -123,12 +125,6 @@ apply_bodies :: proc(b: ^Spell_Bodies, puts: []magicphys.Body, removes: []magicp
 	}
 }
 
-@(private = "file")
-facing :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, actor: Form_ID) -> [3]f32 {
-	yaw := worldstate.ref_rot(ws, db, actor).z
-	return {math.sin(yaw), math.cos(yaw), 0}
-}
-
 // magicphys_def is a defined spell's shape; a record's has none until magic-translate defines it.
 @(private = "file")
 magicphys_def :: proc "c" (data: rawptr, spell: Form_ID) -> magicphys.Def {
@@ -139,7 +135,7 @@ magicphys_def :: proc "c" (data: rawptr, spell: Form_ID) -> magicphys.Def {
 	return {d.shape, strings.clone_to_cstring(d.anchor, context.temp_allocator)}
 }
 
-// (hole thick-strike :tags (magic physics) :sev polish :needs (shape-cast world-bodies)) a strike is a thin ray: the radius is ignored, so a thick beam or projectile slips past what only its edge would touch.
+// (hole thick-strike :tags (magic physics) :sev polish :needs (world-bodies)) a strike is a thin ray: the radius is ignored, so a thick beam or projectile slips past what only its edge would touch.
 @(private = "file")
 magicphys_strike :: proc "c" (data: rawptr, from, to: [3]f32, radius: f32, skip: Form_ID) -> magicphys.Strike {
 	h := (^Magicphys_Host)(data)
@@ -153,13 +149,13 @@ magicphys_strike :: proc "c" (data: rawptr, from, to: [3]f32, radius: f32, skip:
 	return {}
 }
 
-// (hole actor-sockets :tags (arch magic combat animation) :sev gap) named actor socket resolver ("hand.right", "hand.left", "mouth", "chest", "weapon.tip") returning {pos, dir} from capsule offsets today, exposed to Lua (world.socket) and combat so scripts never hardcode chest math.
-// (hole anchor-names :tags (magic animation unclaimed) :sev gap :needs (animation actor-sockets)) every anchor is the chest, facing the actor's way: "hand.left", "hand.right" and the rest need the skeleton's nodes.
+// (hole anchor-names :tags (magic animation unclaimed) :sev gap :needs (animation)) every anchor is the chest, facing the actor's way: "hand.left", "hand.right" and the rest need the skeleton's nodes.
 @(private = "file")
 magicphys_anchor :: proc "c" (data: rawptr, actor: Form_ID, name: cstring) -> magicphys.Anchor {
 	h := (^Magicphys_Host)(data)
 	context = h.ctx
-	return {worldstate.actor_chest(h.ws, h.db, actor), facing(h.ws, h.db, actor)}
+	sock, _ := worldstate.actor_socket(h.ws, h.db, actor, string(name)) // no name: the chest
+	return {sock.pos, sock.dir}
 }
 
 @(private = "file")
