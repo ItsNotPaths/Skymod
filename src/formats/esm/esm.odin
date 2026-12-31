@@ -412,7 +412,9 @@ cstr :: proc(b: []u8) -> string {
 
 @(private)
 inflate :: proc(stream: []u8, decomp_size: int, allocator := context.allocator) -> ([]u8, bool) {
+	context.allocator = allocator
 	out: bytes.Buffer
+	bytes.buffer_init_allocator(&out, 0, 0, allocator)
 	if err := zlib.inflate(stream, &out, false, decomp_size); err != nil {
 		bytes.buffer_destroy(&out)
 		return nil, false
