@@ -21,6 +21,9 @@ Body_ID :: distinct u32 // the host's; 0 = none
 // summon), to Projectile; Aimed Beam and Target_Actor to Beam; Aimed Flame and Cone to Spray; Self
 // with an area, and an explosion where a beam or projectile lands, to Aura. Self without an area and
 // Contact (a weapon or unarmed hit carries it) have none.
+// First-pass draft: wired to Jolt sweeps, overlaps and impulses, but the body/volume contract is
+// open to revise as spell delivery and zones mature.
+// (hole world-bodies :tags (arch magic physics unclaimed) :sev gap) first-pass draft wired to Jolt sweeps, overlaps and sensor zones; keep open to refine the unified body/volume and Lua delivery contract before locking it down.
 Primitive :: enum u8 {
 	None, // lands on the target at once
 	Beam, // a segment to the first thing it strikes, at once

@@ -89,7 +89,12 @@ Slot :: struct {
 	elapsed: f32,
 }
 
-// (hole paralysis-read :tags (animation ai unclaimed) :sev gap) the Paralysis AV is written by its effects and read by nothing: a paralyzed actor moves and acts.
+// THROWAWAY DRAFT: the layers, properties and timed transitions below are a provisional sketch,
+// not a final design. Nothing outside this package calls tick or define_state yet; replace the
+// whole model freely when animation and actor states are designed together.
+//
+// (hole actor-states :tags (animation ai unclaimed) :sev blocker) throwaway provisional draft: layers, properties and timed transitions are sketched here, not finalized, and nothing wires tick or animation clips yet. Replace freely when designing actor states and animation together (not a native plugin seam; mods add states through records and Lua behaviors).
+// (hole paralysis-read :tags (animation ai unclaimed) :sev gap :needs (actor-states)) the Paralysis AV is written by its effects and read by nothing: a paralyzed actor moves and acts.
 Model :: struct {
 	ids:     map[string]State_ID,
 	defs:    [dynamic]State_Def, // by State_ID; owns its strings

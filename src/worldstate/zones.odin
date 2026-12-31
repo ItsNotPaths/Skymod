@@ -7,6 +7,8 @@ import "../gamedb"
 // Zone is a volume made at runtime (rt.zone, a hazard): a created ref with a shape. Actors cross it
 // as they cross an authored trigger (OnTriggerEnter, OnTriggerLeave). It may cast a spell on the
 // actors inside that are hostile to its caster.
+// First-pass draft: sensor-backed zones are wired, and the unified volume contract stays open to revise.
+// (hole world-bodies) first-pass draft for sensor-backed runtime zones; keep open to refine alongside spell bodies.
 Zone :: struct {
 	shape:  esm.Primitive,
 	left:   f32,     // seconds until it goes; 0: until deleted
