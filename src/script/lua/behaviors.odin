@@ -384,41 +384,25 @@ rt_clear_hooks :: proc "c" (L: ^lua.State) -> c.int {
 
 // ── effects ──────────────────────────────────────────────────────────────────
 
-// pin_effect_hooks pins the callbacks of the rt.effect definition at `t`: its behavior module's, then its
-// own `hooks` in place of them. The definition owns the handles.
-@(private)
-pin_effect_hooks :: proc(vm: ^VM, name, behavior: string, t: c.int) -> (hooks: worldstate.Effect_Hooks) {
-	L := vm.L
-	if behavior != "" {
-		module, ok := resolve_behavior(vm, behavior)
-		if !ok {log.warnf("rt.effect %s: no behavior %q", name, behavior)}
-		hooks = module.effect
-		for &fn in cast(^[size_of(hooks) / size_of(Script_Fn)]Script_Fn)&hooks {
-			if fn == 0 {continue}
-			push_pinned(L, fn)
-			fn = pin(L)
-		}
-	}
-	defer lua.pop(L, 1)
-	if lua.getfield(L, t, "hooks") != i32(lua.TTABLE) {return}
-	lua.pushnil(L)
-	for lua.next(L, -2) != 0 {
-		slot: ^Script_Fn
-		if lua.type(L, -2) == .STRING {
-			switch to_string(L, -2) {
-			case "magichit": slot = &hooks.on_land
-			case "hit":      slot = &hooks.on_hit
-			}
-		}
-		if slot != nil && lua.isfunction(L, -1) {
-			unpin(L, slot^)
-			slot^ = pin(L)
+// bind_effect_behaviors pins on every effect definition the callbacks of the module its `behavior` names.
+// Each definition owns its handles.
+bind_effect_behaviors :: proc(vm: ^VM) {
+	ws := vm.ctx.ws
+	for _, &d in ws.content.effect_defs {
+		worldstate.unpin_effect_hooks(&ws.hooks, &d)
+		if d.behavior == "" {continue}
+		module, ok := resolve_behavior(vm, d.behavior)
+		if !ok {
+			log.warnf("effect %s: no behavior %q", d.name, d.behavior)
 			continue
 		}
-		log.warnf("rt.effect %s: its own hooks are the functions magichit and hit; another never runs", name)
-		lua.pop(L, 1)
+		d.hooks = module.effect
+		for &fn in cast(^[size_of(d.hooks) / size_of(Script_Fn)]Script_Fn)&d.hooks {
+			if fn == 0 {continue}
+			push_pinned(vm.L, fn)
+			fn = pin(vm.L)
+		}
 	}
-	return
 }
 
 // behaving lists the running effects with a lifecycle callback, in the order they started.

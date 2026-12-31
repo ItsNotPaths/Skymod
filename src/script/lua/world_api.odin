@@ -281,12 +281,14 @@ world_set_global :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 world_start_effect :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	ws, db := vm.ctx.ws, vm.ctx.db
 	e := worldstate.Active_Effect{target = ref_arg(vm, 2), caster = opt_ref_arg(vm, 3)}
-	if lua.type(L, 1) == .STRING { // not named_form: a spell may share the name
-		e.effect, _ = worldstate.effect_by_name(ws, db, to_string(L, 1))
+	if lua.type(L, 1) == .STRING {
+		e.effect, _ = worldstate.form_by_name(ws, db, to_string(L, 1), "magic_effect")
 	} else {
 		e.effect = opt_ref_arg(vm, 1)
 	}
-	if e.effect == 0 {lua.L_argerror(L, 1, "no such effect")}
+	mgef, is_record := gamedb.magic_effect_of(db, e.effect)
+	def, defined := ws.content.effect_defs[e.effect]
+	if !is_record && !defined {lua.L_argerror(L, 1, "no such effect")}
 	if lua.istable(L, 4) {
 		e.magnitude, e.duration = field_num(L, 4, "magnitude"), field_num(L, 4, "duration")
 		lua.getfield(L, 4, "lasts")
@@ -295,15 +297,7 @@ world_start_effect :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 		e.spell = named_form(vm, -1)
 		lua.pop(L, 2)
 	}
-	if e.spell != 0 { // the entry whose conditions recheck_effect tests
-		items := gamedb.effect_items_of(db, e.spell)
-		e.item = len(items)
-		for it, i in items {
-			if it.effect == e.effect {e.item = i; break}
-		}
-	}
-	def, defined := ws.content.effect_defs[e.effect]
-	mgef, _ := gamedb.magic_effect_of(db, e.effect)
+	if e.spell != 0 {e.item = script.source_item(&vm.ctx, e.spell, e.effect)}
 	if !e.lasts {e.taper = def.taper if defined else mgef.info.taper_duration}
 	if !defined {e.magnitude = worldstate.resisted(ws, db, e.spell, e.effect, e.target, e.magnitude)}
 

@@ -115,21 +115,21 @@ LIFECYCLE :: `return {
 }`
 
 @(private = "file")
-BURN :: [2]string{"effects/burn.lua", `return { behavior = "Test/Burn", tags = { "magic.fire" } }`}
+BURN :: `{"verb": "define", "kind": "magic_effect", "id": "burn", "behavior": "Test/Burn", "tags": ["magic.fire"]}`
 
 // ── modules and lifecycle ────────────────────────────────────────────────────
 
 @(test)
 test_behaviors_lifecycle :: proc(t: ^testing.T) {
 	b: Bench
-	bench_init(t, &b, "skymod_behaviors_lifecycle", {BURN})
+	bench_init(t, &b, "skymod_behaviors_lifecycle")
 	defer bench_destroy(&b)
 
 	hooks, ok := slua.register_behavior(&b.vm, "test/burn", LIFECYCLE)
 	testing.expect(t, ok && hooks.on_land > 0 && hooks.on_start > 0 && hooks.on_tick > 0 && hooks.on_finish > 0, "each callback is pinned")
 	testing.expect(t, hooks.on_hit == 0 && hooks.on_cast == 0, "an absent callback is unset")
-	run(t, &b, `rt.load_effects()`)
-	def := b.ws.content.effect_defs[formid.lua_form("effect", "burn")]
+	load_records(t, &b.vm, BURN)
+	def := b.ws.content.effect_defs[formid.lua_form("magic_effect", "burn")]
 	testing.expect(t, def.hooks.on_tick > 0 && def.behavior == "Test/Burn", "the callbacks sit on the definition")
 
 	run(t, &b, `assert(world.start_effect("burn", target, caster, { magnitude = 101, duration = 9 }) == nil, "on_land blocks it")`)
@@ -149,13 +149,14 @@ test_behaviors_lifecycle :: proc(t: ^testing.T) {
 @(test)
 test_behaviors_dispel_and_inactive :: proc(t: ^testing.T) {
 	b: Bench
-	bench_init(t, &b, "skymod_behaviors_dispel", {BURN})
+	bench_init(t, &b, "skymod_behaviors_dispel")
 	defer bench_destroy(&b)
 	slua.register_behavior(&b.vm, "test/burn", `return {
 		on_tick = function() log = log .. "tick;" end,
 		on_finish = function() log = log .. "finish;" end,
 	}`)
-	run(t, &b, `rt.load_effects(); h = world.start_effect("burn", target, caster, { lasts = true })`)
+	load_records(t, &b.vm, BURN)
+	run(t, &b, `h = world.start_effect("burn", target, caster, { lasts = true })`)
 	tick(&b)
 	for _, &e in b.ws.effects {e.inactive = true}
 	tick(&b)
@@ -195,18 +196,17 @@ test_behaviors_from_folders :: proc(t: ^testing.T) {
 // ── hooks ────────────────────────────────────────────────────────────────────
 
 @(private = "file")
-TAGGED := [][2]string {
-	{"effects/flame.lua", `return { tags = { "magic.fire", "hostile" } }`},
-	{"effects/chill.lua", `return { tags = { "magic.frost", "hostile" } }`},
-}
+TAGGED :: `
+	{"verb": "define", "kind": "magic_effect", "id": "flame", "tags": ["magic.fire", "hostile"]},
+	{"verb": "define", "kind": "magic_effect", "id": "chill", "tags": ["magic.frost", "hostile"]}`
 
 @(test)
 test_behaviors_tagged_hooks :: proc(t: ^testing.T) {
 	b: Bench
-	bench_init(t, &b, "skymod_behaviors_tagged", TAGGED)
+	bench_init(t, &b, "skymod_behaviors_tagged")
 	defer bench_destroy(&b)
-	run(t, &b, `rt.load_effects()
-		calls = 0
+	load_records(t, &b.vm, TAGGED)
+	run(t, &b, `calls = 0
 		world.hook("Fire", { kind = "magichit", tags = { "magic.fire", "hostile" }, fn = function(e) calls = calls + 1; e.m.mult = e.m.mult * 3 end })
 		world.hook("Both", { kind = "magichit", tags = { "magic.fire", "magic.frost" }, fn = function() error("no effect has both tags") end })`)
 	land :: proc(t: ^testing.T, b: ^Bench, effect: string, want: f32, loc := #caller_location) {
@@ -249,7 +249,7 @@ test_behaviors_tagged_kinds :: proc(t: ^testing.T) {
 		world.hook("Smite", { kind = "meleehit", tags = { "silver", "undead" }, fn = function(h) h.damage.add = 20 end })`)
 
 	for c in ([]struct {weapon: gamedb.Form_ID, target: gamedb.Form_ID, cost: f32, damage: f32}{{SILVER, TARGET, 20, 20}, {IRON, TARGET, 40, 0}, {SILVER, CASTER, 20, 0}}) {
-		cost, ok := worldstate.weapon_cost(&b.ws, CASTER, c.weapon, {}, false, 40)
+		cost, ok := worldstate.weapon_cost(&b.ws, &b.db, CASTER, c.weapon, {}, false, 40)
 		testing.expect(t, ok, "the swing goes on")
 		testing.expect_value(t, cost, c.cost)
 		a := combat.attack(CASTER, c.target, c.weapon)
@@ -264,7 +264,7 @@ test_behaviors_tagged_kinds :: proc(t: ^testing.T) {
 @(test)
 test_behaviors_world_api :: proc(t: ^testing.T) {
 	b: Bench
-	bench_init(t, &b, "skymod_behaviors_world", TAGGED)
+	bench_init(t, &b, "skymod_behaviors_world")
 	defer bench_destroy(&b)
 	CELL :: gamedb.Form_ID(0x980)
 	b.db.cells = make(map[gamedb.Form_ID]gamedb.Cell, context.temp_allocator)
@@ -274,7 +274,8 @@ test_behaviors_world_api :: proc(t: ^testing.T) {
 	b.db.global_by_edid = make(map[string]gamedb.Form_ID, context.temp_allocator)
 	b.db.global_by_edid["myglobal"] = 0x990
 	worldstate.av_set_base(&b.ws, actor, "Health", 100)
-	run(t, &b, fmt.tprintf(`actor, other = ref(0x%X), ref(0x%X); rt.load_effects()`, actor, other))
+	run(t, &b, fmt.tprintf(`actor, other = ref(0x%X), ref(0x%X)`, actor, other))
+	load_records(t, &b.vm, TAGGED)
 
 	run(t, &b, `s, known = world.socket(actor, "hand.right")
 		assert(known and s.dir.z == 0)
@@ -354,9 +355,10 @@ STATEFUL :: `return {
 @(test)
 test_behaviors_saved_state :: proc(t: ^testing.T) {
 	b: Bench
-	bench_init(t, &b, "skymod_behaviors_saved", {BURN})
+	bench_init(t, &b, "skymod_behaviors_saved")
 	defer bench_destroy(&b)
 	slua.register_behavior(&b.vm, "test/burn", STATEFUL)
+	set_records(t, &b.ws, BURN)
 	slua.start_game(&b.vm, &b.db)
 	run(t, &b, `friend = ref(0x100000ABCD)`)
 	run(t, &b, `world.start_effect("burn", target, caster, { lasts = true })`)
@@ -421,26 +423,27 @@ test_behaviors_beside_papyrus :: proc(t: ^testing.T) {
 			on_start = function() log = log .. "on_start;" end,
 			on_finish = function() log = log .. "on_finish;" end,
 		}`},
-		{"effects/both.lua", `return { tags = { "magic.fire" }, behavior = "both", script = "Papyrus" }`},
-		{"effects/legacy.lua", `return {
-			taken = 1,
-			hooks = {
-				magichit = function(e) if e.m.value > 100 then return false end; e.taken, e.d.set = e.m.value, 4 end,
-				hit = function(e) e.m.add = 100 end,
-			},
+		{"behaviors/marks.lua", `return {
+			on_land = function(fx) if fx.m.value > 100 then return false end; fx.state.taken, fx.d.set = fx.m.value, 4 end,
+			on_hit = function(fx) fx.m.add = 100 end,
+			on_start = function(fx) taken = fx.state.taken end,
 		}`},
 	})
 	defer bench_destroy(&b)
 	with_quest(&b, "Papyrus")
+	b.db.form_scripts[formid.lua_form("magic_effect", "both")] = {scripts = []esm.Script_Attach{{name = "Papyrus"}}}
+	set_records(t, &b.ws, `
+		{"verb": "define", "kind": "magic_effect", "id": "both", "behavior": "both", "tags": ["magic.fire"]},
+		{"verb": "define", "kind": "magic_effect", "id": "marks", "behavior": "marks"}`)
 	slua.start_game(&b.vm, &b.db)
 	run(t, &b, `assert(rt.instances_of(ref(0x900)).papyrus.vars["::count_var"] == 5, "the class ran OnInit")`)
 
-	run(t, &b, `assert(world.start_effect("legacy", target, caster, { magnitude = 200, duration = 1 }) == nil, "its own magichit stops it")
-		world.start_effect("legacy", target, caster, { magnitude = 10, duration = 1 })`)
+	run(t, &b, `assert(world.start_effect("marks", target, caster, { magnitude = 200, duration = 1 }) == nil, "its own on_land stops it")
+		world.start_effect("marks", target, caster, { magnitude = 10, duration = 1 })`)
 	e := only_effect(t, &b)
-	testing.expect_value(t, e.tunables[0], 11) // it sees m after the rt.hooks
-	testing.expect(t, e.duration == 4 && e.magnitude == 111, "its magichit, then its hit")
+	testing.expect(t, e.duration == 4 && e.magnitude == 111, "its on_land, then its on_hit")
 	tick(&b, 6)
+	run(t, &b, `assert(taken == 11, "on_land sees m after the rt.hooks")`)
 
 	run(t, &b, `log = ""; world.start_effect("both", target, caster, { magnitude = 10, duration = 2 })`)
 	testing.expect_value(t, only_effect(t, &b).magnitude, 22) // (10 + 1) * 2
@@ -457,12 +460,12 @@ test_behaviors_budget :: proc(t: ^testing.T) {
 	bench_init(t, &b, "skymod_behaviors_budget", {
 		{"behaviors/stuck.lua", `return { on_land = function(fx) while true do end end, on_tick = function() while true do end end }`},
 		{"behaviors/broken.lua", `return { on_tick = function() error("broken") end, on_finish = function() log = log .. "finish;" end }`},
-		{"effects/stuck.lua", `return { behavior = "stuck" }`},
-		{"effects/broken.lua", `return { behavior = "broken" }`},
 	})
 	defer bench_destroy(&b)
-	run(t, &b, `rt.load_effects()
-		world.hook("Stuck", { magichit = function() while true do end end })
+	load_records(t, &b.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "stuck", "behavior": "stuck"},
+		{"verb": "define", "kind": "magic_effect", "id": "broken", "behavior": "broken"}`)
+	run(t, &b, `world.hook("Stuck", { magichit = function() while true do end end })
 		assert(world.start_effect("stuck", target, caster, { duration = 2 }), "a stuck landing does not stop the effect")
 		world.start_effect("broken", target, caster, { duration = 2 })`)
 	tick(&b, 2)
@@ -481,12 +484,14 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 	{
 		context.allocator = mem.tracking_allocator(&track)
 		b: Bench
-		bench_init(t, &b, "skymod_behaviors_leaks", {BURN, {"behaviors/a/b.lua", `return {}`}})
+		bench_init(t, &b, "skymod_behaviors_leaks", {{"behaviors/a/b.lua", `return {}`}})
 		defer bench_destroy(&b)
+		set_records(t, &b.ws, BURN)
 		cycle :: proc(t: ^testing.T, b: ^Bench) {
 			slua.register_behavior(&b.vm, "test/burn", LIFECYCLE)
-			run(t, b, `rt.load_effects()
-				world.hook("Tagged", { tags = { "magic.fire" }, magichit = function() end })
+			worldstate.load_magic(&b.ws, &b.db)
+			slua.bind_effect_behaviors(&b.vm)
+			run(t, b, `world.hook("Tagged", { tags = { "magic.fire" }, magichit = function() end })
 				world.start_effect("burn", target, caster, { magnitude = 10 })`)
 			tick(b)
 			slua.save_scripts(&b.vm)
@@ -494,7 +499,7 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 			tick(b, 3)
 			testing.expect(t, len(b.ws.effects) == 0 && len(b.ws.effect_states) == 0, "a saved state goes with its effect")
 			// a landing the effect never starts from
-			e := worldstate.Active_Effect{effect = formid.lua_form("effect", "burn"), target = TARGET, caster = CASTER, magnitude = 1}
+			e := worldstate.Active_Effect{effect = formid.lua_form("magic_effect", "burn"), target = TARGET, caster = CASTER, magnitude = 1}
 			testing.expect(t, worldstate.land_effect(&b.ws, &b.db, &e), "it lands")
 			tick(b)
 		}

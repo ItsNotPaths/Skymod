@@ -63,7 +63,7 @@ register_magic :: proc(reg: ^Registry) {
 n_add_spell :: proc(c: ^Call, args: []Value) -> Value {
 	spell := arg_form(c, args, 0)
 	if !worldstate.give_spell(c.ws, c.db, c.self, spell) {return false}
-	if is_ability(c.db, spell) {start_spell(c, spell, c.self, c.self)}
+	if is_ability(c, spell) {start_spell(c, spell, c.self, c.self)}
 	return true
 }
 
@@ -138,21 +138,21 @@ n_lycanthropy_changed :: proc(c: ^Call, args: []Value) -> Value {worldstate.set_
 sync_constant_effects :: proc(c: ^Call, actor: Form_ID) {
 	sources := make([dynamic]Form_ID, context.temp_allocator)
 	for s in worldstate.spell_list(c.ws, c.db, actor) {
-		if is_ability(c.db, s) {append(&sources, s)}
+		if is_ability(c, s) {append(&sources, s)}
 	}
 	for perk in worldstate.perk_list(c.ws, c.db, actor) {
 		p, _ := gamedb.perk_of(c.db, perk)
 		for e in p.entries {
-			if e.kind == .Ability && is_ability(c.db, e.form) {append(&sources, e.form)}
+			if e.kind == .Ability && is_ability(c, e.form) {append(&sources, e.form)}
 		}
 	}
 	for w in worldstate.equipment(c.ws, c.db, actor).worn {
 		slot, _ := gamedb.equip_slot_of(c.db, w.item)
-		if is_constant_enchantment(c.db, slot.enchantment) {append(&sources, slot.enchantment)}
+		if is_constant_enchantment(c, slot.enchantment) {append(&sources, slot.enchantment)}
 	}
 	for h in worldstate.effects_on(c.ws, actor) {
 		e := c.ws.effects[h]
-		constant := is_ability(c.db, e.spell) || is_constant_enchantment(c.db, e.spell)
+		constant := is_ability(c, e.spell) || is_constant_enchantment(c, e.spell)
 		if !e.ended && constant && !slice.contains(sources[:], e.spell) {worldstate.end_effect(c.ws, h)}
 	}
 	for s in sources {
@@ -166,12 +166,12 @@ sync_constant_effects :: proc(c: ^Call, actor: Form_ID) {
 }
 
 @(private)
-is_ability :: proc(db: ^gamedb.DB, spell: Form_ID) -> bool {
-	sp, ok := gamedb.spell_of(db, spell)
-	return ok && sp.info.type == .Ability
+is_ability :: proc(c: ^Call, spell: Form_ID) -> bool {
+	v, _ := worldstate.spell_view(c.ws, c.db, spell)
+	return v.ability
 }
 
-// enchantment_entries are what an enchantment applies: its definition's entries (rt.spell), else
+// enchantment_entries are what an enchantment applies: its definition's entries, else
 // its record's.
 enchantment_entries :: proc(c: ^Call, ench: Form_ID) -> ([]gamedb.Magic_Effect_Ref, bool) {
 	if v, ok := worldstate.spell_view(c.ws, c.db, ench); ok && v.defined {return v.entries, true}
@@ -180,8 +180,9 @@ enchantment_entries :: proc(c: ^Call, ench: Form_ID) -> ([]gamedb.Magic_Effect_R
 }
 
 @(private)
-is_constant_enchantment :: proc(db: ^gamedb.DB, form: Form_ID) -> bool {
-	e, ok := gamedb.enchantment_of(db, form)
+is_constant_enchantment :: proc(c: ^Call, form: Form_ID) -> bool {
+	if d, defined := c.ws.content.spell_defs[form]; defined {return d.constant}
+	e, ok := gamedb.enchantment_of(c.db, form)
 	return ok && e.info.cast_type == .Constant_Effect
 }
 
@@ -194,21 +195,48 @@ n_dispel_all_spells :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// recheck_effect re-tests a running effect's own conditions (tick_effects, each second). A defined
-// effect's scripts switch it instead (SetActive).
+// recheck_effect re-tests the conditions of a running effect's entry (tick_effects, each second). With
+// none, a script's SetActive stands.
 recheck_effect :: proc(c: ^Call, h: Form_ID) {
 	e := &c.ws.effects[h]
-	if e.effect in c.ws.content.effect_defs {return}
+	if e.ended {return}
+	if holds, tested := entry_holds(c, e^); tested {e.inactive = !holds}
+}
+
+// entry_holds tests the conditions of the source entry that an effect came from: on its target, with its
+// caster as the condition target. `tested` is false when it has none.
+@(private = "file")
+entry_holds :: proc(c: ^Call, e: worldstate.Active_Effect) -> (holds, tested: bool) {
+	if entries, defined := worldstate.source_entries(c.ws, e.spell); defined {
+		if e.item >= len(entries) || entries[e.item].conditions == nil {return}
+		return worldstate.expr_holds(c.ws, c.db, entries[e.item].conditions, {subject = e.target, target = e.caster}), true
+	}
 	items := gamedb.effect_items_of(c.db, e.spell)
-	if e.ended || e.item >= len(items) {return}
+	if e.item >= len(items) || len(items[e.item].conditions) == 0 {return}
 	ctx := condition_context(c, e.target, e.caster)
-	e.inactive = !conditions.all(&ctx, items[e.item].conditions)
+	return conditions.all(&ctx, items[e.item].conditions), true
+}
+
+// source_item is the first entry of `source` that applies `effect`: Active_Effect.item. Past the last one
+// when none does.
+source_item :: proc(c: ^Call, source, effect: Form_ID) -> int {
+	if entries, defined := worldstate.source_entries(c.ws, source); defined {
+		for e, i in entries {
+			if e.effect == effect {return i}
+		}
+		return len(entries)
+	}
+	items := gamedb.effect_items_of(c.db, source)
+	for e, i in items {
+		if e.effect == effect {return i}
+	}
+	return len(items)
 }
 
 // Cast(akSource, akTarget): no target hits the source.
 // An ability does nothing: it applies only from a spell list (CK wiki, Spell).
 n_spell_cast :: proc(c: ^Call, args: []Value) -> Value {
-	if is_ability(c.db, c.self) {return nil}
+	if is_ability(c, c.self) {return nil}
 	source := arg_form(c, args, 0)
 	target := arg_form(c, args, 1)
 	cast_spell(c, c.self, target if target != 0 else source, source)
@@ -223,7 +251,7 @@ tick_ai_casts :: proc(c: ^Call) {
 
 // RemoteCast(akSource, akBlameActor, akTarget): the blamed actor is the caster.
 n_spell_remote_cast :: proc(c: ^Call, args: []Value) -> Value {
-	if is_ability(c.db, c.self) {return nil}
+	if is_ability(c, c.self) {return nil}
 	source, blame, target := arg_form(c, args, 0), arg_form(c, args, 1), arg_form(c, args, 2)
 	cast_spell(c, c.self, target if target != 0 else source, blame if blame != 0 else source)
 	return nil
@@ -234,8 +262,7 @@ n_effect_dispel :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// SetActive(abActive) is not Papyrus: a defined effect's moment script switches it on and off
-// (rt.effect); an inactive effect runs on, changing nothing.
+// SetActive(abActive) is not Papyrus: an effect's script switches it on and off; an inactive effect runs on, changing nothing.
 n_effect_set_active :: proc(c: ^Call, args: []Value) -> Value {
 	if e, ok := &c.ws.effects[c.self]; ok {e.inactive = !arg_bool(args, 0, true)}
 	return nil
@@ -300,7 +327,7 @@ start_spell :: proc(c: ^Call, spell, target, caster: Form_ID) {
 }
 
 // (hole weapon-poison :tags (magic combat unclaimed) :sev gap) a poison goes on no weapon: no poisoned state or dose count (Mod_Poison_Dose_Count) and no apply on hit.
-// use_item uses up one of `actor`'s items used from the inventory (a potion, food, rt.item) and
+// use_item uses up one of `actor`'s items used from the inventory (a potion, food) and
 // starts its effects on it (EquipItem, the inventory menu): OnItemRemoved, then OnObjectEquipped.
 // False for a poison, which goes on a weapon, and for an item held to use.
 use_item :: proc(c: ^Call, actor, item: Form_ID) -> bool {
@@ -316,12 +343,12 @@ use_item :: proc(c: ^Call, actor, item: Form_ID) -> bool {
 // conditions for that effect decide whether it is active, now and at each second's recheck (CK
 // wiki, Magic Effect: Target Conditions). They run on the target, with the caster as the condition
 // target. A record's magnitude goes through its resistance (worldstate.resisted), then every
-// effect's through the magichit hooks (perks, then mods; the last resists a defined effect) and
-// the effect's own; effects stack by
-// worldstate.stack_effect. A timed effect goes on for its taper after its duration.
+// effect's through perks, the magichit hooks (the last resists a defined effect) and the effect's own
+// behavior (worldstate.land_effect); effects stack by worldstate.stack_effect. A timed effect goes on
+// for its taper after its duration. `first` is where `effects` starts in the source's entries.
 // (hole concentration-conditions :tags (magic unclaimed) :sev polish :needs (concentration)) a concentration spell inverts the checks: its spell-side conditions once at the cast start, its effect-side each second as the effect reapplies. Both run the fire-and-forget way.
 @(private)
-start_effects :: proc(c: ^Call, source: Form_ID, effects: []gamedb.Magic_Effect_Ref, lasts: bool, target, caster: Form_ID) {
+start_effects :: proc(c: ^Call, source: Form_ID, effects: []gamedb.Magic_Effect_Ref, lasts: bool, target, caster: Form_ID, first := 0) {
 	if target == 0 {return}
 	hit := magic.Hit{source, caster, target, true}
 	if !hit_lands(c, hit) {return}
@@ -331,14 +358,14 @@ start_effects :: proc(c: ^Call, source: Form_ID, effects: []gamedb.Magic_Effect_
 	starting := make([dynamic]worldstate.Active_Effect, context.temp_allocator)
 	for e, i in effects {
 		mgef, _ := gamedb.magic_effect_of(c.db, e.effect)
-		def, defined := c.ws.content.effect_defs[e.effect] // its land stands in for the MGEF's conditions
+		def, defined := c.ws.content.effect_defs[e.effect] // landing tests a definition's own conditions
 		if !defined && !conditions.all(&ctx, mgef.conditions) {continue}
 		taper := 0 if lasts else def.taper if defined else mgef.info.taper_duration
 		duration := f32(e.duration)
 		m := e.magnitude if defined else worldstate.resisted(c.ws, c.db, source, e.effect, target, e.magnitude)
 		m, duration = effect_numbers(c, hit, e.effect, m, duration)
-		eff := worldstate.Active_Effect{effect = e.effect, spell = source, target = target, caster = caster, lasts = lasts, duration = duration, taper = taper, magnitude = m, item = i}
-		eff.inactive = !conditions.all(&ctx, e.conditions)
+		eff := worldstate.Active_Effect{effect = e.effect, spell = source, target = target, caster = caster, lasts = lasts, duration = duration, taper = taper, magnitude = m, item = first + i}
+		if holds, tested := entry_holds(c, eff); tested {eff.inactive = !holds}
 		if !worldstate.land_effect(c.ws, c.db, &eff) {continue}
 		if worldstate.stack_effect(c.ws, c.db, eff) {append(&starting, eff)}
 	}

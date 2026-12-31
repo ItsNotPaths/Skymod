@@ -17,6 +17,7 @@ package conditions
 import "core:log"
 import "../formats/esm"
 import "../gamedb"
+import ink "../inklib/bindings"
 import "../worldstate"
 
 Form_ID :: gamedb.Form_ID
@@ -29,6 +30,7 @@ Context :: struct {
 	subject:    Form_ID, // the actor or object the question is about — usually the player
 	target:     Form_ID,
 	quest:      Form_ID, // the quest that owns the conditions: run-on Quest Alias and alias parameters read it
+	effect:     Form_ID, // a perk's spell tab: the effect whose keywords and school answer for the spell
 	pack:       Form_ID, // the package that owns the conditions: package data parameters read it
 	event:      ^worldstate.Story_Event, // the story event being run: run-on Event Data reads it
 	quest_vars: Quest_Vars,
@@ -103,16 +105,58 @@ test_predicate :: proc(ctx: ^Context, c: gamedb.Condition, p: Predicate) -> bool
 	return esm.condition_holds(esm.Condition{op = c.op, value = value}, got)
 }
 
-// formula_call answers a condition function that an effect formula calls (worldstate.condition_call).
-formula_call :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, c: gamedb.Condition, subject, target: Form_ID) -> f32 {
+// call answers a condition function that a script calls (worldstate.condition_call).
+@(private)
+call :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, c: gamedb.Condition, subject, target: Form_ID) -> f32 {
 	ctx := Context{db = db, ws = ws, subject = worldstate.resolve(ws, subject), target = worldstate.resolve(ws, target)}
 	v, _ := ask(&ctx, c, builtin(c.function), ctx.subject)
 	return v
 }
 
 @(init, private)
-link_formula_calls :: proc "contextless" () {
-	worldstate.condition_call = formula_call
+link_worldstate :: proc "contextless" () {
+	worldstate.condition_call = call
+	worldstate.expr_api = {compile_expr, expr_holds, expr_answered, free_expr}
+}
+
+// ── worldstate.Expr: a Compiled_Expr on the heap ─────────────────────────────
+
+@(private)
+compile_expr :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, val: ^ink.Value) -> (worldstate.Expr, string) {
+	Names :: struct {
+		ws: ^worldstate.World_State,
+		db: ^gamedb.DB,
+	}
+	names := Names{ws, db}
+	resolver := Form_Resolver{&names, proc(data: rawptr, id: string) -> (Form_ID, bool) {
+		n := cast(^Names)data
+		if v, is_number := worldstate.condition_number(id); is_number {return Form_ID(v), true} // a parameter that is no form
+		if f, ok := worldstate.form_by_name(n.ws, n.db, id); ok {return f, true}
+		return gamedb.global_by_editor_id(n.db, id)
+	}}
+	expr, err := compile_value(default_registry(), val, resolver)
+	if err != "" || len(expr.nodes) == 0 {return nil, err}
+	return worldstate.Expr(new_clone(expr)), ""
+}
+
+@(private)
+expr_holds :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, expr: worldstate.Expr, ask: worldstate.Expr_Ask) -> bool {
+	ctx := Context{db = db, ws = ws, subject = ask.subject, target = ask.target, effect = ask.effect, quest_vars = {ws.hooks.data, ws.hooks.quest_var}}
+	return eval_compiled(&ctx, default_registry(), (^Compiled_Expr)(expr)^)
+}
+
+@(private)
+expr_answered :: proc(expr: worldstate.Expr) -> bool {
+	for n in (^Compiled_Expr)(expr).nodes {
+		if n.kind == .Leaf && default_registry().preds[n.leaf.pred].fn == nil {return false}
+	}
+	return true
+}
+
+@(private)
+free_expr :: proc(expr: worldstate.Expr) {
+	destroy_compiled((^Compiled_Expr)(expr))
+	free(rawptr(expr))
 }
 
 // run_on_form resolves which object the condition asks about; ok=false when the context cannot say

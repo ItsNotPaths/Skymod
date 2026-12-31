@@ -34,11 +34,10 @@ VM :: struct {
 	host_context:      runtime.Context, // captured per run so the "c"-callconv bridge can log/alloc
 	none_warned:       map[string]bool, // per-method log-once guard for None absorption (decision #2)
 	scripts:           map[string][dynamic]Script_Layer, // lowercase script name -> its files (loader.odin)
-	content:           [Content]map[string][dynamic]Script_Layer, // per content folder: lowercase name -> its files
 	steps:             [Event_Step]f32, // the last tick_begin's ms per step
 	behavior_files:    map[string][dynamic]Script_Layer, // behaviors/: module ID -> its files
 	behaviors:         map[string]Behavior_Hooks, // module ID -> its pinned callbacks, once loaded (behaviors.odin)
-	hooks:             [dynamic]Hook, // rt.hook's, world.hook's and the perks', in the order they run
+	hooks:             [dynamic]Hook, // rt.hook's and world.hook's, in the order they run
 	fx_states:         map[script.Form_ID]c.int, // effect handle -> its live fx.state table, pinned
 	landed:            [dynamic]c.int, // fx.state tables of landings whose effect has not started yet
 	call_hook, global: worldstate.Script_Fn, // rt.call_hook and rt.global, pinned on first use
@@ -83,7 +82,7 @@ init :: proc(vm: ^VM, reg: ^script.Registry, ctx: script.Call) -> bool {
 	vm.reg = reg
 	vm.ctx = ctx
 	vm.ctx.quest_vars = {vm, quest_var}
-	if ctx.ws != nil {ctx.ws.hooks = {vm, run_magic_hit, run_magic_cost, run_weapon_cost, run_weapon_hit, run_armor_hit, unpin_effect_fn}}
+	if ctx.ws != nil {ctx.ws.hooks = {vm, run_magic_hit, run_own_hit, run_magic_cost, run_weapon_cost, run_weapon_hit, run_armor_hit, unpin_effect_fn, quest_var}}
 	vm.none_warned = make(map[string]bool)
 
 	// native_call(class, fn, ...) -> ret  — the one dispatch bridge. ^VM rides as

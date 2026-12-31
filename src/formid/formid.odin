@@ -27,7 +27,7 @@ script_faction :: proc(n: u32) -> Form_ID {return Form_ID(SCRIPT_FACTION_SLOT) <
 
 is_script_faction :: proc(f: Form_ID) -> bool {return u32(f >> 32) == SCRIPT_FACTION_SLOT}
 
-// A Lua form is one that content defines by name with no record behind it (rt.effect, rt.spell):
+// A Lua form is one that an inklib record defines with no plugin record behind it (worldstate.load_magic):
 // high word LUA_FORM_SLOT, low word a hash of its kind and lower-cased name, so it is the same in
 // every session and install and a save passes it through.
 LUA_FORM_SLOT :: u32(0x8000_0003)

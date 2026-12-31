@@ -35,7 +35,7 @@ fire :: proc(g: ^Game, f: worldstate.Fire) {
 		log.warnf("Weapon.Fire: 0x%X fired no ammo projectile (ammo 0x%X)", u64(f.weapon), u64(f.ammo))
 		return
 	}
-	cost, ok := worldstate.weapon_cost(&g.sim.ws, f.source, f.weapon, {}, true, 0)
+	cost, ok := worldstate.weapon_cost(&g.sim.ws, &g.db, f.source, f.weapon, {}, true, 0)
 	if !ok {return}
 	if cost > 0 {worldstate.av_damage(&g.sim.ws, &g.db, f.source, "Stamina", cost)}
 	weapon, _ := gamedb.equip_slot_of(&g.db, f.weapon)

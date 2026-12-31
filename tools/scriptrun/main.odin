@@ -8,6 +8,7 @@ package main
 //
 //   --cell <formid>|all  also attach this cell (hex form id), or every cell; repeatable
 //   --patches <dir>      layer the scripts in <dir> over <scripts dir> (.lua replaces, .patch.lua edits)
+//   --records <dir>      a records folder: its magic (converters.open_magic), lowest priority first; repeatable
 //   --driver <file.lua>  run this Lua once after the attach, before the ticks (send events, set stages);
 //                        a global `driver_tick(t)` it defines is then called after every tick, t in seconds;
 //                        `driver_answer(message)` picks the button of each box a script asks for (default 0)
@@ -31,6 +32,7 @@ import "core:time"
 import "../../src/formats/esm"
 import "../../src/dialogue"
 import "../../src/gamedb"
+import "../../src/installer/converters"
 import "../../src/script"
 import slua "../../src/script/lua"
 import "../../src/vfs"
@@ -41,6 +43,7 @@ TICK_HZ :: 60
 Args :: struct {
 	root, scripts, patches: string,
 	driver:                 string,
+	records:                [dynamic]string,
 	cells, find, talk:      [dynamic]string, // cells: hex form ids, or "all"; find: --where scripts; talk: actor names
 	seconds:                int,
 	skip:                   f64,
@@ -73,6 +76,10 @@ main :: proc() {
 	if !slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}) {os.exit(1)}
 	dirs := []string{args.scripts, args.patches}
 	slua.set_script_dirs(&vm, dirs[:1] if args.patches == "" else dirs)
+
+	if magic, opened := converters.open_magic(args.records[:], gamedb.plugin_order(&db)); opened {
+		ws.content.records, ws.content.record_forms = magic.state, magic.forms
+	}
 
 	tally := Tally{trace = args.trace}
 	context.logger = log.Logger{tally_log, &tally, .Debug, nil}
@@ -127,6 +134,7 @@ main :: proc() {
 	fmt.printfln("cells: instances %d, OnInit run in %v", cell_made, cell_took)
 	fmt.printfln("attach: %d events (OnCellAttach, OnLoad, OnCellLoad) run in %v", events, trans_took)
 	fmt.printfln("updates: %d OnUpdate, OnUpdateGameTime and item events over %d s of ticks, %.1f game hours skipped (registered forms left: %d real, %d game time), run in %v", updates, args.seconds, args.skip, len(ws.updates), len(ws.game_updates), update_took)
+	fmt.printfln("magic: %d spells, %d powers and shouts, %d items, %d perks", len(ws.content.spell_defs), len(ws.content.power_defs), len(ws.content.item_defs), len(ws.content.perk_defs))
 	fmt.printfln("effects: %d defined, %d live, the last handle %d", len(ws.content.effect_defs), len(ws.effects), ws.next_effect)
 	playing := 0
 	for _, run in ws.scenes {if run.begun {playing += 1}}
@@ -177,7 +185,7 @@ parse_args :: proc() -> Args {
 		case "--all-warnings":
 			a.all_warnings = true
 			continue
-		case "--cell", "--patches", "--driver", "--where", "--talk", "--seconds", "--skip":
+		case "--cell", "--patches", "--records", "--driver", "--where", "--talk", "--seconds", "--skip":
 			if len(rest) == 0 {usage_exit()}
 			value := rest[0]
 			rest = rest[1:]
@@ -186,6 +194,8 @@ parse_args :: proc() -> Args {
 				append(&a.cells, value)
 			case "--patches":
 				a.patches = value
+			case "--records":
+				append(&a.records, value)
 			case "--driver":
 				a.driver = value
 			case "--where":

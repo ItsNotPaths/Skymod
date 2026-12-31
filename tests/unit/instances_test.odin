@@ -18,7 +18,6 @@ import "core:testing"
 import "../../src/combat"
 import "../../src/conditions"
 import "../../src/formid"
-import "../../src/formula"
 import "../../src/formats/esm"
 import "../../src/gamedb"
 import "../../src/script"
@@ -137,7 +136,6 @@ return C
 @(private = "file")
 GLOW_LUA :: `local rt = require('skymod.rt')
 local C = rt.class("Glow", nil)
-C.__effect = { Health = { capacity = "m * (1 - t / d)" }, Stamina = { amount = "q", pace = "1" } }
 __fx = {}
 C.__fn["oneffectstart"] = function(self, target, caster)
   __fx[#__fx] = "start:" .. tostring(target === self:GetTargetActor())
@@ -264,11 +262,9 @@ return C
 `
 
 @(private = "file")
-FORTIFY_LUA :: `local rt = require('skymod.rt')
-local C = rt.class("Fortify", nil)
-C.__effect = { Health = { capacity = "m", amount = "5 * t" } }
-return C
-`
+FORTIFY :: `{"verb": "define", "kind": "magic_effect", "id": "fortify", "stat_mods": [
+	{"stat": "Health", "knob": "capacity"},
+	{"stat": "Health", "knob": "amount", "flat": 5, "scale": 0}]}`
 
 @(private = "file")
 SEEDS_LUA :: `local rt = require('skymod.rt')
@@ -322,6 +318,7 @@ fixture_init :: proc(t: ^testing.T, f: ^Fixture, name: string, files: [][2]strin
 	_ = os.make_directory_all(f.dir)
 	for file in files {
 		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
+		os.make_directory_all(filepath.dir(p))
 		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write fixture")
 	}
 	script.init(&f.reg)
@@ -1085,11 +1082,6 @@ test_effect_lifecycle :: proc(t: ^testing.T) {
 	slua.tick_effects(&f.vm, &f.ws, 1)
 	testing.expect_value(t, len(f.ws.effects), 0)
 	testing.expect(t, slua.do_string(&f.vm, `local got = table.concat(__fx, ","); assert(got == "apply,start:true,finish,tick", got)`), "apply, start, finish, one tick, gone")
-
-	terms := f.ws.content.effect_classes["glow"].terms
-	testing.expect_value(t, len(terms), 1) // a bad formula and an unknown knob drop their terms
-	testing.expect(t, terms[0].av == "Health" && terms[0].knob == .Capacity, "__effect read when the class loads")
-	testing.expect_value(t, formula.eval(terms[0].f, {1, 10, 2, 0, 1, 0, 0, 0, 0}), 5)
 }
 
 // An effect whose MGEF's conditions fail does not start. One whose spell-side conditions fail starts
@@ -1214,19 +1206,17 @@ test_seed_spell :: proc(t: ^testing.T) {
 	testing.expect(t, slua.do_string(&f.vm, `assert(not pcall(require('skymod.rt').seed_spell, ref(0x500), ref(0x902)))`), "only inside OnGameLoaded")
 }
 
-// An effect's capacity term holds while it runs and leaves with it; its amount term's gains stay.
+// What an effect holds on a capacity leaves with it; what it adds to the amount stays.
 @(test)
 test_effect_ledger :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_ledger", {{"fortify.lua", FORTIFY_LUA}})
+	fixture_init(t, &f, "skymod_instances_ledger", {})
 	defer fixture_destroy(&f)
+	load_records(t, &f.vm, FORTIFY)
 
-	SPELL, MGEF, ACTOR :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x901), gamedb.Form_ID(0x700)
+	SPELL, ACTOR :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700)
 	f.db.spells = make(map[gamedb.Form_ID]gamedb.Spell, context.temp_allocator)
-	f.db.spells[SPELL] = {info = {cast_type = .Fire_And_Forget}, effects = []gamedb.Magic_Effect_Ref{{effect = MGEF, magnitude = 10, duration = 2}}}
-	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
-	f.db.form_scripts[MGEF] = {scripts = []esm.Script_Attach{{name = "Fortify"}}}
-	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
+	f.db.spells[SPELL] = {info = {cast_type = .Fire_And_Forget}, effects = []gamedb.Magic_Effect_Ref{{effect = form_of(&f.ws, &f.db, "magic_effect", "fortify"), magnitude = 10, duration = 2}}}
 	f.db.form_kinds[SPELL] = .Spell
 	worldstate.av_set_base(&f.ws, ACTOR, "Health", 100)
 	worldstate.av_damage(&f.ws, &f.db, ACTOR, "Health", 50)
@@ -1240,63 +1230,40 @@ test_effect_ledger :: proc(t: ^testing.T) {
 	testing.expect_value(t, worldstate.av_current(&f.ws, &f.db, ACTOR, "Health"), 60)
 }
 
-// The archetypes are the shipped pure-formula classes: a Recover fortify holds capacity while it
+// An effect that no record defines plays its MGEF's archetype: a Recover fortify holds capacity while it
 // runs, fire's taper adds its linger, a dual modifier moves the second AV by its weight, Absorb moves
-// health to the caster, and an unrecovered timed modifier adds its magnitude each second. A class
-// with its own __effect claims its MGEF; __claims_archetype = false runs both.
+// health to the caster, and an unrecovered timed modifier adds its magnitude each second.
 @(test)
 test_effect_archetypes :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_archetypes", {
-		{"archetypevaluemodifier.lua", #load("../../src/script/effects/archetypevaluemodifier.lua", string)},
-		{"archetypepeakvaluemodifier.lua", #load("../../src/script/effects/archetypepeakvaluemodifier.lua", string)},
-		{"archetypedualvaluemodifier.lua", #load("../../src/script/effects/archetypedualvaluemodifier.lua", string)},
-		{"archetypeabsorb.lua", #load("../../src/script/effects/archetypeabsorb.lua", string)},
-		{"fortify.lua", FORTIFY_LUA},
-		{"both.lua", `local rt = require('skymod.rt')
-local C = rt.class("Both", nil)
-C.__effect = { Magicka = { capacity = "m" } }
-C.__claims_archetype = false
-return C
-`},
-	})
+	fixture_init(t, &f, "skymod_instances_archetypes", {})
 	defer fixture_destroy(&f)
 
 	TARGET, CASTER :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
-	FORTIFY, FIRE, SHOCK, ABSORB, RESTORE, CLAIMED, BOTH :: gamedb.Form_ID(0x901), gamedb.Form_ID(0x902), gamedb.Form_ID(0x903), gamedb.Form_ID(0x904), gamedb.Form_ID(0x905), gamedb.Form_ID(0x906), gamedb.Form_ID(0x907)
+	FORTIFY_FX, FIRE, SHOCK, ABSORB, RESTORE :: gamedb.Form_ID(0x901), gamedb.Form_ID(0x902), gamedb.Form_ID(0x903), gamedb.Form_ID(0x904), gamedb.Form_ID(0x905)
 	HEALTH, MAGICKA :: i32(24), i32(25)
 	harm :: esm.MGEF_DETRIMENTAL
 	f.db.magic_effects = make(map[gamedb.Form_ID]gamedb.Magic_Effect, context.temp_allocator)
-	f.db.magic_effects[FORTIFY] = {info = {archetype = .Peak_Value_Modifier, flags = esm.MGEF_RECOVER, primary_av = HEALTH}}
+	f.db.magic_effects[FORTIFY_FX] = {info = {archetype = .Peak_Value_Modifier, flags = esm.MGEF_RECOVER, primary_av = HEALTH}}
 	f.db.magic_effects[FIRE] = {info = {archetype = .Value_Modifier, flags = harm, primary_av = HEALTH, taper_weight = 0.3, taper_curve = 2, taper_duration = 1}}
 	f.db.magic_effects[SHOCK] = {info = {archetype = .Dual_Value_Modifier, flags = harm, primary_av = HEALTH, second_av = MAGICKA, second_av_weight = 0.5}}
 	f.db.magic_effects[ABSORB] = {info = {archetype = .Absorb, flags = harm, primary_av = HEALTH}}
 	f.db.magic_effects[RESTORE] = {info = {archetype = .Value_Modifier, primary_av = MAGICKA}}
-	f.db.magic_effects[CLAIMED] = {info = {archetype = .Peak_Value_Modifier, flags = esm.MGEF_RECOVER, primary_av = MAGICKA}}
-	f.db.magic_effects[BOTH] = {info = {archetype = .Peak_Value_Modifier, flags = esm.MGEF_RECOVER, primary_av = HEALTH}}
-	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
-	f.db.form_scripts[CLAIMED] = {scripts = []esm.Script_Attach{{name = "Fortify"}}}
-	f.db.form_scripts[BOTH] = {scripts = []esm.Script_Attach{{name = "Both"}}}
 	for a in ([]gamedb.Form_ID{TARGET, CASTER}) {
 		worldstate.av_set_base(&f.ws, a, "Health", 100)
 		worldstate.av_set_base(&f.ws, a, "Magicka", 100)
 	}
-	start :: proc(f: ^Fixture, e: worldstate.Active_Effect) -> gamedb.Form_ID {
-		h := worldstate.start_effect(&f.ws, e)
-		slua.sync_refs(&f.vm)
-		return h
-	}
+	start :: proc(f: ^Fixture, e: worldstate.Active_Effect) -> gamedb.Form_ID {return worldstate.start_effect(&f.ws, e)}
 	run :: proc(f: ^Fixture, h: gamedb.Form_ID, seconds: int) {
 		for _ in 0 ..< seconds * 4 {worldstate.advance_effect(&f.ws, &f.db, h, 0.25)}
 	}
 	current :: proc(f: ^Fixture, a: gamedb.Form_ID, av: string) -> f32 {return worldstate.av_current(&f.ws, &f.db, a, av)}
 
-	fort := start(&f, {effect = FORTIFY, target = TARGET, caster = TARGET, duration = 2, magnitude = 50})
+	fort := start(&f, {effect = FORTIFY_FX, target = TARGET, caster = TARGET, duration = 2, magnitude = 50})
 	run(&f, fort, 1)
 	testing.expect_value(t, worldstate.av_max(&f.ws, &f.db, TARGET, "Health"), 150)
 	run(&f, fort, 2)
 	testing.expect_value(t, worldstate.av_max(&f.ws, &f.db, TARGET, "Health"), 100)
-	testing.expect(t, f.ws.content.effect_classes["archetypepeakvaluemodifier"].pure, "an archetype class is pure")
 
 	fire := start(&f, {effect = FIRE, target = TARGET, caster = CASTER, taper = 1, magnitude = 30})
 	run(&f, fire, 2)
@@ -1315,27 +1282,21 @@ return C
 	restore := start(&f, {effect = RESTORE, target = TARGET, caster = TARGET, duration = 2, magnitude = 3})
 	run(&f, restore, 3)
 	testing.expect_value(t, current(&f, TARGET, "Magicka"), 96)
-
-	start(&f, {effect = CLAIMED, target = CASTER, caster = CASTER, lasts = true, magnitude = 10})
-	testing.expect_value(t, worldstate.av_max(&f.ws, &f.db, CASTER, "Magicka"), 100) // Fortify's Health terms replace the archetype
-	start(&f, {effect = BOTH, target = CASTER, caster = CASTER, lasts = true, magnitude = 10})
-	testing.expect(t, worldstate.av_max(&f.ws, &f.db, CASTER, "Magicka") == 110 && worldstate.av_max(&f.ws, &f.db, CASTER, "Health") == 120, "both run")
 }
 
 // Worn gear's constant-effect enchantment runs while it is worn.
 @(test)
 test_worn_enchantment :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_worn", {{"fortify.lua", FORTIFY_LUA}})
+	fixture_init(t, &f, "skymod_instances_worn", {})
 	defer fixture_destroy(&f)
+	load_records(t, &f.vm, FORTIFY)
 
-	ACTOR, ARMOR, ENCH, MGEF :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x910), gamedb.Form_ID(0x920), gamedb.Form_ID(0x901)
+	ACTOR, ARMOR, ENCH :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x910), gamedb.Form_ID(0x920)
 	f.db.equip_slots = make(map[gamedb.Form_ID]gamedb.Equip_Slot, context.temp_allocator)
 	f.db.equip_slots[ARMOR] = {kind = .Armor, biped = 0x04, enchantment = ENCH}
 	f.db.enchantments = make(map[gamedb.Form_ID]gamedb.Enchantment, context.temp_allocator)
-	f.db.enchantments[ENCH] = {info = {cast_type = .Constant_Effect}, effects = []gamedb.Magic_Effect_Ref{{effect = MGEF, magnitude = 20}}}
-	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
-	f.db.form_scripts[MGEF] = {scripts = []esm.Script_Attach{{name = "Fortify"}}}
+	f.db.enchantments[ENCH] = {info = {cast_type = .Constant_Effect}, effects = []gamedb.Magic_Effect_Ref{{effect = form_of(&f.ws, &f.db, "magic_effect", "fortify"), magnitude = 20}}}
 	worldstate.av_set_base(&f.ws, ACTOR, "Health", 100)
 
 	worldstate.equip(&f.ws, &f.db, ACTOR, ARMOR)
@@ -1688,53 +1649,47 @@ function C:OnTick() self:SetActive(__on ~= false) end
 return C
 `
 
-BURN_LUA :: `local rt = require('skymod.rt')
-return rt.effect {
-  tags = { "magic.fire" },
-  av = { Health = { amount = "-taken * min(t, d) / d" } },
-  hooks = { magichit = function(e)
-    if e.target.av.Health.value <= 0 then return false end
-    e.d.set = e.m.value
-    e.taken = e.target.av.Health.value * 0.5
-  end },
-  script = { "Moment", label = "hi" },
-}
-`
-
-// An rt.effect file defines an effect by name: a Lua form, its land (d from m, a tunable taken as it
-// lands), its AV formula and its moment script with properties. A patched land keeps
-// another from starting. The moment script switches it off (SetActive).
+// An effect's behavior changes its numbers as it lands (here d from m, and half of the target's Health over
+// it). A class on its form is its moment script, which switches it off (SetActive). A mod's patch gives an
+// effect another behavior, which keeps it from starting.
 @(test)
-test_rt_effect :: proc(t: ^testing.T) {
+test_effect_behavior_and_script :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_rt_effect", {{"moment.lua", MOMENT_LUA}})
+	fixture_init(t, &f, "skymod_instances_effect_behavior", {
+		{"moment.lua", MOMENT_LUA},
+		{"behaviors/burn.lua", `return { on_land = function(fx)
+	local health = fx.target.av.Health.value
+	if health <= 0 then return false end
+	fx.d.set, fx.m.set = fx.m.value, health * 0.5 / fx.m.value
+end }`},
+		{"behaviors/sturdy.lua", `return { on_land = function(fx) return fx.target.av.Health.value > 1000 end }`},
+	})
 	defer fixture_destroy(&f)
-	effects, _ := filepath.join({f.dir, "effects"}, context.temp_allocator)
-	os.make_directory_all(effects)
-	for file in ([][2]string{{"burn.lua", BURN_LUA}, {"gated.lua", BURN_LUA}, {"gated.patch.lua", `return function(def) def.hooks.magichit = function(e) return e.target.av.Health.value > 1000 end end`}}) {
-		p, _ := filepath.join({effects, file[0]}, context.temp_allocator)
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write effect")
-	}
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load_effects")
+	BURN_FIELDS :: `"behavior": "burn", "tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "detrimental": true}]}`
+	load_records(t, &f.vm,
+		`{"verb": "define", "kind": "magic_effect", "id": "burn", ` + BURN_FIELDS + `, {"verb": "define", "kind": "magic_effect", "id": "gated", ` + BURN_FIELDS,
+		`{"verb": "patch", "kind": "magic_effect", "id": "gated", "behavior": "sturdy"}`)
 
-	SPELL, TARGET, CASTER :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
-	BURN, GATED := formid.lua_form("effect", "Burn"), formid.lua_form("effect", "gated")
+	SPELL, TARGET, PERK :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700), gamedb.Form_ID(0x950)
+	BURN, GATED := form_of(&f.ws, &f.db, "magic_effect", "burn"), form_of(&f.ws, &f.db, "magic_effect", "gated")
 	testing.expect(t, worldstate.has_tag(&f.ws, &f.db, BURN, "magic"), "tags")
 	f.db.spells = make(map[gamedb.Form_ID]gamedb.Spell, context.temp_allocator)
 	f.db.spells[SPELL] = {info = {cast_type = .Fire_And_Forget}, effects = []gamedb.Magic_Effect_Ref{{effect = BURN, magnitude = 4, duration = 99}, {effect = GATED, magnitude = 4, duration = 99}}}
 	f.db.form_kinds[SPELL] = .Spell
+	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
+	f.db.form_scripts[BURN] = {scripts = []esm.Script_Attach{{name = "Moment", props = []esm.Script_Prop{{name = "Label", kind = .String, status = 1, value = "hi"}}}}}
 	worldstate.av_set_base(&f.ws, TARGET, "Health", 100)
-	PERK :: gamedb.Form_ID(0x950)
 	f.db.form_by_edid = make(map[string]gamedb.Form_ID, context.temp_allocator)
 	f.db.form_by_edid["momentperk"] = PERK
 	worldstate.perk_add(&f.ws, TARGET, PERK)
 
 	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt'); rt.call(ref(0x900), "Cast", ref(0x701), ref(0x700))`), "Cast")
 	testing.expect_value(t, len(f.ws.effects), 1)
-	h := script.spell_effects(&f.ws, TARGET, SPELL)[0]
+	running := script.spell_effects(&f.ws, TARGET, SPELL)
+	if len(running) != 1 {return}
+	h := running[0]
 	e := f.ws.effects[h]
-	testing.expect(t, e.effect == BURN && e.duration == 4 && e.tunables[0] == 50, "d = m, taken once as it lands")
+	testing.expect(t, e.effect == BURN && e.duration == 4 && e.magnitude == 12.5, "d = m, half the Health over it")
 	for i in 0 ..< 4 {
 		if i == 2 {testing.expect(t, slua.do_string(&f.vm, `__on = false`), "switch")}
 		slua.tick_effects(&f.vm, &f.ws, 1)
@@ -1744,44 +1699,6 @@ test_rt_effect :: proc(t: ^testing.T) {
 	testing.expect(t, slua.do_string(&f.vm, `assert(__read.hp == 100 and __read.perk == true, tostring(__read.hp))`), ".av read, and a perk named by editor id")
 	testing.expect_value(t, worldstate.av_current(&f.ws, &f.db, TARGET, "Health"), 62.5) // off from the tick after the switch: 3 s of 4
 	testing.expect(t, f.ws.effects[h].inactive, "its script switched it off")
-}
-
-// A translated effect keeps its record's form, runs on for its taper, and hands its list of scripts
-// to the engine with their properties, a form one through rt.ref.
-@(test)
-test_rt_effect_translated :: proc(t: ^testing.T) {
-	f: Fixture
-	fixture_init(t, &f, "skymod_instances_rt_effect_translated", {})
-	defer fixture_destroy(&f)
-	effects, _ := filepath.join({f.dir, "effects"}, context.temp_allocator)
-	os.make_directory_all(effects)
-	p, _ := filepath.join({effects, "MGTimeFreezeEffect.lua"}, context.temp_allocator)
-	testing.expect(t, os.write_entire_file(p, transmute([]u8)string(`local rt = require('skymod.rt')
-return rt.effect {
-  form = "Skyrim.esm:012F03",
-  taper = "1.5s",
-  av = { Health = { amount = "-m" } },
-  script = {
-    "magicimodbeginloopend",
-    { "shaderparticlegeometryscript", FadeInTime = 0.1, PSGD = rt.ref("Skyrim.esm:0486F3") },
-  },
-}
-`)) == nil, "write effect")
-	f.db.plugin_slots = make(map[string]u32, context.temp_allocator)
-	f.db.plugin_slots["skyrim.esm"] = 0
-	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load_effects")
-	d, ok := f.ws.content.effect_defs[0x012F03]
-	testing.expect(t, ok, "defined at its record's form")
-	testing.expect_value(t, d.taper, 1.5)
-	testing.expect_value(t, len(d.scripts), 2)
-	if len(d.scripts) < 2 {return}
-	testing.expect_value(t, d.scripts[0].name, "magicimodbeginloopend")
-	testing.expect_value(t, len(d.scripts[1].props), 2)
-	for prop in d.scripts[1].props {
-		if prop.name == "PSGD" {testing.expect(t, prop.value.(esm.Prop_Object).form == 0x0486F3, "rt.ref gives the form")}
-	}
 }
 
 // A ref reaches a condition function by name when no native implements it, a declared stub
@@ -1803,70 +1720,50 @@ assert(not ok and err:find("GetActorValuePercent: expected a number or an actor 
 `), "condition calls")
 }
 
-// A translated ability is one effect at the ability's form: AddSpell starts it at m = 1, lasting,
-// and RemoveSpell ends it, both by the spell's identity.
+// An ability that a record defines starts as an actor gets it, lasts, and ends as the actor loses it.
 @(test)
-test_ability_effect :: proc(t: ^testing.T) {
+test_ability_record :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_ability_effect", {})
+	fixture_init(t, &f, "skymod_instances_ability", {})
 	defer fixture_destroy(&f)
-	effects, _ := filepath.join({f.dir, "effects"}, context.temp_allocator)
-	os.make_directory_all(effects)
-	p, _ := filepath.join({effects, "AbWerewolf.lua"}, context.temp_allocator)
-	testing.expect(t, os.write_entire_file(p, transmute([]u8)string(`local rt = require('skymod.rt')
-return rt.effect { form = "Skyrim.esm:000900", av = { Health = { capacity = "50 * m" } } }
-`)) == nil, "write effect")
-	ABILITY, ACTOR :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700)
-	f.db.plugin_slots = make(map[string]u32, context.temp_allocator)
-	f.db.plugin_slots["skyrim.esm"] = 0
-	f.db.spells = make(map[gamedb.Form_ID]gamedb.Spell, context.temp_allocator)
-	f.db.spells[ABILITY] = {info = {type = .Ability}}
-	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
-	f.db.form_kinds[ABILITY] = .Spell
+	load_records(t, &f.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "bulk", "stat_mods": [{"stat": "Health", "knob": "capacity"}]},
+		{"verb": "define", "kind": "spell", "id": "werewolf", "use": "passive", "effects": [{"effect": "bulk", "magnitude": 50}]}`)
+	ACTOR :: gamedb.Form_ID(0x700)
+	ABILITY := form_of(&f.ws, &f.db, "spell", "werewolf")
 	worldstate.av_set_base(&f.ws, ACTOR, "Health", 100)
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load_effects")
-	testing.expect(t, f.db.form_kinds[ABILITY] == .Spell, "the ability stays a Spell")
 
-	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt'); assert(rt.call(ref(0x700), "AddSpell", ref(0x900)))`), "AddSpell")
+	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt'); assert(rt.call(ref(0x700), "AddSpell", "werewolf"))`), "AddSpell")
 	running := script.spell_effects(&f.ws, ACTOR, ABILITY)
 	testing.expect_value(t, len(running), 1)
-	if len(running) == 1 {
-		e := f.ws.effects[running[0]]
-		testing.expect(t, e.effect == ABILITY && e.lasts && e.magnitude == 1, "one lasting effect at m = 1")
-	}
+	if len(running) == 1 {testing.expect(t, f.ws.effects[running[0]].lasts, "it lasts")}
 	testing.expect_value(t, worldstate.av_max(&f.ws, &f.db, ACTOR, "Health"), 150)
-	testing.expect(t, slua.do_string(&f.vm, `assert(rt.call(ref(0x700), "RemoveSpell", ref(0x900)))`), "RemoveSpell")
+	c := script.Call{ws = &f.ws, db = &f.db}
+	script.sync_constant_effects(&c, ACTOR)
+	testing.expect_value(t, len(script.spell_effects(&f.ws, ACTOR, ABILITY)), 1) // still its own: kept, not doubled
+	testing.expect(t, slua.do_string(&f.vm, `assert(rt.call(ref(0x700), "RemoveSpell", "werewolf"))`), "RemoveSpell")
 	testing.expect_value(t, len(script.spell_effects(&f.ws, ACTOR, ABILITY)), 0)
 }
 
-// An rt.spell file names every effect it applies; Spell.Cast reaches it by its Lua form. Each effect
-// gates itself in its land (here by the hour, through e.global), and a duration may be in ticks.
+// A spell record names every effect it applies; Spell.Cast reaches it by its form. Each effect gates
+// itself, here by the hour: one by its conditions, one in its behavior.
 @(test)
-test_rt_spell :: proc(t: ^testing.T) {
+test_spell_record :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_rt_spell", {})
+	fixture_init(t, &f, "skymod_instances_spell_record", {{"behaviors/night.lua", `return { on_hit = function(fx) return fx.global.GameHour >= 20 end }`}})
 	defer fixture_destroy(&f)
-	NIGHT :: `hooks = { hit = function(e) return e.global.GameHour >= 20 end }`
-	files := [][2]string {
-		{"effects/scorch.lua", `return require('skymod.rt').effect { av = { Health = { amount = "-m" } }, tags = { "school.destruction" }, ` + NIGHT + ` }`},
-		{"effects/dread.lua", `return require('skymod.rt').effect { av = { Confidence = { capacity = "-m" } }, ` + NIGHT + ` }`},
-		{"spells/nightfire.lua", `return require('skymod.rt').spell { name = "Nightfire", use = "charged", shape = { "projectile", speed = 2500 }, cost = 10, applies = { { "Scorch", m = 5 }, { "Dread", m = 2, d = "20tk" }, { "Nothing", m = 1 } } }`},
-	}
-	for file in files {
-		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
-		os.make_directory_all(filepath.dir(p))
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write content")
-	}
-	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
 	f.db.global_by_edid = make(map[string]gamedb.Form_ID, context.temp_allocator)
 	f.db.global_by_edid["gamehour"] = formid.GAME_HOUR
 	f.ws.globals[formid.GAME_HOUR] = 22
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load") // warns: no effect "Nothing"
+	load_records(t, &f.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "scorch", "tags": ["school.destruction"], "stat_mods": [{"stat": "Health", "detrimental": true}],
+		 "conditions": {"mode": "all", "groups": [{"mode": "all", "items": [{"pred": "GetGlobalValue", "op": ">=", "value": 20, "param1": "gamehour"}]}]}},
+		{"verb": "define", "kind": "magic_effect", "id": "dread", "behavior": "night", "stat_mods": [{"stat": "Confidence", "knob": "capacity", "detrimental": true}]},
+		{"verb": "define", "kind": "spell", "id": "nightfire", "name": "Nightfire", "use": "charged", "cost": 10, "shape": {"form": "projectile", "speed": 2500},
+		 "effects": [{"effect": "scorch", "magnitude": 5}, {"effect": "dread", "magnitude": 2, "duration": 0.5}]}`)
 
 	TARGET, CASTER :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
-	SPELL := formid.lua_form("spell", "Nightfire")
+	SPELL := form_of(&f.ws, &f.db, "spell", "nightfire")
 	testing.expect_value(t, len(f.ws.content.spell_defs[SPELL].entries), 2)
 	shape := f.ws.content.spell_defs[SPELL].shape
 	testing.expect(t, shape.kind == .Projectile && shape.speed == 2500 && !shape.held, "a projectile shape at speed 2500")
@@ -1877,7 +1774,7 @@ test_rt_spell :: proc(t: ^testing.T) {
 	land_casts(&f)
 	testing.expect_value(t, len(f.ws.effects), 2)
 	for h in worldstate.effects_on(&f.ws, TARGET) {
-		if e := f.ws.effects[h]; e.effect == formid.lua_form("effect", "Dread") {testing.expect(t, abs(e.duration - 20.0 / 60) < 1e-6, "20 ticks")}
+		if e := f.ws.effects[h]; e.effect == form_of(&f.ws, &f.db, "magic_effect", "dread") {testing.expect_value(t, e.duration, 0.5)}
 	}
 	slua.tick_effects(&f.vm, &f.ws, 1)
 	testing.expect_value(t, worldstate.av_current(&f.ws, &f.db, TARGET, "Health"), 95)
@@ -1892,35 +1789,29 @@ test_rt_spell :: proc(t: ^testing.T) {
 	testing.expect(t, slua.do_string(&f.vm, `rt.call(ref(0x701), "AddSpell", "Nightfire"); assert(rt.call(ref(0x701), "HasSpell", "nightfire") == true)`), "a spell named by its name, like an editor id")
 }
 
-// An rt.power's words are its variants; each sets its cooldown on a timer AV: a shout's on the
-// shared Voice in real seconds times ShoutRecoveryMult, a power's own in game hours, a lesser
-// power none. Cooling down, it cannot be used.
+// A shout's words are its variants. Each sets its cooldown on a timer AV: a shout's on the shared Voice in
+// real seconds times ShoutRecoveryMult, a power's own in game hours, a lesser power none. Cooling down, it
+// cannot be used.
 @(test)
-test_rt_power :: proc(t: ^testing.T) {
+test_power_records :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_rt_power", {})
+	fixture_init(t, &f, "skymod_instances_power_records", {})
 	defer fixture_destroy(&f)
-	files := [][2]string {
-		{"effects/push.lua", `return require('skymod.rt').effect { av = { Stamina = { amount = "-m" } } }`},
-		{"powers/force.lua", `return require('skymod.rt').power { shape = "cone", cooldown_av = "Voice", cooldown_mult = "ShoutRecoveryMult",
-			words = { { applies = { { "Push", m = 1 } }, cooldown = "5s" }, { applies = { { "Push", m = 2 } }, cooldown = "10s" } } }`},
-		{"powers/blessing.lua", `return require('skymod.rt').power { shape = "self", applies = { { "Push", m = 3 } }, cooldown = "24h" }`},
-		{"powers/whisper.lua", `return require('skymod.rt').power { shape = "self", applies = { { "Push", m = 4 } } }`},
-	}
-	for file in files {
-		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
-		os.make_directory_all(filepath.dir(p))
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write content")
-	}
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load")
+	load_records(t, &f.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "push", "stat_mods": [{"stat": "Stamina", "detrimental": true}]},
+		{"verb": "define", "kind": "spell", "id": "force1", "effects": [{"effect": "push", "magnitude": 1}]},
+		{"verb": "define", "kind": "spell", "id": "force2", "effects": [{"effect": "push", "magnitude": 2}]},
+		{"verb": "define", "kind": "shout", "id": "force", "spells": ["force1", "force2"], "recovery": [5, 10]},
+		{"verb": "define", "kind": "spell", "id": "blessing", "use": "power", "cooldown": "24h", "shape": {"form": "self"}, "effects": [{"effect": "push", "magnitude": 3}]},
+		{"verb": "define", "kind": "spell", "id": "whisper", "use": "power", "shape": {"form": "self"}, "effects": [{"effect": "push", "magnitude": 4}]}`)
 
 	TARGET, CASTER :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
-	FORCE, BLESSING, WHISPER := formid.lua_form("power", "force"), formid.lua_form("power", "blessing"), formid.lua_form("power", "whisper")
+	FORCE, BLESSING, WHISPER := form_of(&f.ws, &f.db, "shout", "force"), form_of(&f.ws, &f.db, "spell", "blessing"), form_of(&f.ws, &f.db, "spell", "whisper")
 	c := &f.vm.ctx
 	worldstate.av_set_base(&f.ws, CASTER, "ShoutRecoveryMult", 0.5)
 
 	testing.expect(t, script.use_power(c, CASTER, FORCE, 5, TARGET), "a shout, more words than it has: its last")
+	for h in worldstate.effects_on(&f.ws, TARGET) {testing.expect_value(t, f.ws.effects[h].magnitude, 2)}
 	testing.expect(t, len(f.ws.casts) == 1 && f.ws.casts[0] == {CASTER, FORCE}, "OnSpellCast names the power")
 	testing.expect_value(t, worldstate.av_current(&f.ws, &f.db, CASTER, "Voice"), 5) // 10 s x 0.5
 	testing.expect(t, !script.use_power(c, CASTER, FORCE, 1, TARGET), "cooling down")
@@ -1936,35 +1827,26 @@ test_rt_power :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(f.ws.effects), 6)
 }
 
-// rt.item: a mug used from the inventory is used up and its effect's land gives random gold; a
-// scroll held in a hand casts its spell with no Magicka, one per cast, and leaves the hand when the
-// last is gone.
+// A consumable used from the inventory is used up, and its effect's behavior gives random gold. A scroll held
+// in a hand casts its spell with no Magicka, one per cast, and leaves the hand when the last is gone.
 @(test)
-test_rt_item :: proc(t: ^testing.T) {
+test_consumable_records :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_rt_item", {})
+	fixture_init(t, &f, "skymod_instances_consumables", {{"behaviors/luckygold.lua", `local rt = require('skymod.rt')
+return { on_land = function(fx) fx.target:AddItem("Gold001", rt.static("Utility", "RandomInt", 10, 50)) end }`}})
 	defer fixture_destroy(&f)
-	files := [][2]string {
-		{"effects/luckygold.lua", `local rt = require('skymod.rt')
-return rt.effect { hooks = { magichit = function(e) e.target:AddItem("Gold001", rt.static("Utility", "RandomInt", 10, 50)) end } }`},
-		{"effects/burn.lua", `return require('skymod.rt').effect { av = { Health = { amount = "-m" } } }`},
-		{"spells/firebolt.lua", `return require('skymod.rt').spell { use = "charged", shape = { "projectile", speed = 2500 }, cost = 50, applies = { { "Burn", m = 10 } } }`},
-		{"items/luckymug.lua", `return require('skymod.rt').item { form = "LuckyMug", use = "inventory", applies = { { "LuckyGold" } } }`},
-		{"items/firescroll.lua", `return require('skymod.rt').item { form = "FireScroll", use = "hand", casts = "Firebolt" }`},
-	}
-	for file in files {
-		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
-		os.make_directory_all(filepath.dir(p))
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write content")
-	}
 	MUG, SCROLL :: gamedb.Form_ID(0x5000), gamedb.Form_ID(0x5001)
 	ACTOR, TARGET :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
 	f.db.form_by_edid = make(map[string]gamedb.Form_ID, context.temp_allocator)
 	f.db.form_by_edid["luckymug"] = MUG
 	f.db.form_by_edid["firescroll"] = SCROLL
 	f.db.form_by_edid["gold001"] = formid.GOLD
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load")
+	load_records(t, &f.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "luckygold", "behavior": "luckygold"},
+		{"verb": "define", "kind": "magic_effect", "id": "burn", "stat_mods": [{"stat": "Health", "detrimental": true}]},
+		{"verb": "define", "kind": "spell", "id": "firebolt", "use": "charged", "cost": 50, "shape": {"form": "projectile", "speed": 2500}, "effects": [{"effect": "burn", "magnitude": 10}]},
+		{"verb": "define", "kind": "consumable", "id": "mug", "editor_id": "LuckyMug", "use": "inventory", "effects": [{"effect": "luckygold"}]},
+		{"verb": "define", "kind": "consumable", "id": "scroll", "editor_id": "FireScroll", "use": "hand", "casts": "firebolt"}`)
 
 	worldstate.inv_add(&f.ws, ACTOR, MUG, 2)
 	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt'); rt.call(ref(0x700), "EquipItem", ref(0x5000))`), "use the mug")
@@ -1991,15 +1873,12 @@ return rt.effect { hooks = { magichit = function(e) e.target:AddItem("Gold001", 
 @(test)
 test_apply_effect :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_apply_effect", {})
+	fixture_init(t, &f, "skymod_instances_apply_effect", {{"behaviors/broken.lua", `return { on_land = function(fx) fx.d.set = fx.m.value / 0 end }`}})
 	defer fixture_destroy(&f)
-	p, _ := filepath.join({f.dir, "effects", "vampirism.lua"}, context.temp_allocator)
-	os.make_directory_all(filepath.dir(p))
-	testing.expect(t, os.write_entire_file(p, transmute([]u8)string(`return require('skymod.rt').effect { av = { FrostResist = { capacity = "10 + 10 * m" } } }`)) == nil, "write")
-	p2, _ := filepath.join({f.dir, "effects", "broken.lua"}, context.temp_allocator)
-	testing.expect(t, os.write_entire_file(p2, transmute([]u8)string(`return require('skymod.rt').effect { av = { FrostResist = { capacity = "5" } }, hooks = { magichit = function(e) e.d.set = e.m.value / 0 end } }`)) == nil, "write")
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt'); rt.load_effects()`), "load")
+	load_records(t, &f.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "vampirism", "stat_mods": [{"stat": "FrostResist", "knob": "capacity", "flat": 10, "scale": 10}]},
+		{"verb": "define", "kind": "magic_effect", "id": "broken", "behavior": "broken", "stat_mods": [{"stat": "FrostResist", "knob": "capacity", "flat": 5, "scale": 0}]}`)
+	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt')`), "rt")
 
 	ACTOR :: gamedb.Form_ID(0x700)
 	testing.expect(t, slua.do_string(&f.vm, `rt.call(ref(0x700), "ApplyEffect", "Vampirism", 2)`), "apply")
@@ -2056,18 +1935,12 @@ return C
 @(test)
 test_landing_hooks :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_hooks", {{"hooks.lua", HOOKS_LUA}})
+	fixture_init(t, &f, "skymod_instances_hooks", {{"hooks.lua", HOOKS_LUA}, {"behaviors/scorch.lua", `return { on_land = function(fx) fx.d.set = fx.m.value end }`}})
 	defer fixture_destroy(&f)
-	files := [][2]string {
-		{"effects/scorch.lua", `return require('skymod.rt').effect { tags = { "magic.fire" }, av = { Health = { amount = "-m" } }, hooks = { magichit = function(e) e.d.set = e.m.value end } }`},
-		{"spells/firebolt.lua", `return require('skymod.rt').spell { cost = 20, applies = { { "Scorch", m = 5 } } }`},
-		{"spells/doom.lua", `return require('skymod.rt').spell { tags = { "forbidden" }, cost = 20, applies = { { "Scorch", m = 2000 } } }`},
-	}
-	for file in files {
-		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
-		os.make_directory_all(filepath.dir(p))
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write content")
-	}
+	set_records(t, &f.ws, `
+		{"verb": "define", "kind": "magic_effect", "id": "scorch", "behavior": "scorch", "tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "detrimental": true}]},
+		{"verb": "define", "kind": "spell", "id": "firebolt", "cost": 20, "effects": [{"effect": "scorch", "magnitude": 5}]},
+		{"verb": "define", "kind": "spell", "id": "doom", "cost": 20, "tags": ["forbidden"], "effects": [{"effect": "scorch", "magnitude": 2000}]}`)
 	QUEST, TARGET, CASTER :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
 	PLAIN, BARE :: gamedb.Form_ID(0x910), gamedb.Form_ID(0x950) // a record spell, and an effect with no definition
 	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
@@ -2081,7 +1954,7 @@ test_landing_hooks :: proc(t: ^testing.T) {
 	slua.set_script_dirs(&f.vm, {f.dir})
 	slua.start_game(&f.vm, &f.db)
 
-	FIREBOLT, DOOM := formid.lua_form("spell", "Firebolt"), formid.lua_form("spell", "Doom")
+	FIREBOLT, DOOM := form_of(&f.ws, &f.db, "spell", "firebolt"), form_of(&f.ws, &f.db, "spell", "doom")
 	testing.expect(t, worldstate.has_tag(&f.ws, &f.db, FIREBOLT, "magic"), "a spell has its effects' tags")
 	cast_at :: proc(t: ^testing.T, f: ^Fixture, spell: gamedb.Form_ID) {
 		src := fmt.tprintf("rt = require('skymod.rt'); rt.call(ref(0x%X), \"Cast\", ref(0x701), ref(0x700))", spell)
@@ -2109,11 +1982,11 @@ test_landing_hooks :: proc(t: ^testing.T) {
 	testing.expect(t, ok && abs(cost - 10 * (1 - math.pow(f32(0.25), 0.65))) < 1e-4, "skill 100 cuts it to 1 - (100/400)^0.65 before the hook")
 	_, ok = worldstate.cast_cost(&f.ws, &f.db, CASTER, DOOM, "", 20)
 	testing.expect(t, !ok, "the cost hook refuses it")
-	stamina, swung := worldstate.weapon_cost(&f.ws, CASTER, PLAIN, {.Power}, false, 40)
+	stamina, swung := worldstate.weapon_cost(&f.ws, &f.db, CASTER, PLAIN, {.Power}, false, 40)
 	testing.expect(t, swung && stamina == 30, "the meleecost hook cuts a power attack's Stamina")
-	_, swung = worldstate.weapon_cost(&f.ws, CASTER, 0, {}, false, 0)
+	_, swung = worldstate.weapon_cost(&f.ws, &f.db, CASTER, 0, {}, false, 0)
 	testing.expect(t, !swung, "the meleecost hook refuses a swing with nothing in hand")
-	_, swung = worldstate.weapon_cost(&f.ws, CASTER, PLAIN, {}, true, 0)
+	_, swung = worldstate.weapon_cost(&f.ws, &f.db, CASTER, PLAIN, {}, true, 0)
 	testing.expect(t, !swung, "a generic action hook refuses a shot by its kind")
 
 	h := f.ws.hooks
@@ -2155,18 +2028,11 @@ test_resist_hook :: proc(t: ^testing.T) {
 	f: Fixture
 	fixture_init(t, &f, "skymod_instances_resist", {{"plus.lua", PLUS_LUA}})
 	defer fixture_destroy(&f)
-	CHILL :: `return require('skymod.rt').effect { tags = { "hostile" }, resist = "FrostResist", av = { Health = { amount = "-m" } } }`
-	files := [][2]string {
-		{"effects/chill.lua", CHILL},
-		{"spells/frostbite.lua", `return require('skymod.rt').spell { applies = { { "Chill", m = 30 } } }`},
-		{"spells/pierce.lua", `return require('skymod.rt').spell { tags = { "ignore_resist" }, applies = { { "Chill", m = 30 } } }`},
-		{"spells/venom.lua", `return require('skymod.rt').spell { tags = { "poison" }, applies = { { "Chill", m = 30 } } }`},
-	}
-	for file in files {
-		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
-		os.make_directory_all(filepath.dir(p))
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write content")
-	}
+	set_records(t, &f.ws, `
+		{"verb": "define", "kind": "magic_effect", "id": "chill", "tags": ["hostile"], "resist_value": "FrostResist", "stat_mods": [{"stat": "Health", "detrimental": true}]},
+		{"verb": "define", "kind": "spell", "id": "frostbite", "effects": [{"effect": "chill", "magnitude": 30}]},
+		{"verb": "define", "kind": "spell", "id": "pierce", "tags": ["ignore_resist"], "effects": [{"effect": "chill", "magnitude": 30}]},
+		{"verb": "define", "kind": "spell", "id": "venom", "tags": ["poison"], "effects": [{"effect": "chill", "magnitude": 30}]}`)
 	QUEST, NPC, STURDY, CASTER :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700), gamedb.Form_ID(0x702), gamedb.Form_ID(0x701)
 	f.ws.player = formid.PLAYER
 	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
@@ -2184,7 +2050,7 @@ test_resist_hook :: proc(t: ^testing.T) {
 	slua.start_game(&f.vm, &f.db)
 
 	landed :: proc(t: ^testing.T, f: ^Fixture, spell: string, target: gamedb.Form_ID) -> f32 {
-		form := formid.lua_form("spell", spell)
+		form := form_of(&f.ws, &f.db, "spell", spell)
 		src := fmt.tprintf("rt = require('skymod.rt'); rt.call(ref(0x%X), \"Cast\", ref(0x701), ref(0x%X))", form, target)
 		testing.expect(t, slua.do_string(&f.vm, src), "Cast")
 		land_casts(f)
@@ -2204,45 +2070,35 @@ test_resist_hook :: proc(t: ^testing.T) {
 // the running copy by its `stack`; other casters and sources add. In a nostack group only the
 // strongest runs, across AVs. A land may dispel by tag.
 @(test)
-test_rt_stacking :: proc(t: ^testing.T) {
+test_stacking_records :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_stacking", {})
+	fixture_init(t, &f, "skymod_instances_stacking", {{"behaviors/cure.lua", `return { on_land = function(fx) fx.target:DispelTagged("disease") end }`}})
 	defer fixture_destroy(&f)
-	RT :: `return require('skymod.rt').`
-	files := [][2]string {
-		{"effects/burn.lua", RT + `effect { av = { Health = { amount = "-m" } } }`},
-		{"effects/venom.lua", RT + `effect { stack = "add", av = { Health = { amount = "-m" } } }`},
-		{"effects/hex.lua", RT + `effect { stack = "keep", av = { Magicka = { amount = "-m" } } }`},
-		{"effects/rot.lua", RT + `effect { tags = { "disease.rattles" }, av = { Stamina = { capacity = "-m" } } }`},
-		{"effects/cure.lua", RT + `effect { hooks = { magichit = function(e) e.target:DispelTagged("disease") end } }`},
-		{"effects/blessingarkay.lua", RT + `effect { nostack = "Blessing", av = { Health = { capacity = "m" } } }`},
-		{"effects/blessingkyne.lua", RT + `effect { nostack = "Blessing", av = { Stamina = { capacity = "m" } } }`},
-		{"spells/flames.lua", RT + `spell { applies = { { "Burn", m = 1, d = "9s" } } }`},
-		{"spells/firebolt.lua", RT + `spell { applies = { { "Burn", m = 1, d = "9s" } } }`},
-		{"spells/sting.lua", RT + `spell { applies = { { "Venom", m = 1, d = "9s" } } }`},
-		{"spells/curse.lua", RT + `spell { applies = { { "Hex", m = 1, d = "9s" } } }`},
-		{"spells/rattles.lua", RT + `spell { applies = { { "Rot", m = 1, d = "90s" } } }`},
-		{"spells/curedisease.lua", RT + `spell { applies = { { "Cure" } } }`},
-	}
-	for file in files {
-		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
-		os.make_directory_all(filepath.dir(p))
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write content")
-	}
-	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
-	slua.set_script_dirs(&f.vm, {f.dir})
-	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load")
+	load_records(t, &f.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "burn", "stat_mods": [{"stat": "Health", "detrimental": true}]},
+		{"verb": "define", "kind": "magic_effect", "id": "venom", "stack": "add", "stat_mods": [{"stat": "Health", "detrimental": true}]},
+		{"verb": "define", "kind": "magic_effect", "id": "hex", "stack": "keep", "stat_mods": [{"stat": "Magicka", "detrimental": true}]},
+		{"verb": "define", "kind": "magic_effect", "id": "rot", "tags": ["disease.rattles"], "stat_mods": [{"stat": "Stamina", "knob": "capacity", "detrimental": true}]},
+		{"verb": "define", "kind": "magic_effect", "id": "cure", "behavior": "cure"},
+		{"verb": "define", "kind": "magic_effect", "id": "blessingarkay", "nostack": "Blessing", "stat_mods": [{"stat": "Health", "knob": "capacity"}]},
+		{"verb": "define", "kind": "magic_effect", "id": "blessingkyne", "nostack": "Blessing", "stat_mods": [{"stat": "Stamina", "knob": "capacity"}]},
+		{"verb": "define", "kind": "spell", "id": "flames", "effects": [{"effect": "burn", "magnitude": 1, "duration": 9}]},
+		{"verb": "define", "kind": "spell", "id": "firebolt", "effects": [{"effect": "burn", "magnitude": 1, "duration": 9}]},
+		{"verb": "define", "kind": "spell", "id": "sting", "effects": [{"effect": "venom", "magnitude": 1, "duration": 9}]},
+		{"verb": "define", "kind": "spell", "id": "curse", "effects": [{"effect": "hex", "magnitude": 1, "duration": 9}]},
+		{"verb": "define", "kind": "spell", "id": "rattles", "effects": [{"effect": "rot", "magnitude": 1, "duration": 90}]},
+		{"verb": "define", "kind": "spell", "id": "curedisease", "effects": [{"effect": "cure"}]}`)
 	TARGET :: gamedb.Form_ID(0x700)
 	worldstate.av_set_base(&f.ws, TARGET, "Health", 1000)
 
 	cast_by :: proc(t: ^testing.T, f: ^Fixture, spell: string, caster: gamedb.Form_ID) {
-		src := fmt.tprintf("rt = require('skymod.rt'); rt.call(ref(0x%X), \"Cast\", ref(0x%X), ref(0x700))", formid.lua_form("spell", spell), caster)
+		src := fmt.tprintf("rt = require('skymod.rt'); rt.call(ref(0x%X), \"Cast\", ref(0x%X), ref(0x700))", form_of(&f.ws, &f.db, "spell", spell), caster)
 		testing.expect(t, slua.do_string(&f.vm, src), "Cast")
 		land_casts(f)
 	}
 	running :: proc(f: ^Fixture, effect: string) -> (n: int) {
 		for h in worldstate.effects_on(&f.ws, TARGET) {
-			if e := f.ws.effects[h]; !e.ended && e.effect == formid.lua_form("effect", effect) {n += 1}
+			if e := f.ws.effects[h]; !e.ended && e.effect == form_of(&f.ws, &f.db, "magic_effect", effect) {n += 1}
 		}
 		return
 	}
@@ -2273,57 +2129,4 @@ test_rt_stacking :: proc(t: ^testing.T) {
 	testing.expect_value(t, running(&f, "Rot"), 1)
 	cast_by(t, &f, "CureDisease", 0x700)
 	testing.expect_value(t, running(&f, "Rot"), 0)
-}
-
-@(private = "file")
-NO_PERK_LUA :: `local rt = require('skymod.rt')
-local C = rt.class("NoPerk", nil)
-C.__fn["ongameloaded"] = function(self) rt.hook("Gone", nil) end
-return C
-`
-
-// A perks/ file is a hook of its name, added at game start before any mod's: its parts follow the
-// owner's rank in the chain, and a mod's rt.hook of that name, in any case, removes it.
-@(test)
-test_perk_hooks :: proc(t: ^testing.T) {
-	f: Fixture
-	fixture_init(t, &f, "skymod_instances_perks", {{"noperk.lua", NO_PERK_LUA}})
-	defer fixture_destroy(&f)
-	files := [][2]string {
-		{"perks/Armsman00.lua", `return require('skymod.rt').perk { ranks = { "Armsman00", "Armsman20" }, hooks = { meleehit = function(h)
-  if h.actor.av.Armsman00.value == 1 then h.damage.mult = h.damage.mult * 1.2 end
-  if h.actor.av.Armsman00.value >= 2 then h.damage.mult = h.damage.mult * 1.4 end
-end } }`},
-		{"perks/Gone.lua", `return require('skymod.rt').perk { ranks = {}, hooks = { meleehit = function(h) h.damage.add = 100 end } }`},
-	}
-	for file in files {
-		p, _ := filepath.join({f.dir, file[0]}, context.temp_allocator)
-		os.make_directory_all(filepath.dir(p))
-		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write content")
-	}
-	QUEST, ATTACKER, RANK1, RANK2 :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x701), gamedb.Form_ID(0x800), gamedb.Form_ID(0x801)
-	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
-	f.db.form_scripts[QUEST] = {scripts = []esm.Script_Attach{{name = "NoPerk"}}}
-	f.db.quest_baseline = make(map[gamedb.Form_ID]gamedb.Quest_Baseline, context.temp_allocator)
-	f.db.quest_baseline[QUEST] = {}
-	f.db.perks = make(map[gamedb.Form_ID]gamedb.Perk, context.temp_allocator)
-	f.db.perks[RANK1] = {next_rank = RANK2}
-	f.db.perks[RANK2] = {}
-	f.db.form_by_edid = make(map[string]gamedb.Form_ID, context.temp_allocator)
-	f.db.form_by_edid["armsman00"] = RANK1
-	slua.set_script_dirs(&f.vm, {f.dir})
-	slua.start_game(&f.vm, &f.db)
-
-	h := f.ws.hooks
-	hit :: proc(h: worldstate.Hooks) -> combat.Part {
-		a := combat.attack(0x701, 0x700, 0) // attacker, target
-		spells := make([dynamic]gamedb.Form_ID, context.temp_allocator)
-		h.weapon_hit(h.data, &a, false, &spells)
-		return a.damage
-	}
-	testing.expect_value(t, hit(h), combat.KEEP) // no rank, and Gone is gone
-	worldstate.perk_add(&f.ws, ATTACKER, RANK1)
-	testing.expect_value(t, hit(h), combat.Part{mult = 1.2})
-	worldstate.perk_add(&f.ws, ATTACKER, RANK2)
-	testing.expect_value(t, hit(h), combat.Part{mult = 1.4})
 }

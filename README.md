@@ -58,7 +58,7 @@ mods
   built-in MO2-style manager, one folder per mod
   plugin order from mod order
   profiles, separators, locked base/DLC rows
-  lua defines forms by name (rt.effect, rt.spell)
+  inklib records define magic and perks; lua adds behaviors
   native .so/.dll plugins replace engine seams
   native plugins need user trust (path + SHA-256)
   LE and SE in one engine

@@ -1770,6 +1770,17 @@ find_form :: proc(db: ^DB, edid: string) -> (Form_ID, bool) {
 	return form if placed == max(Form_ID) else placed, true
 }
 
+// plugin_order is each plugin's place in the load order, by lower-cased file name.
+plugin_order :: proc(db: ^DB, allocator := context.temp_allocator) -> map[string]u32 {
+	order := make(map[string]u32, len(db.load_slots), allocator)
+	for name, slot in db.plugin_slots {
+		for loaded, i in db.load_slots {
+			if loaded == slot {order[name] = u32(i)}
+		}
+	}
+	return order
+}
+
 // form_from_file is Game.GetFormFromFile: a plugin-local form id in global space. ok=false when the
 // plugin is not loaded. Whether the form exists is not checked.
 form_from_file :: proc(db: ^DB, local: u32, file: string) -> (Form_ID, bool) {

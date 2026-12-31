@@ -222,13 +222,6 @@ av_set_cap :: proc(ws: ^World_State, actor: Form_ID, av: string, cap: f32) -> bo
 	return true
 }
 
-// Knob is what an effect term turns. Capacity: held while the effect runs, gone when it ends.
-// Amount: a running total whose gains stay (av_gain).
-Knob :: enum {
-	Capacity,
-	Amount,
-}
-
 // av_gain adds an effect's amount gain: to a latched AV's damage (a loss pauses regen), else to
 // its permanent modifier.
 av_gain :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID, av: string, gain: f32) {

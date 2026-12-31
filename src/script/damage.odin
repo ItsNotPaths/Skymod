@@ -32,15 +32,16 @@ weapon_hit :: proc(c: ^Call, attacker, target, weapon: Form_ID, kind: combat.Att
 	if !worldstate.is_dead(c.ws, c.db, target) {append(&c.ws.barks, worldstate.Bark{speaker = target, to = attacker, subtype = worldstate.SUBTYPE_HIT})} // a grunt, dropped while it still says one
 }
 
-// land_attack is everything a landed weapon hit does to its target. The meleehit or archhit hooks
-// (perks, as Lua) fill its parts, name spells for it or stop it, the armorhit hooks each worn
-// piece's rating, then the combat seam's damage composes them; the spells land on a target that
+// land_attack is everything a landed weapon hit does to its target. Both sides' perks, then the
+// meleehit or archhit hooks, change its parts and name spells for it; a hook may stop it. The wearer's
+// perks and the armorhit hooks change each worn piece's rating, then the combat seam's damage composes them; the spells land on a target that
 // lives through it, from the attacker.
 land_attack :: proc(c: ^Call, attacker, target, weapon: Form_ID, kind: combat.Attack_Kind, base: f32, ranged: bool) {
 	a := combat.attack(attacker, target, weapon, kind)
 	a.roll = rand.float32()
 	h := c.ws.hooks
 	spells := make([dynamic]Form_ID, context.temp_allocator)
+	worldstate.perk_attack(c.ws, c.db, &a, &spells)
 	if h.weapon_hit != nil && !h.weapon_hit(h.data, &a, ranged, &spells) {return}
 	a.armor = plugin.span(worn_armor(c, target))
 	wd := worldhost.Data{context, c.ws, c.db}
@@ -50,7 +51,7 @@ land_attack :: proc(c: ^Call, attacker, target, weapon: Form_ID, kind: combat.At
 	for s in spells {start_spell(c, s, target, attacker)}
 }
 
-// worn_armor is the armor `wearer` has on, each piece's rating through the armorhit hooks.
+// worn_armor is the armor `wearer` has on, each piece's rating through its perks and the armorhit hooks.
 @(private = "file")
 worn_armor :: proc(c: ^Call, wearer: Form_ID) -> []combat.Piece {
 	out := make([dynamic]combat.Piece, context.temp_allocator)
@@ -59,6 +60,7 @@ worn_armor :: proc(c: ^Call, wearer: Form_ID) -> []combat.Piece {
 		slot, _ := gamedb.equip_slot_of(c.db, w.item)
 		if slot.kind != .Armor {continue}
 		p := combat.Piece{w.item, combat.KEEP}
+		worldstate.perk_armor(c.ws, c.db, wearer, w.item, &p.rating)
 		if h.armor_hit != nil {h.armor_hit(h.data, wearer, w.item, &p.rating)}
 		append(&out, p)
 	}

@@ -41,6 +41,7 @@ import "../weather"
 import "../handoff"
 import "../input"
 import "../installer"
+import "../installer/converters"
 import "../magicphys"
 import smath "../math"
 import "../mods"
@@ -279,6 +280,7 @@ Game :: struct {
 
 	// mod profile + save paths
 	mprofile:       mods.Profile,
+	magic:          converters.Magic_Records,
 	plugins:        plugin.Plugins, // the mods' native plugins, lowest priority first
 	saves_dir:      string,
 	quicksave_path: string,
@@ -635,6 +637,10 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 		slua.repl_register_cmd(&g.sim.repl, "ai", "ai [ref] — an actor's package, tree nodes, mover and trip", console_cmd_ai, g)
 		slua.repl_register_cmd(&g.sim.repl, "possess", "possess [ref] — control an actor; no ref and no selection = the start character", console_cmd_possess, g)
 		slua.set_script_dirs(&g.sim.repl.vm, mod_dirs(base, &g.mprofile, installer.SCRIPTS_DIR))
+		if records, opened := converters.open_magic(mod_dirs(base, &g.mprofile, installer.RECORDS_DIR), gamedb.plugin_order(&g.db)); opened {
+			g.magic = records
+			g.sim.ws.content.records, g.sim.ws.content.record_forms = records.state, records.forms
+		}
 		slua.set_profile(&g.sim.repl.vm, slice.contains(os.args, "--profile")) // prof.scripts: each handler's time
 		rc_path, _ := filepath.join({base, "console.lua"}, context.temp_allocator)
 		slua.repl_load_rc(&g.sim.repl, rc_path)
@@ -721,6 +727,7 @@ game_teardown :: proc(g: ^Game) {
 	}
 	if g.up.formtable {mods.formtable_destroy(&g.save_ft)}
 	if g.up.ws {worldstate.destroy(&g.sim.ws)} // outlives traversal (trav borrows the overlay)
+	converters.close_magic(&g.magic) // the overlay's definitions borrow it
 	if g.up.scene {world.scene_destroy(&g.scene)} // removes chunk bodies while the phys world lives
 	world.space_destroy(&g.sim.ext)
 	collisions.destroy(&g.collisions) // after every scene that reads it

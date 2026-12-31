@@ -41,7 +41,7 @@ stack_effect :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect) -> bool
 // enchantments add to each other and to potions (UESP Skyrim:Enchanting_Effects), and different
 // spells add. Sources: UESP Skyrim:Alchemy_Effects, CK Magic Effect (keyword dispel; the PVM keyword
 // rule is marked "?" there).
-// (hole record-stacking :tags (magic unclaimed) :sev gap) record effects still stack by this code, unlike vanilla (mechanics.md): the timed-potion rule also ends Weakness potions and lingering poisons, a recast replaces its copy whoever cast it, and No Recast (0x20000) is ignored. The translator gives them stack and nostack (PVM keywords to groups, No Recast to keep) and this goes.
+// (hole record-stacking :tags (magic unclaimed) :sev gap) record effects still stack by this code, unlike vanilla (mechanics.md): the timed-potion rule also ends Weakness potions and lingering poisons, a recast replaces its copy whoever cast it, and No Recast (0x20000) is ignored. The importer gives a record its stack and nostack; when every loaded plugin is imported, this goes.
 // - Its MGEF dispels with keywords: every spell with an effect sharing one ends.
 // - Two Peak Value Modifiers sharing a no-stack keyword: the lower magnitude ends (a tie keeps the new).
 // - A timed spell cast again replaces its running copy.
@@ -78,12 +78,12 @@ shares_keyword :: proc(db: ^gamedb.DB, a, b: Form_ID) -> bool {
 	return false
 }
 
-// dispel_tagged ends, on `target`, every spell with an effect tagged `pattern`, and every effect so
+// dispel_tagged ends, on `target`, every spell tagged `pattern`, itself or by an effect, and every effect so
 // tagged that no spell gave (ApplyEffect).
 dispel_tagged :: proc(ws: ^World_State, db: ^gamedb.DB, target: Form_ID, pattern: string) {
 	for h in effects_on(ws, target) {
 		e := ws.effects[h]
-		if e.ended || !has_tag(ws, db, e.effect, pattern) {continue}
+		if e.ended || !has_tag(ws, db, e.effect, pattern) && (e.spell == 0 || !has_tag(ws, db, e.spell, pattern)) {continue}
 		if e.spell != 0 {dispel_spell(ws, target, e.spell)} else {end_effect(ws, h)}
 	}
 }

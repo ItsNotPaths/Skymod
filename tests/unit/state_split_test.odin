@@ -7,11 +7,9 @@ import "core:mem"
 import "core:os"
 import "core:path/filepath"
 import "core:testing"
-import "../../src/formats/esm"
 import "../../src/formid"
 import "../../src/gamedb"
 import ink "../../src/inklib/bindings"
-import "../../src/magicphys"
 import "../../src/script"
 import slua "../../src/script/lua"
 import "../../src/worldstate"
@@ -45,17 +43,17 @@ cup_db :: proc() -> (db: gamedb.DB) {
 // define_all gives every kind of definition one entry.
 @(private = "file")
 define_all :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB) {
-	burn := []worldstate.Spell_Entry_Src{{effect = "Burn", m = 5, d = "3s"}}
-	effect, eok := worldstate.set_effect_def(ws, db, {
-		name = "Burn", resist = "FireResist", nostack = "Fire", behavior = "test/burn", tags = {"magic.fire"},
-		terms = {{av = "Health", knob = .Amount, src = "-m * heat"}},
-		defaults = {{"heat", 2}},
-		scripts = {{name = "Moment", props = {{name = "Label", value = "hot"}}}},
-	})
-	_, sok := worldstate.set_spell_def(ws, db, {name = "Bolt", display = "Bolt", shape = "projectile", body = magicphys.Shape{speed = 100}, tags = {"tier.novice"}, entries = burn})
-	_, pok := worldstate.set_power_def(ws, db, {name = "Roar", shape = "self", words = {{entries = burn, cooldown = "15s"}}})
-	_, iok := worldstate.set_item_def(ws, db, {name = "Cup", form = "Cup", use = "inventory", tags = {"drink"}, entries = burn})
-	testing.expect(t, eok && sok && pok && iok, "define an effect, a spell, a power and an item")
+	set_records(t, ws, `
+		{"verb": "define", "kind": "magic_effect", "id": "burn", "resist_value": "FireResist", "nostack": "Fire", "behavior": "test/burn",
+		 "tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "scale": 2, "detrimental": true}]},
+		{"verb": "define", "kind": "spell", "id": "bolt", "name": "Bolt", "shape": {"form": "projectile", "speed": 100}, "tags": ["tier.novice"],
+		 "effects": [{"effect": "burn", "magnitude": 5, "duration": 3}]},
+		{"verb": "define", "kind": "spell", "id": "roar", "use": "power", "shape": {"form": "self"}, "cooldown": "15s", "effects": [{"effect": "burn", "magnitude": 5}]},
+		{"verb": "define", "kind": "consumable", "id": "cup", "editor_id": "Cup", "use": "inventory", "tags": ["drink"], "effects": [{"effect": "burn", "magnitude": 5}]},
+		{"verb": "define", "kind": "perk", "id": "fierce"},
+		{"verb": "define", "kind": "perk_entry", "id": "fierce_hits", "perk": "fierce", "entry_kind": "entry_point", "entry_point": "mod_attack_damage", "func": "multiply_value", "value": 2}`)
+	worldstate.load_magic(ws, db)
+	effect := form_of(ws, db, "magic_effect", "burn")
 	ws.content.effect_defs[effect] = with_hooks(ws.content.effect_defs[effect])
 
 	worldstate.av_create(ws, "Mana", 10, .Static)
@@ -63,9 +61,8 @@ define_all :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB) {
 	changes := make(map[string]string, context.temp_allocator)
 	changes["Mana"] = "level * 2"
 	testing.expect(t, worldstate.set_level_choice(ws, "Mana", changes), "set a level choice")
-	worldstate.seed_spell(ws, RACE, formid.lua_form("spell", "Bolt"), worldstate.GIVEN)
+	worldstate.seed_spell(ws, RACE, form_of(ws, db, "spell", "bolt"), worldstate.GIVEN)
 	worldstate.set_stolen_mark(ws, CUP, true)
-	worldstate.set_effect_class(ws, db, "glow", {{av = "Stamina", knob = .Capacity, src = "m"}}, true, true)
 
 	with_hooks :: proc(d: worldstate.Effect_Def) -> worldstate.Effect_Def {
 		d := d
@@ -76,10 +73,11 @@ define_all :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB) {
 
 @(private = "file")
 expect_defined :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB, loc := #caller_location) {
-	burn := ws.content.effect_defs[formid.lua_form("effect", "Burn")]
-	testing.expect(t, burn.name == "Burn" && len(burn.terms) == 1 && len(burn.scripts) == 1 && burn.hooks.on_tick == 7, "the effect", loc = loc)
-	testing.expect(t, len(ws.content.spell_defs[formid.lua_form("spell", "Bolt")].entries) == 1, "the spell", loc = loc)
-	testing.expect(t, len(ws.content.power_defs[formid.lua_form("power", "Roar")].words) == 1, "the power", loc = loc)
+	burn := ws.content.effect_defs[form_of(ws, db, "magic_effect", "burn")]
+	testing.expect(t, burn.name == "burn" && len(burn.mods) == 1 && burn.hooks.on_tick == 7, "the effect", loc = loc)
+	testing.expect(t, len(ws.content.spell_defs[form_of(ws, db, "spell", "bolt")].entries) == 1, "the spell", loc = loc)
+	testing.expect(t, len(ws.content.power_defs[form_of(ws, db, "spell", "roar")].words) == 1, "the power", loc = loc)
+	testing.expect(t, len(ws.content.perk_defs[form_of(ws, db, "perk", "fierce")].entries) == 1, "the perk", loc = loc)
 	testing.expect(t, len(ws.content.item_defs[CUP].entries) == 1, "the item", loc = loc)
 	testing.expect(t, worldstate.has_tag(ws, db, CUP, "drink"), "the tags", loc = loc)
 	_, mana := worldstate.av_name(ws, "mana")
@@ -88,14 +86,13 @@ expect_defined :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.D
 	testing.expect(t, "Mana" in ws.content.level_choices && "Health" in ws.content.level_choices, "the level choices", loc = loc)
 	testing.expect_value(t, len(ws.content.spell_seeds[RACE]), 1, loc = loc)
 	testing.expect(t, worldstate.takes_mark(ws, db, CUP), "the stolen mark", loc = loc)
-	testing.expect(t, len(ws.content.effect_classes["glow"].terms) == 1, "the effect class", loc = loc)
 }
 
 @(private = "file")
 expect_defaults :: proc(t: ^testing.T, c: ^worldstate.Content_DB, loc := #caller_location) {
 	testing.expect(t, len(c.effect_defs) == 0 && len(c.spell_defs) == 0 && len(c.power_defs) == 0 && len(c.item_defs) == 0, "no definitions", loc = loc)
 	testing.expect(t, len(c.tags) == 0 && len(c.mod_avs) == 0 && len(c.spell_seeds) == 0, "no tags, actor values or seeds", loc = loc)
-	testing.expect(t, len(c.effect_classes) == 0 && len(c.effect_terms) == 0, "no effect classes", loc = loc)
+	testing.expect(t, len(c.perk_defs) == 0 && len(c.names) == 0, "no perks or names", loc = loc)
 	testing.expect_value(t, len(c.level_choices), 3, loc = loc) // Health, Magicka, Stamina
 	testing.expect(t, len(c.stolen_marks) == 1 && !c.stolen_marks[formid.GOLD], "only gold's mark", loc = loc)
 }
@@ -254,8 +251,8 @@ test_state_split_no_leaks :: proc(t: ^testing.T) {
 	})
 }
 
-// After a load, a definition no mod makes again is gone, and an effect run by its script class still
-// works: the VM runs a class file once, so its formulas must outlive the reset.
+// After a load, a definition no mod makes again is gone, and an effect that an inklib record defines still
+// works.
 @(test)
 test_state_split_reload_scripts :: proc(t: ^testing.T) {
 	tmp, _ := os.temp_dir(context.temp_allocator)
@@ -263,16 +260,7 @@ test_state_split_reload_scripts :: proc(t: ^testing.T) {
 	os.remove_all(dir)
 	_ = os.make_directory_all(dir)
 	defer os.remove_all(dir)
-	class, _ := filepath.join({dir, "glow.lua"}, context.temp_allocator)
-	testing.expect(t, os.write_entire_file(class, `local C = require('skymod.rt').class("Glow", nil)
-C.__effect = { Health = { capacity = "m" } }
-return C
-`) == nil, "write the class")
-
-	MGEF :: gamedb.Form_ID(0x901)
 	db := cup_db()
-	db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
-	db.form_scripts[MGEF] = {scripts = []esm.Script_Attach{{name = "Glow"}}}
 	reg: script.Registry
 	script.init(&reg)
 	defer script.destroy(&reg)
@@ -286,10 +274,11 @@ return C
 	defer slua.destroy(&vm)
 	slua.set_script_dirs(&vm, {dir})
 
+	set_records(t, &ws, `{"verb": "define", "kind": "magic_effect", "id": "glow", "stat_mods": [{"stat": "Health", "knob": "capacity"}]}`)
 	slua.start_game(&vm, &db)
 	worldstate.set_stolen_mark(&ws, CUP, true)
 	worldstate.av_set_base(&ws, ACTOR, "Health", 100)
-	worldstate.start_effect(&ws, {effect = MGEF, target = ACTOR, caster = ACTOR, lasts = true, magnitude = 20})
+	worldstate.start_effect(&ws, {effect = form_of(&ws, &db, "magic_effect", "glow"), target = ACTOR, caster = ACTOR, lasts = true, magnitude = 20})
 	slua.sync_refs(&vm)
 	testing.expect_value(t, worldstate.av_max(&ws, &db, ACTOR, "Health"), 120)
 

@@ -165,10 +165,13 @@ TABLE := #partial [esm.CONDITION_FUNCTION_COUNT]Eval {
 	656 = fn_get_arrested_state,
 	657 = fn_get_arresting_actor,
 	682 = fn_worn_has_keyword,
+	693 = fn_spell_or_effect_has_keyword,
+	696 = fn_spell_has_skill,
 	698 = fn_is_allowed_to_fly,
 	699 = fn_has_magic_effect_keyword,
 	700 = fn_is_commanded_actor,
 	707 = fn_get_combat_target_has_keyword,
+	713 = fn_spell_has_casting_perk,
 	715 = fn_is_undead,
 	722 = fn_worn_apparel_has_keyword_count,
 	726 = fn_does_not_exist,
@@ -446,10 +449,10 @@ fn_get_friend_hit :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f
 // Functions about a system that does not exist yet answer its resting state, which is the true
 // answer in this engine until the system comes: nobody fights, trespasses, sneaks or runs a package.
 // (hole crime-conditions :tags (combat quest) :sev gap :needs (persuasion)) IsBribedbyPlayer reads 0: nothing bribes.
-// (hole action-state-conditions :tags (combat unclaimed) :sev gap) IsAttackType (16 uses in damage perk tabs, SE), IsSprinting (4) and IsBlocking (2) have no body, so they pass; perk entries gated on them are not translated (magictranslate/perks.odin UNBUILT).
+// (hole action-state-conditions :tags (combat unclaimed) :sev gap) IsAttackType (16 uses in damage perk tabs, SE), IsSprinting (4) and IsBlocking (2) have no body, so they pass; perk entries gated on them are left out (perk-gap-conditions).
 // (hole action-state-conditions :tags (combat unclaimed) :sev gap) IsWeaponOut, IsWeaponMagicOut, IsCasting and IsBleedingOut read 0: no actor has a drawn, casting or bleedout state.
 // (hole package-conditions :tags ai :sev gap) IsSmallBump and GetGroupMemberCount read 0: no bump is noticed (and no line answers one), and there are no package groups.
-// (hole magic-conditions :tags (magic records unclaimed) :sev gap) these have no body, so they pass: HasShout, GetSpellUsageNum, HasEquippedSpell, GetCurrentCastingType, IsCurrentSpell, IsWardState, IsDualCasting, EPMagic_IsAdvanceSkill, EPMagic_SpellHasKeyword, EPMagic_SpellHasSkill, HasBoundWeaponEquipped, SpellHasCastingPerk, EffectWasDualCast. A perk gated on an EPMagic_ one applies to every spell.
+// (hole magic-conditions :tags (magic records unclaimed) :sev gap) these have no body, so they pass: HasShout, GetSpellUsageNum, HasEquippedSpell, GetCurrentCastingType, IsCurrentSpell, IsWardState, IsDualCasting, EPMagic_IsAdvanceSkill, HasBoundWeaponEquipped, EffectWasDualCast.
 // (hole flight :tags (animation combat unclaimed) :sev gap) GetIsFlying and GetFlyingState read 0: no dragon flies.
 // (hole map-markers :tags quest :sev gap) GetMapMarkerVisible reads 0: no marker is ever found; nothing discovers one as the player nears it, and AddToMap and IsMapMarkerVisible are not natives.
 // (hole persuasion :tags dialogue :sev gap) GetIntimidateSuccess and GetBribeSuccess read 0: no speech check marks an actor persuaded.
@@ -938,7 +941,38 @@ fn_get_equipped_shout :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -
 // HasKeyword reads the ref's base object (CK wiki).
 @(private = "file")
 fn_has_keyword :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	if effect := effect_asked(ctx, on); effect != 0 {return yes(worldstate.effect_has_keyword(ctx.ws, ctx.db, effect, p1(c)))}
 	return yes(worldstate.has_keyword(ctx.ws, ctx.db, on, p1(c)))
+}
+
+// effect_asked is the effect that answers for a spell on a perk's spell tab, 0 for any other form.
+@(private = "file")
+effect_asked :: proc(ctx: ^Context, on: Form_ID) -> Form_ID {return ctx.effect if on == ctx.subject else 0}
+
+// EPMagic_SpellHasKeyword: the spell, or one of its effects, has the keyword. As an effect lands, the
+// effect itself.
+@(private = "file")
+fn_spell_or_effect_has_keyword :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	effect := effect_asked(ctx, on)
+	if effect != 0 && effect != on {return yes(worldstate.effect_has_keyword(ctx.ws, ctx.db, effect, p1(c)))}
+	if worldstate.has_keyword(ctx.ws, ctx.db, on, p1(c)) {return 1, true}
+	v, _ := worldstate.spell_view(ctx.ws, ctx.db, on)
+	for e in v.entries {
+		if worldstate.effect_has_keyword(ctx.ws, ctx.db, e.effect, p1(c)) {return 1, true}
+	}
+	return 0, true
+}
+
+// EPMagic_SpellHasSkill: the school, as an actor value's index, of the spell or of the effect that lands.
+@(private = "file")
+fn_spell_has_skill :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	effect := effect_asked(ctx, on)
+	return yes(worldstate.in_school(ctx.ws, ctx.db, effect if effect != 0 else on, i32(c.param1)))
+}
+
+@(private = "file")
+fn_spell_has_casting_perk :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	return yes(worldstate.casting_perk(ctx.ws, ctx.db, on) == p1(c))
 }
 
 // ── places ──────────────────────────────────────────────────────────────────────────────────────

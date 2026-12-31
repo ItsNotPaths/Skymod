@@ -191,8 +191,6 @@ Sim_Session :: struct {
 	ai:              AI_Link,               // script asks of the AI, and what it publishes
 	regen:           Regen_Turns,           // whose turn it is to regenerate outside the loaded cells (av_regen)
 	hooks:           Hooks,                    // landing and cost hooks; the VM sets them
-	summing:         [dynamic]AV_Sum,          // the actor values av_live is summing, innermost last
-	loop_warned:     map[string]bool,          // actor values whose read loop was warned about (av_live)
 	// The cells attached to the player's scene (the active scene's full-detail cells; the warm
 	// exterior kept behind an interior does not count), each with its scripted refs. The tick's
 	// transition step keeps it; Is3DLoaded reads it.
@@ -339,9 +337,6 @@ destroy_sim :: proc(s: ^Sim_Session) {
 	delete(s.story_quests)
 	delete(s.quest_steps)
 	delete(s.info_runs)
-	delete(s.summing)
-	for av in s.loop_warned {delete(av)}
-	delete(s.loop_warned)
 	for _, &refs in s.attached {
 		delete(refs)
 	}

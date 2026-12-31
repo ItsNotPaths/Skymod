@@ -26,7 +26,7 @@ Verdict :: enum u8 {
 	Reflected,
 }
 
-// Numbers are an effect's tunables as it lands: m its power, d its duration in seconds.
+// Numbers are an effect's as it lands: m its power, d its duration in seconds.
 Numbers :: struct {
 	m, d: f32,
 }

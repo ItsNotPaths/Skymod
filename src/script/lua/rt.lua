@@ -8,15 +8,12 @@ local native, method, has_method, none_value = __native, __method, __has_method,
 local is_engine_class = __is_engine_class
 local class_of, is_a, warn, script_layers = __class_of, __is_a, __warn, __script_layers
 local now, info = __now, __info
-local effect_class, content_files, effect_def, spell_def, power_def = __effect_class, __content_files, __effect_def, __spell_def, __power_def
-local item_def = __item_def
 local av_part, global_value = __av_part, __global
 local resolve_ref, make_zone, spawn_hazard = __resolve, __make_zone, __spawn_hazard
 local method_kind, condition, native_condition = __method_kind, __condition, __native_condition
 local add_hook, clear_hooks = __add_hook, __clear_hooks
 local None = None
 local lower, format, fmod = string.lower, string.format, math.fmod
-local load_effect
 local sethook = debug.sethook
 
 local rt = { None = None }
@@ -112,28 +109,11 @@ function rt.load(name)
   if cls == nil then
     cls = rt.loader(l) or false
     classes[l] = cls
-    if cls then load_effect(l, cls) end
   end
   return cls or nil
 end
 
 local function parent_of(cls) return cls.__parent and rt.load(cls.__parent) end
-
--- load_effect hands a class's __effect (its own or inherited) to the engine: { AV or slot = {
--- capacity = "formula", amount = "formula" }, caster = { ... } }, formulas in worldstate.EFFECT_VARS.
--- It claims its MGEF unless __claims_archetype = false. A class with no functions anywhere in its
--- chain is pure: the engine runs its terms and it gets no instance.
-load_effect = function(lname, cls)
-  local effect, claims, pure = nil, true, true
-  local c = cls
-  while c do
-    effect = effect or rawget(c, "__effect")
-    if rawget(c, "__claims_archetype") == false then claims = false end
-    if next(c.__fn) or next(c.__states) then pure = false end
-    c = parent_of(c)
-  end
-  if effect then effect_class(lname, effect, claims, pure) end
-end
 
 -- lookup finds a function up the class chain, the current state's table before each level's
 -- default one. Cached per class and state; a miss caches false.
@@ -1207,7 +1187,6 @@ end
 function rt.start_begin()
   clear_hooks()
   add_hook("Resist", { magichit = resist }, true)
-  rt.load_effects()
   starting = { forms = {}, fresh = {} }
 end
 
@@ -1229,31 +1208,7 @@ function rt.actor_value(name, opts)
   __actor_value(name, opts.default or 0.0, opts.kind or "static")
 end
 
--- rt.effect(def) is an effect, in an effects/<name>.lua file that returns it (the name is the file's):
---   form = "Skyrim.esm:012FCD" | editor id  -- the record it stands in for; none makes a Lua form
---   tags = { "magic.fire", "kw.MagicDamageFire" }
---   av = { Health = { capacity = "formula", amount = "formula" } }, caster = { Magicka = {...} }
---   resist = "FrostResist"                  -- the AV that resists it (GetResistance), when tagged hostile
---   stack = "restart" | "add" | "keep"      -- the same caster landing it again from the same source
---   nostack = "Blessing"                    -- a group, across effects: only the strongest runs
---   taper = "1s"                            -- a timed copy goes on this long after d (t runs past d)
---   radius = 320                            -- a tunable's default; a bare name in a formula is one
---   hooks = { magichit = function(e) end }  -- its own hooks, as rt.hook's, for its own landing
---                                           -- (magichit, or the generic hit), after every rt.hook:
---                                           -- return false and it does not start; change the parts
---                                           -- e.m and e.d, and set tunables (e.taken = ...). An
---                                           -- effect never starts another: a spell names all its effects
---   behavior = "magic/cloak"                -- a behavior module (behaviors.odin): its on_land, on_start,
---                                           -- on_tick, on_finish and on_hit run for each copy, with fx
---   script = "Name" | { "Name", Prop = value }  -- a moment script and its properties, or a list of
---                                              -- them; it switches the effect with self:SetActive(bool)
--- AV formulas are per tick, in t, m, d, the tunables and reads by the naming rule
--- (target.av.Health.value, global.GameHour, target:IsSneaking()). Its magichit sees e.m and e.d
--- as the rt.hook's left them, as their parts' values. A <name>.patch.lua returns a function that
--- edits the definition from below it.
-function rt.effect(def) return def end
-
--- rt.ref(name) is the form "File.esm:012FCD" or an editor id names, for a property that holds a form.
+-- rt.ref(name) is the form "File.esm:012FCD", an inklib id or an editor id names, for a property that holds a form.
 rt.ref = __ref
 
 -- rt.global.<Name> is a GLOB's value by editor id: the naming rule's global.<Name>.
@@ -1264,7 +1219,7 @@ rt.global = setmetatable({}, { __index = function(_, name) return global_value(n
 -- it runs only where each tag is on the source, or on the target of a hit; for magichit on the effect or
 -- the target, since a spell has the tags of all its effects. Each kind runs at one engine moment:
 --   magiccost   a spell is cast (part cost, in Magicka)
---   magichit    an effect lands, from any source, before the effect's own hooks (effect; parts m, d)
+--   magichit    an effect lands, from any source, before the effect's own behavior (effect; parts m, d)
 --   meleecost   a melee swing starts (power, bash; part cost, in Stamina)
 --   archcost    a bow or crossbow shot starts (part cost, in Stamina)
 --   meleehit    a melee hit lands, before the combat seam's damage (power, sneak, bash; parts
@@ -1280,8 +1235,9 @@ rt.global = setmetatable({}, { __index = function(_, name) return global_value(n
 -- { add = 0, mult = 1 }; a hook changes add and mult, or gives set, and the engine makes set, else
 -- (value + add) * mult, so hooks' order does not change it. value is the number before the hooks
 -- where the engine has it (magichit's m and d, the costs); the hits' parts are composed in the
--- combat seam. Every kind but armorhit returns false to stop its moment. Hooks run in the order
--- they were added: perks/ first, then mods' by priority. Only inside OnGameLoaded; they last until
+-- combat seam. The actors' perks (worldstate/perk_defs.odin) have changed the parts before the first
+-- hook. Every kind but armorhit returns false to stop its moment. Hooks run in the order they were
+-- added. Only inside OnGameLoaded; they last until
 -- the next new game or load.
 -- resist is the core Resist hook: a hostile effect's power, cut by each resistance of the target
 -- up to its ResistCap. Resist Magic, then the effect's own (GetResistance); a poison's by
@@ -1308,79 +1264,6 @@ function rt.hook(name, def)
   if not game_loading then error("rt.hook outside OnGameLoaded", 2) end
   add_hook(name, def)
 end
-
--- load_defs runs every definition file in a content folder, lowest priority first per name: a full
--- file replaces what is below it, a <name>.patch.lua returns a function that edits it.
-local function load_defs(folder, define)
-  for _, f in ipairs(content_files(folder)) do
-    local def
-    for _, layer in ipairs(f.layers) do
-      local chunk, err = loadfile(layer.path)
-      if not chunk then
-        warn(err)
-      elseif not layer.patch then
-        def = run(layer.path, chunk) or def
-      elseif def then
-        local edit = run(layer.path, chunk)
-        if edit then run(layer.path, edit, def) end
-      else
-        warn(layer.path .. ": patches '" .. f.name .. "', which nothing below it defines")
-      end
-    end
-    if type(def) == "table" then define(f.name, def) end
-  end
-end
-
--- rt.load_effects defines every effect the effects/ folders hold, then every spell, power and item
--- the spells/, powers/ and items/ folders hold (they name effects and spells), for the engine, and
--- adds each perk the perks/ folders hold as the hook of its name.
-function rt.load_effects()
-  load_defs("effects", effect_def)
-  load_defs("spells", spell_def)
-  load_defs("powers", power_def)
-  load_defs("items", item_def)
-  load_defs("perks", function(name, def) add_hook(name, def.hooks or {}) end)
-end
-
--- rt.perk(def) is a perk chain, in a perks/<name>.lua file that returns it (the name is the file's,
--- and the hook's: a mod's rt.hook(name, ...) replaces or removes it):
---   ranks = { "Armsman00", "Armsman20" }     -- the records whose ranks it stands in for, in order
---   hooks = { meleehit = function(h) end, armorhit = function(a) end }  -- as rt.hook's, run before any mod's
--- A hook gates each part on the owner's rank, the chain's first perk read as an actor value
--- (h.actor.av.Armsman00.value). A <name>.patch.lua returns a function that edits it.
-function rt.perk(def) return def end
-
--- rt.spell(def) is a spell, in a spells/<name>.lua file that returns it (the name is the file's):
---   form = "Skyrim.esm:012FCD" | editor id  -- the record it stands in for; none makes a Lua form
---   name = "Firebolt"                        -- what menus show
---   use = "charged" | "held", cost = 41
---   shape = "self" | { "projectile", speed = 2500, range = 10000, radius = 10, burst = 320 }
---     kinds: beam, spray, projectile, aura (magicphys); numbers: range, speed, gravity (1 = world),
---     radius, spread (degrees), burst (the aura's radius where it lands), lasts ("3s"), follow, anchor,
---     place (it lands where it strikes, actor or not: its effects run on a marker there; a rune's
---     effect makes an rt.zone at its target, a wall's is Spawn Hazard)
---   tags = { "tier.apprentice", "enchantment" }  -- for spell-level numbers (cost, tier)
---   applies = { { "FireDamage", m = 25, d = "3s", area = 15, hits = "direct" }, ... }
--- A spell is data: it names every effect it applies, and effects hold the logic. d is "3s", "20tk"
--- (ticks) or seconds. A <name>.patch.lua returns a function that edits the definition from below.
-function rt.spell(def) return def end
-
--- rt.power(def) is a lesser power, a power or a shout, in a powers/<name>.lua file that returns it:
---   form, name, shape                        -- as rt.spell
---   applies = {...}, cooldown = "24h"        -- one word; "24h" game hours, "15s" real seconds,
---                                            -- none for a lesser power
---   words = { { applies = {...}, cooldown = "15s" }, ... }  -- a shout's words, in order
---   cooldown_av = "Voice"                    -- the timer AV its cooldowns run on (default: its name)
---   cooldown_mult = "ShoutRecoveryMult"      -- an AV multiplying each cooldown
-function rt.power(def) return def end
-
--- rt.item(def) says what using an item does, in an items/<name>.lua file that returns it:
---   form = "Skyrim.esm:03EADE"               -- the item's record (model, name, weight, value): required
---   use = "inventory" | "hand"               -- default: hand for a scroll, else inventory
---   applies = { { "AlchRestoreHealth", m = 50 } }  -- inventory: used up, applied to the user
---   casts = "Firebolt"                       -- hand: each cast of it uses one up, no Magicka
---   tags = { "poison" }                      -- a poison coats the held weapon instead (weapon-poison)
-function rt.item(def) return def end
 
 -- rt.faction(name, def) makes a faction at runtime, or gets the one called `name` unchanged. It is
 -- game state from then on, saved whole; change it through the Faction natives. def may hold:

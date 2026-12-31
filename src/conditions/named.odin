@@ -325,7 +325,7 @@ put_leaf :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
 		case "op":
 			leaf.op, ok = read_enum(&esm.CONDITION_OP_NAMES, field)
 		case "value":
-			leaf.value, ok = read_number(field)
+			leaf.value, ok = ink.number(field)
 		case "global":
 			leaf.global, ok = read_form(c.resolver, field)
 			leaf.flags += {.Use_Global}
@@ -395,16 +395,6 @@ read_enum :: proc(names: ^[$E]string, val: ^ink.Value) -> (e: E, ok: bool) {
 		if name == text {return member, true}
 	}
 	return
-}
-
-// read_number takes both number types: ink.decimal refuses an integer value.
-@(private = "file")
-read_number :: proc(val: ^ink.Value) -> (number: f32, ok: bool) {
-	whole: i64
-	if ink.integer(val, &whole) == .Done {return f32(whole), true}
-	decimal: f64
-	ok = ink.decimal(val, &decimal) == .Done
-	return f32(decimal), ok
 }
 
 @(private = "file")

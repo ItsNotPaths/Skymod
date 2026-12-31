@@ -1,16 +1,14 @@
 package worldstate
 
-import "core:log"
-import "core:slice"
+import "core:math"
 import "core:strings"
 import "../formats/esm"
 import "../formid"
-import "../formula"
 import "../gamedb"
 
-// Active_Effect is one scripted magic effect on a target (mydocs/script-api.md section 3). Its script
-// instance keys on the effect handle, and its class's __effect terms change the target's actor
-// values. The instance lingers after the effect ends while its state still ticks.
+// Active_Effect is one magic effect on a target (mydocs/script-api.md section 3). Its Stat_Mods change
+// actor values, and its script instance keys on the effect handle. The instance lingers after the effect
+// ends while its state still ticks.
 Active_Effect :: struct {
 	effect, spell, target, caster: Form_ID,
 	lasts:     bool, // an ability or constant effect: until removed
@@ -20,11 +18,9 @@ Active_Effect :: struct {
 	item:      int,  // its entry in the source's effect list (gamedb.effect_items_of)
 	inactive:  bool, // its entry's conditions fail now: it runs on, changing nothing
 	elapsed:   f32,
-	applied:   bool, // its amount terms have run once
+	applied:   bool, // its amount mods have run once
 	ended:     bool, // OnEffectFinish is due or sent
 	finished:  bool, // OnEffectFinish sent
-	motion:    Effect_Motion `cbor:"-"`, // a cache of effect_motion; not saved, so a mod update reaches old saves
-	tunables:  [MAX_TUNABLES]f32, // its definition's tunables as it landed (Effect_Def.tunables order)
 	phase:     Effect_Phase, // how far its behavior callbacks have run
 	landed:    i32 `cbor:"-"`, // the VM's handle of the fx.state its landing wrote, until it starts; 0 none
 }
@@ -62,13 +58,6 @@ free_fx_fields :: proc(fields: [dynamic]FX_Field) {
 	delete(fields)
 }
 
-// Effect_Motion is whether an effect's amount terms still change with time (effect_motion).
-Effect_Motion :: enum u8 {
-	Unknown,
-	Still,
-	Moving,
-}
-
 // start_effect adds an effect on `target` and returns its handle; the VM gives it its script and
 // sends OnMagicEffectApply and OnEffectStart (slua.sync_refs).
 start_effect :: proc(ws: ^World_State, e: Active_Effect) -> Form_ID {
@@ -89,161 +78,85 @@ end_effect :: proc(ws: ^World_State, h: Form_ID) {
 	release(ws, h)
 }
 
-// advance_effect runs an effect's clock on by `dt`. Each amount term adds what its running total
-// gained since the last tick (all of it on the first); a timed effect ends at its duration.
+// advance_effect runs an effect's clock on by `dt`. Each amount mod adds what its running total gained since
+// the last tick (all of it on the first); a timed effect ends at its duration.
 // `hurt`: it took Health from its target this tick.
+// (hole absorb-cap :tags magic :sev polish) Absorb gives the caster the full amount even when the target had less; the CK says "by the amount of damage done". Wanted: av_gain returns what it changed after clamping, and the caster half takes that.
 advance_effect :: proc(ws: ^World_State, db: ^gamedb.DB, h: Form_ID, dt: f32) -> (hurt: bool) {
 	e := &ws.effects[h]
 	if e.ended {return}
-	t0 := e.elapsed
+	before := e.elapsed
 	e.elapsed += dt
-	if e.motion == .Unknown {e.motion = effect_motion(ws, db, e^)}
-	if !e.applied || e.motion == .Moving { // once applied, a still effect's gains are all zero
-		for term in effect_terms_of(ws, db, e^) {
-			if term.knob != .Amount || e.inactive {continue}
-			av, ok := term_av(ws, db, e^, term)
-			if !ok {continue}
-			gain := term_value(ws, db, term, e^, e.elapsed)
-			if e.applied {gain -= term_value(ws, db, term, e^, t0)}
-			av_gain(ws, db, e.caster if term.on_caster else e.target, av, f32(gain))
-			hurt ||= !term.on_caster && av == "Health" && gain < 0
+	still := e.applied && !e.lasts && e.duration <= 0 && e.taper <= 0
+	if !still && !e.inactive {
+		buf: [2]Stat_Mod
+		for m in effect_mods(ws, db, e.effect, &buf) {
+			if is_held(m, e.lasts) {continue}
+			av := av_name(ws, m.stat) or_continue
+			gain := stat_total(m, e^, e.elapsed)
+			if e.applied {gain -= stat_total(m, e^, before)}
+			if gain == 0 {continue}
+			av_gain(ws, db, e.caster if m.on_caster else e.target, av, f32(gain))
+			hurt ||= !m.on_caster && av == "Health" && gain < 0
 		}
-		e.applied = true
 	}
+	e.applied = true
 	if !e.lasts && e.elapsed >= e.duration + e.taper {end_effect(ws, h)}
 	return
 }
 
-// av_live is what the running effects on `actor` hold on `av`'s capacity now. A term may read the
-// AV it feeds (Fortify Health by 10% of Health); past iEffectRecursionDepth such a read gets the AV
-// without the terms still being summed.
+// av_live is what the running effects on `actor` hold on `av`'s capacity now.
 av_live :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID, av: string) -> f32 {
-	key := AV_Sum{actor, av}
-	if slice.count(ws.summing[:], key) >= int(gamedb.setting_int(db, "iEffectRecursionDepth", 1)) {
-		if !ws.loop_warned[av] {
-			ws.loop_warned[strings.clone(av)] = true
-			log.warnf("effect formula: %s reads itself through the effects %X; the read stops at iEffectRecursionDepth", av, effect_forms(ws, actor))
-		}
-		return 0
-	}
-	append(&ws.summing, key)
-	defer pop(&ws.summing)
 	sum: f64
 	for h in effects_on(ws, actor) {
 		e := ws.effects[h]
 		if e.ended || e.inactive {continue}
-		for term in effect_terms_of(ws, db, e) {
-			name, ok := term_av(ws, db, e, term)
-			if term.knob == .Capacity && !term.on_caster && ok && name == av {sum += term_value(ws, db, term, e, e.elapsed)}
+		buf: [2]Stat_Mod
+		for m in effect_mods(ws, db, e.effect, &buf) {
+			if m.on_caster || !is_held(m, e.lasts) {continue}
+			if name, ok := av_name(ws, m.stat); ok && name == av {sum += stat_power(m, e)}
 		}
 	}
 	return f32(sum)
 }
 
-// AV_Sum is an actor value av_live is summing.
-AV_Sum :: struct {
-	actor: Form_ID,
-	av:    string,
+// effect_mods is what an effect does to actor values: its definition's mods, or its MGEF's in `buf`.
+@(private)
+effect_mods :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID, buf: ^[2]Stat_Mod) -> []Stat_Mod {
+	if d, ok := ws.content.effect_defs[effect]; ok {return d.mods}
+	mgef := gamedb.magic_effect_of(db, effect) or_else {}
+	n: int
+	buf^, n = esm.effect_stat_mods(mgef.info)
+	return buf[:n]
 }
 
-// effect_forms lists the MGEFs running on `actor`, for a warning.
+// is_held reports whether a mod sits on its stat's capacity while its effect runs, not on the amount.
+// (hole ability-value-modifier :tags magic :sev polish) a lasting Value Modifier without Recover (VampireAbSkills02) is held like a fortify; the CK says an unrecovered one applies every second, which for an ability would never stop. Unsourced either way.
 @(private)
-effect_forms :: proc(ws: ^World_State, actor: Form_ID) -> []Form_ID {
-	out := make([dynamic]Form_ID, context.temp_allocator)
-	for h in effects_on(ws, actor) {append(&out, ws.effects[h].effect)}
-	return out[:]
+is_held :: proc(m: Stat_Mod, lasts: bool) -> bool {
+	return m.knob == .Capacity || m.knob == .Auto && (m.recover || lasts)
 }
 
-// term_value is a term's formula at `t` seconds in (EFFECT_VARS); a timed effect's t stops at its end.
+// stat_power is a mod's signed strength: what it holds, what it does at once, or what it does each second.
 @(private)
-term_value :: proc(ws: ^World_State, db: ^gamedb.DB, term: Effect_Term, e: Active_Effect, t: f32) -> f64 {
-	t := t if e.lasts else min(t, e.duration + e.taper)
-	vars := term_vars(db, e, t)
-	e := e
-	reads := Effect_Read{ws, db, e.caster, e.target, e.tunables[:]}
-	return formula.eval(term.f, vars[:], {&reads, effect_read})
+stat_power :: proc(m: Stat_Mod, e: Active_Effect) -> f64 {
+	power := f64(m.flat) + f64(m.scale) * f64(e.magnitude)
+	return -power if m.detrimental else power
 }
 
-// effect_motion is .Moving when any amount term can change with t, given the effect's magnitude,
-// duration and MGEF (formula.varies); a lasting Value Modifier's is still.
+// stat_total is what an amount mod has moved `t` seconds in: its power at once with no duration, else its
+// power each second for the duration and then along its taper, which ends at taper_duration.
 @(private)
-effect_motion :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect) -> Effect_Motion {
-	vars := term_vars(db, e, 0)
-	for term in effect_terms_of(ws, db, e) {
-		if term.knob == .Amount && formula.varies(term.f, 0, vars[:]) {return .Moving}
+stat_total :: proc(m: Stat_Mod, e: Active_Effect, t: f32) -> f64 {
+	power, t, d := stat_power(m, e), f64(t), f64(e.duration)
+	if e.lasts {return power * t}
+	total := power if d <= 0 else power * min(t, d)
+	if m.taper_duration > 0 {
+		td, slope := f64(m.taper_duration), f64(m.taper_curve) + 1
+		left := 1 - clamp(t - max(d, 0), 0, min(td, f64(e.taper))) / td
+		total += power * f64(m.taper_weight) * td / slope * (1 - math.pow(left, slope))
 	}
-	return .Still
-}
-
-// term_vars are the values of EFFECT_VARS for `e` at `t`.
-@(private)
-term_vars :: proc(db: ^gamedb.DB, e: Active_Effect, t: f32) -> [len(EFFECT_VARS_ARRAY)]f64 {
-	mgef, _ := gamedb.magic_effect_of(db, e.effect)
-	info := mgef.info
-	held := e.lasts || info.flags & esm.MGEF_RECOVER != 0
-	sign: f64 = -1 if info.flags & esm.MGEF_DETRIMENTAL != 0 else 1
-	return {f64(t), f64(e.magnitude), f64(e.duration), 1 if held else 0, sign, f64(info.second_av_weight), f64(info.taper_weight), f64(info.taper_curve), f64(info.taper_duration)}
-}
-
-// term_av is the actor value a term moves: its own, or the MGEF's for a slot.
-@(private)
-term_av :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect, term: Effect_Term) -> (string, bool) {
-	index: i32
-	switch term.av {
-	case "primary", "secondary":
-		mgef, _ := gamedb.magic_effect_of(db, e.effect)
-		index = mgef.info.primary_av if term.av == "primary" else mgef.info.second_av
-	case:
-		return av_name(ws, term.av)
-	}
-	if index < 0 || int(index) >= len(esm.AV_NAMES) {return "", false}
-	return esm.AV_NAMES[index], true
-}
-
-// effect_classes is the script classes an effect runs (lower case): its definition's scripts, or its
-// MGEF's scripts, then its archetype's class unless one of them claims the effect (defines __effect).
-effect_classes :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> []string {
-	out := make([dynamic]string, context.temp_allocator)
-	if d, ok := ws.content.effect_defs[effect]; ok { // a definition has no archetype
-		for s in d.scripts {append(&out, strings.to_lower(s.name, context.temp_allocator))}
-		return out[:]
-	}
-	claimed := false
-	for s in gamedb.form_scripts(db, effect) {
-		name := strings.to_lower(s.name, context.temp_allocator)
-		append(&out, name)
-		if c, ok := ws.content.effect_classes[name]; ok && c.claims {claimed = true}
-	}
-	mgef, _ := gamedb.magic_effect_of(db, effect)
-	if arch := gamedb.archetype_class(mgef.info.archetype); arch != "" && !claimed {append(&out, arch)}
-	return out[:]
-}
-
-// effect_terms_of is an effect's definition's terms, or the __effect terms of its classes, once
-// they loaded. The terms share
-// their classes' formulas.
-@(private)
-effect_terms_of :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect) -> []Effect_Term {
-	if d, ok := ws.content.effect_defs[e.effect]; ok {return d.terms[:]}
-	if terms, ok := ws.content.effect_terms[e.effect]; ok {return terms}
-	out := make([dynamic]Effect_Term)
-	for name in effect_classes(ws, db, e.effect) {
-		if c, ok := ws.content.effect_classes[name]; ok {append(&out, ..c.terms[:])}
-	}
-	ws.content.effect_terms[e.effect] = out[:]
-	return out[:]
-}
-
-@(private)
-forget_effect_terms :: proc(ws: ^World_State) {
-	clear_effect_terms(&ws.content)
-	for _, &e in ws.effects {e.motion = .Unknown}
-}
-
-@(private)
-clear_effect_terms :: proc(c: ^Content_DB) {
-	for _, terms in c.effect_terms {delete(terms)}
-	clear(&c.effect_terms)
+	return total
 }
 
 // remove_effect drops an ended effect whose instance has stopped ticking.
@@ -301,65 +214,4 @@ effect_has_keyword :: proc(ws: ^World_State, db: ^gamedb.DB, effect, keyword: Fo
 index_effect :: proc(ws: ^World_State, h, target: Form_ID) {
 	if target not_in ws.effects_on {ws.effects_on[target] = make([dynamic]Form_ID)}
 	append(&ws.effects_on[target], h)
-}
-
-// Effect_Class is what the engine keeps of a script class that defines __effect: its terms, and
-// whether it needs no instance (pure: no functions anywhere in its chain), so the engine runs it
-// alone.
-Effect_Class :: struct {
-	terms:  [dynamic]Effect_Term,
-	claims: bool, // it stands in for its MGEF's archetype (the default; __claims_archetype = false opts out)
-	pure:   bool,
-}
-
-// Effect_Term is one formula of a class's __effect table, over EFFECT_VARS.
-Effect_Term :: struct {
-	av:        string, // owned: an actor value's name, or the slot "primary" / "secondary"
-	knob:      Knob,
-	f:         formula.Formula,
-	on_caster: bool, // from the table's `caster` part (Absorb's other half); amount only
-}
-
-// EFFECT_VARS: seconds since start, magnitude, duration, 1 when held (Recover or lasting), -1 when
-// Detrimental else 1, the dual weight, and the taper's weight, curve and duration.
-EFFECT_VARS_ARRAY := [?]string{"t", "m", "d", "held", "sign", "w", "tw", "tc", "td"}
-EFFECT_VARS := EFFECT_VARS_ARRAY[:]
-
-// Effect_Src is one uncompiled term: `src` is its formula string.
-Effect_Src :: struct {
-	av:        string,
-	knob:      Knob,
-	src:       string,
-	on_caster: bool,
-}
-
-// set_effect_class compiles a class's __effect table when the class loads. A bad formula warns and
-// drops only its term.
-set_effect_class :: proc(ws: ^World_State, db: ^gamedb.DB, class: string, srcs: []Effect_Src, claims, pure: bool) {
-	forget_effect_terms(ws)
-	c := Effect_Class{terms = make([dynamic]Effect_Term), claims = claims, pure = pure}
-	for s in srcs {
-		bind := Def_Bind{ws, db, nil}
-		f, err := formula.compile(s.src, EFFECT_VARS, binder = {&bind, effect_bind})
-		if err != "" {
-			log.warnf("script: %s.__effect %s.%v = %q: %s (variables %v)", class, s.av, s.knob, s.src, err, EFFECT_VARS)
-			continue
-		}
-		append(&c.terms, Effect_Term{av = strings.clone(s.av), knob = s.knob, f = f, on_caster = s.on_caster})
-	}
-	if old, ok := &ws.content.effect_classes[class]; ok {
-		free_effect_class(old)
-		old^ = c
-		return
-	}
-	ws.content.effect_classes[strings.clone(class)] = c
-}
-
-@(private)
-free_effect_class :: proc(c: ^Effect_Class) {
-	for &t in c.terms {
-		delete(t.av)
-		formula.destroy(&t.f)
-	}
-	delete(c.terms)
 }
