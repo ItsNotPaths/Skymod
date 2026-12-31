@@ -71,7 +71,7 @@ SWING_EVERY :: f32(1.5) // seconds between a stand-in fighter's swings (guess)
 FAR :: f32(1e9) // the distance to an actor not loaded
 
 // (hole hit-model :tags (combat unclaimed) :sev gap ) the built-in hit is flat weapon damage in reach: no swing arc, block, power attack, stagger or sneak multiplier.
-// (hole combat-brain :tags (ai combat unclaimed) :sev gap :needs (actor-states)) the brain is a stand-in: close, swing in reach, flee on low confidence, and it can only answer a State and a target. Wanted: real tactics (block, dodge, ranged, spells, groups) from someone who knows combat AI; its actions (a swing, a block, a mod's dodge roll) are actor states it asks the actor-state model for, a new Fight field under a new VERSION.
+// (hole combat-brain :tags (ai combat unclaimed) :sev gap) the brain is a stand-in: close, swing in reach, flee on low confidence, and it can only answer a State and a target. Wanted: real tactics (block, dodge, ranged, spells, groups) from someone who knows combat AI; its actions (a swing, a block, a mod's dodge roll) are actor states it asks the actor-state model for, a new Fight field under a new VERSION.
 tick_builtin :: proc "c" (inp: ^Input) {
 	for f in plugin.items(inp.fighters) {
 		c := next(inp, f)

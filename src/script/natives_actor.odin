@@ -123,7 +123,7 @@ damage_health :: proc(c: ^Call, actor: Form_ID, amount: f32, attacker: Form_ID) 
 	check_death(c, actor, worldstate.cause(c.ws, attacker))
 }
 
-// (hole bleedout :tags (combat unclaimed) :sev gap :needs (actor-states)) an essential actor at 0 Health stands on with no bleedout: fBleedoutDefault 0.15, fBleedoutMin 5, fBleedoutRate 15 and fBleedoutRecover 0.05 are unread, and AllowBleedoutDialogue has nothing to allow.
+// (hole bleedout :tags (combat unclaimed) :sev gap) an essential actor at 0 Health stands on with no bleedout: fBleedoutDefault 0.15, fBleedoutMin 5, fBleedoutRate 15 and fBleedoutRecover 0.05 are unread, and AllowBleedoutDialogue has nothing to allow.
 // check_death kills an actor at 0 Health, unless essential, protected (protected dies only to the
 // player) or its kill is deferred. Every way Health drops ends here.
 check_death :: proc(c: ^Call, actor: Form_ID, attacker: Form_ID) {

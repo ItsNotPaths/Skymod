@@ -3,7 +3,7 @@ package script
 // Casting: an actor uses the spell in one of its hands. Rudimentary for now: its cost is paid up
 // front, a Self spell hits the caster and any other goes to `target` through cast_spell.
 // (hole cast-animation :tags (magic animation unclaimed) :sev gap :needs (animation)) casting is instant: no charge and release from the cast clip.
-// (hole spell-use :tags (magic unclaimed) :sev gap :needs (actor-states magic-records world-bodies)) one way to use a spell: pay its SPIT cost at once. Wanted: unified Use -> Delivery -> Payload pipeline (tap, charge, hold, words; cost on any AV such as Magicka, Charge or Voice cooldown) so spells, powers, shouts, scrolls and staves run one path. Leaning (proposed 2026-09-30, not confirmed): a caster asks once for a Cast state (hand, spell); the state owns the timing, a charged spell releasing itself when charged (AI) or on button-up (player; early is a cancel), a held one draining until asked to leave; ai.proc_use_magic then asks for that state instead of an instant cast, CastTimeMin/Max (inputs 4, 5) as the hold time.
+// (hole spell-use :tags (magic unclaimed) :sev gap :needs (magic-records)) one way to use a spell: pay its SPIT cost at once. Wanted: unified Use -> Delivery -> Payload pipeline (tap, charge, hold, words; cost on any AV such as Magicka, Charge or Voice cooldown) so spells, powers, shouts, scrolls and staves run one path. Leaning (proposed 2026-09-30, not confirmed): a caster asks once for a Cast state (hand, spell); the state owns the timing, a charged spell releasing itself when charged (AI) or on button-up (player; early is a cancel), a held one draining until asked to leave; ai.proc_use_magic then asks for that state instead of an instant cast, CastTimeMin/Max (inputs 4, 5) as the hold time.
 // (hole concentration :tags (magic unclaimed) :sev gap :needs (spell-use)) no held cast: a concentration spell should drain its cost while held and re-apply its effects once a second to what its shape touches, restarting the running copy.
 // (hole dual-cast :tags (magic unclaimed) :sev gap :needs (spell-use)) no dual cast: both hands on one spell, a Can Dual Cast perk per school, fMagicDualCastingEffectivenessBase 2.2, CostMult 2.8, not with the No Dual Cast Modifications flag.
 
@@ -16,7 +16,7 @@ import "../worldstate"
 // (hole noise-record-levels :tags (ai audio magic combat) :sev polish) every cast and hit makes a Normal noise: the MGEF Casting Sound Level and the WEAP Sound Level are not read.
 // cast_hand casts the spell `caster` holds in `hand` at `target` (0 = nothing under the aim).
 // False when the hand holds no castable spell or the caster cannot pay.
-// (hole cast-facing :tags (magic ai unclaimed) :sev gap :needs (actor-states)) a cast lands whichever way the caster faces: nothing holds a cast until the caster turns to its target within an angle, so an NPC casts sideways or behind it. A cast state's rule, not a visual one.
+// (hole cast-facing :tags (magic ai unclaimed) :sev gap) a cast lands whichever way the caster faces: nothing holds a cast until the caster turns to its target within an angle, so an NPC casts sideways or behind it. A cast state's rule, not a visual one.
 // (hole item-charge :tags (magic combat unclaimed) :sev gap :needs (spell-use)) a staff cannot cast (a WEAP, so spell_of misses), and no enchanted item has charge: ENCH charge_amount is unused, nothing drains it on use and RightItemCharge/LeftItemCharge read nothing.
 cast_hand :: proc(c: ^Call, caster: Form_ID, hand: gamedb.Slot, target: Form_ID) -> bool {
 	held := worldstate.in_slot(c.ws, c.db, caster, hand)
@@ -52,7 +52,7 @@ cast_hand :: proc(c: ^Call, caster: Form_ID, hand: gamedb.Slot, target: Form_ID)
 // use_power uses `words` words of a defined power or shout at `target` (0 = nothing under the aim):
 // a self-shaped one hits `caster`. False while it cools down.
 // (hole shouts :tags (magic input player unclaimed) :sev gap) nothing uses the Voice slot: no Shout action or hold to charge more words (tap for one, hold for more, up to the unlocked words), no SetVoiceRecoveryTime/GetVoiceRecoveryTime on the Voice timer AV, no GetCurrentShoutVariation, and record SHOUs and powers are not defined powers yet.
-// (hole power-bodies :tags (magic unclaimed) :sev gap :needs (world-bodies)) a power or shout lands on its target at once: it does not go through world-bodies, so a shout has no cone.
+// (hole power-bodies :tags (magic unclaimed) :sev gap) a power or shout lands on its target at once: it does not go through world-bodies, so a shout has no cone.
 use_power :: proc(c: ^Call, caster, power: Form_ID, words: int, target: Form_ID) -> bool {
 	entries := worldstate.power_word(c.ws, c.db, caster, power, words) or_return
 	hit := caster if c.ws.content.power_defs[power].shape == "self" else target

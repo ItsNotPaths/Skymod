@@ -95,7 +95,7 @@ Block_Info :: struct {
 }
 
 // (hole prop-node-poses :tags (threading animation physics unclaimed) :sev gap :needs (animation)) a prop whose collision moves (gate, lever, drawbridge through PlayAnimation) needs node poses driven on the sim and published; the snapshot's Poses are whole bodies only. A decorative loop (windmill, banner) may run on main alone.
-// (hole idle-graph :tags (animation unclaimed) :sev gap :needs (actor-states)) IDLE and ANIO are decoded by nothing, so no idle or furniture action can be chosen.
+// (hole idle-graph :tags (animation unclaimed) :sev gap) IDLE and ANIO are decoded by nothing, so no idle or furniture action can be chosen.
 // (hole animation :tags (animation unclaimed) :sev blocker :needs (hkx-porter skinned-pipeline)) node transforms are read once and baked — no skeleton, no clip sampling, nothing plays a .hkx. Actors T-pose and every animated prop is frozen.
 @(private)
 walk_node :: proc(
