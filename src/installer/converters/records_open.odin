@@ -1,7 +1,7 @@
 package converters
 
-// Opens the records of every mod as one merged inklib state: those of BOOT_KINDS for gamedb.load_boot_records
-// and worldstate.load_magic, or all of them (open_full_records) for gamedb.load_world_cells too.
+// Opens the records of every mod as one merged inklib state, for gamedb.load_all_records and
+// worldstate.load_magic.
 
 import "core:log"
 import "core:mem"
@@ -13,10 +13,12 @@ import ink "../../inklib/bindings"
 
 // Loaded_Records holds the state, and the plugin form ("File.esm:012FCD") behind each imported id.
 Loaded_Records :: struct {
-	state:  ^ink.State,
-	forms:  map[string]string, // views into texts
-	texts:  [dynamic][]u8, // what `forms` points into
-	memory: []u8,
+	state:       ^ink.State,
+	forms:       map[string]string, // views into texts
+	texts:       [dynamic][]u8, // what `forms` points into
+	blobs_roots: []string, // the records folders (gamedb.load_all_records)
+	memory:      []u8,
+	allocator:   mem.Allocator, // of everything here: the loader thread has its own
 }
 
 @(private = "file")
@@ -26,25 +28,19 @@ Mod_File :: struct {
 	place: u32, // its plugin's place in the load order; an authored mod comes after every plugin
 }
 
-// open_records merges the mods of `dirs` (records folders, lowest priority first). A folder that the importer
-// wrote gives the files of its BOOT_DIR, for the plugins in `order` (lower-case file name -> place in the load order);
-// any other gives its own .json files.
-open_records :: proc(dirs: []string, order: map[string]u32) -> (m: Loaded_Records, ok: bool) {return open_mods(dirs, order, BOOT_DIR)}
-
-// open_full_records is open_records with every record of the plugins.
-open_full_records :: proc(dirs: []string, order: map[string]u32) -> (m: Loaded_Records, ok: bool) {return open_mods(dirs, order, "")}
-
-// open_mods: `part` is the folder, in a folder that the importer wrote, to read the plugins' mods from.
-@(private = "file")
-open_mods :: proc(dirs: []string, order: map[string]u32, part: string) -> (m: Loaded_Records, ok: bool) {
+// open_records merges the mods of `dirs` (records folders, lowest priority first). A mod with a <mod>.ids is
+// an imported plugin: it loads when `order` (lower-case file name -> place in the load order) has the plugin.
+// A mod with only a <mod>.json is authored, and loads after every plugin.
+open_records :: proc(dirs: []string, order: map[string]u32) -> (m: Loaded_Records, ok: bool) {
 	mods := make([dynamic]Mod_File, context.temp_allocator)
 	defer for mod in mods {delete(mod.text)} // the state holds its own copy
-	for dir in dirs {
-		boot, _ := filepath.join({dir, BOOT_DIR}, context.temp_allocator)
-		is_imported := os.is_dir(boot)
-		from, _ := filepath.join({dir, part}, context.temp_allocator)
-		add_mods(&m, from if is_imported else dir, is_imported, order, &mods)
+	m.allocator = context.allocator
+	m.blobs_roots = make([]string, len(dirs))
+	for dir, i in dirs {
+		m.blobs_roots[i] = strings.clone(dir)
+		add_mods(&m, dir, order, &mods)
 	}
+	warn_missing(order, mods[:])
 	slice.stable_sort_by(mods[:], proc(a, b: Mod_File) -> bool {return a.place < b.place})
 	if !merge_mods(&m, mods[:]) {
 		close_records(&m)
@@ -54,66 +50,81 @@ open_mods :: proc(dirs: []string, order: map[string]u32, part: string) -> (m: Lo
 }
 
 close_records :: proc(m: ^Loaded_Records) {
+	if m.allocator.procedure == nil {return}
+	context.allocator = m.allocator
 	for t in m.texts {delete(t)}
 	delete(m.texts)
 	delete(m.forms)
+	for root in m.blobs_roots {delete(root)}
+	delete(m.blobs_roots)
 	mem.free_bytes(m.memory)
 	m^ = {}
 }
 
 @(private = "file")
-add_mods :: proc(m: ^Loaded_Records, dir: string, imported: bool, order: map[string]u32, mods: ^[dynamic]Mod_File) {
+warn_missing :: proc(order: map[string]u32, mods: []Mod_File) {
+	next: for plugin, place in order {
+		for mod in mods {if mod.place == place {continue next}}
+		log.warnf("records: %s is not imported, so its records are not in the game", plugin)
+	}
+}
+
+@(private = "file")
+add_mods :: proc(m: ^Loaded_Records, dir: string, order: map[string]u32, mods: ^[dynamic]Mod_File) {
 	infos, _ := os.read_all_directory_by_path(dir, context.temp_allocator)
 	slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {return a.name < b.name})
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ".json") {continue}
 		mod := Mod_File{name = strings.trim_suffix(fi.name, ".json"), place = max(u32)}
-		if imported {
-			plugin := read_forms(m, dir, mod.name) or_continue
-			mod.place = order[strings.to_lower(plugin, context.temp_allocator)] or_continue // its plugin is off
+		ids := strings.concatenate({strings.trim_suffix(fi.fullpath, ".json"), ".ids"}, context.temp_allocator)
+		ids_data: []u8
+		if os.exists(ids) {
+			ids_data = read_file(ids) or_continue
+			rest := string(ids_data)
+			plugin, _ := strings.split_lines_iterator(&rest)
+			place, active := order[strings.to_lower(plugin, context.temp_allocator)]
+			if !active || plugin == "" || strings.contains_rune(plugin, '\t') {
+				delete(ids_data)
+				continue
+			}
+			mod.place = place
 		}
-		mod.text = read_file(fi.fullpath) or_continue
+		text, ok := read_file(fi.fullpath)
+		if !ok {
+			delete(ids_data)
+			continue
+		}
+		if ids_data != nil {add_forms(m, ids_data)}
+		mod.text = text
 		append(mods, mod)
 	}
 }
 
-// read_forms adds the forms of an imported mod, from its .forms or else from its .ids, and gives its plugin.
+// add_forms records the forms of an active imported mod from its .ids bytes.
 @(private = "file")
-read_forms :: proc(m: ^Loaded_Records, dir, mod: string) -> (plugin: string, ok: bool) {
-	path :: proc(dir, mod, ext: string) -> string {
-		p, _ := filepath.join({dir, strings.concatenate({mod, ext}, context.temp_allocator)}, context.temp_allocator)
-		return p
-	}
-	if named := path(dir, mod, ".forms"); os.exists(named) {
-		text := read_file(named) or_return
-		append(&m.texts, text)
-		rest := string(text)
-		plugin, _ = strings.split_lines_iterator(&rest)
-		for line in strings.split_lines_iterator(&rest) {
-			id, _, form := strings.partition(line, "\t")
-			m.forms[id] = form
-		}
-		return plugin, true
-	}
-	text := read_file(path(dir, mod, ".ids")) or_return
+add_forms :: proc(m: ^Loaded_Records, text: []u8) {
 	append(&m.texts, text)
 	rest := string(text)
-	plugin, _ = strings.split_lines_iterator(&rest)
+	plugin, _ := strings.split_lines_iterator(&rest)
 	lines := rest
 	bytes := 0
-	for _ in strings.split_lines_iterator(&lines) {bytes += len(plugin) + len(":012FCD")}
+	for line in strings.split_lines_iterator(&lines) {
+		hex, _, named := strings.partition(line, "\t")
+		_, _, id := strings.partition(named, "\t")
+		if id != "" {bytes += len(plugin) + 1 + len(hex)}
+	}
 	b := strings.builder_make(0, bytes)
 	for line in strings.split_lines_iterator(&rest) {
 		hex, _, named := strings.partition(line, "\t")
 		_, _, id := strings.partition(named, "\t")
+		if id == "" {continue}
 		at := strings.builder_len(b)
 		strings.write_string(&b, plugin)
 		strings.write_byte(&b, ':')
 		strings.write_string(&b, hex)
-		m.forms[id] = strings.to_string(b)[at:] // the builder never grows
+		m.forms[id] = strings.to_string(b)[at:] // exact capacity: the builder never grows
 	}
 	append(&m.texts, b.buf[:])
-	return plugin, true
 }
 
 @(private = "file")
@@ -136,6 +147,7 @@ merge_mods :: proc(m: ^Loaded_Records, mods: []Mod_File) -> bool {
 	cap := u32(records + 1024)
 	cfg := rpg_ink_config(cap, cap, uint(max(largest + 1, 1 * mem.Megabyte)))
 	for room := bytes * 8 + 4 * mem.Megabyte;; room *= 2 {
+		m.state = nil
 		mem.free_bytes(m.memory)
 		err: mem.Allocator_Error
 		m.memory, err = mem.alloc_bytes(int(ink.state_size(&cfg)) + room, 16)
@@ -178,6 +190,7 @@ open_state :: proc(m: ^Loaded_Records, cfg: ^ink.Config, mods: []Mod_File) -> in
 // report logs the problems inklib found; false, for a state that cannot be used.
 @(private = "file")
 report :: proc(m: ^Loaded_Records) -> bool {
+	if m.state == nil {return false}
 	n: u32
 	ink.problem_count(m.state, &n)
 	for i in 0 ..< n {

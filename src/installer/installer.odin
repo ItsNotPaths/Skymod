@@ -28,7 +28,7 @@ SCRIPTS_DIR    :: "scripts"      // a mod's scripts folder: <mod>/scripts/<name>
 AUDIO_MOD      :: "baseaudio"    // <base>/content/baseaudio — the content mod holding converted game audio
 UI_MOD         :: "baseui"       // <base>/content/baseui — the content mod holding our UI and its vanilla art
 RECORDS_MOD    :: "baserecords"  // <base>/content/baserecords — the content mod holding the plugins as inklib mods
-RECORDS_DIR    :: "records"      // a mod's records folder: <mod>/records/<name>.json, its .ids, blobs/ and boot/ (what the game opens at start)
+RECORDS_DIR    :: "records"      // a mod's records folder: <mod>/records/<name>.json; an imported plugin has a <name>.ids and blobs/<name>/ too
 BETHASSETS_DIR :: "bethassets"   // a content mod's VFS-mounted asset root
 MANIFEST       :: "manifest.txt" // <base>/content/manifest.txt — the boot gate marker
 Progress       :: converters.Progress
@@ -37,7 +37,7 @@ progress_read  :: converters.progress_read
 SCRIPTS_VERSION :: 4
 AUDIO_VERSION   :: 4
 UI_VERSION      :: 1
-RECORDS_VERSION :: 5
+RECORDS_VERSION :: 6
 
 // Part is a converted piece of the install. Each has its own key in the manifest; a part whose key
 // changed runs again alone, and the others keep their output.
@@ -185,7 +185,7 @@ install :: proc(source, base: string, progress: ^Progress = nil) -> bool {
 		log.infof("installer: extracted %d UI file(s) for game %s, %d asset(s) missing, %d bank file(s) unlinked", ust.written, version, ust.missing, ust.unlinked)
 	}
 	if .Records in stale {
-		// (hole mod-plugin-import :tags (records mods) :sev gap) the installer converts plugins in Data/ only, so an .esp in a user mod folder is not imported into inklib records and disappears when gamedb loads inklib slices.
+		// (hole mod-plugin-import :tags (records mods) :sev gap) the installer converts plugins in Data/ only, so an .esp in a user mod folder is not imported into inklib records, so its forms are not in the game (load_gamedb_mods warns).
 		records_dir, _ := filepath.join({content, RECORDS_MOD, RECORDS_DIR}, context.temp_allocator)
 		os.remove_all(records_dir) // the importer's alone
 		rst, rok := converters.import_plugins(data, plugins, records_dir, progress, ordered)

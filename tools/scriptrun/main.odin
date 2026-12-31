@@ -79,7 +79,7 @@ main :: proc() {
 
 	if len(args.records) > 0 {
 		if records, opened := converters.open_records(args.records[:], gamedb.plugin_order(&db)); opened {
-			gamedb.load_boot_records(&db, records.state, records.forms)
+			gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)
 			ws.content.records, ws.content.record_forms = records.state, records.forms
 		}
 	}

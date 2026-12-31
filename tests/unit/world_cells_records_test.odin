@@ -161,23 +161,12 @@ world_plugin :: proc() -> []u8 {
 				rec("NAVM", u32(Form.Room_Nav), triangle(u32(Form.Field_Nav), u32(Form.Door_Ref))))))
 }
 
-// open_world opens every record of the imported `plugins` and of the authored mods.
-@(private = "file")
-open_world :: proc(t: ^testing.T, fx: Import_Fixture, plugins: ..string, loc := #caller_location) -> conv.Loaded_Records {
-	order := make(map[string]u32, context.temp_allocator)
-	for p, i in plugins {order[p] = u32(i)}
-	records, opened := conv.open_full_records({fx.out, authored_dir(fx)}, order)
-	testing.expect(t, opened, "open the records", loc = loc)
-	return records
-}
-
-// load_world loads them into an empty DB.
+// load_world loads the records of the imported `plugins` and of the authored mods into an empty DB.
 @(private = "file")
 load_world :: proc(t: ^testing.T, fx: Import_Fixture, plugins: ..string, loc := #caller_location) -> (db: gamedb.DB) {
-	records := open_world(t, fx, ..plugins, loc = loc)
+	records := open_import(t, fx, ..plugins, loc = loc)
 	defer conv.close_records(&records) // the DB keeps no view of them
-	gamedb.load_boot_records(&db, records.state, records.forms)
-	gamedb.load_world_cells(&db, records.state, records.forms, fx.out)
+	gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)
 	return
 }
 
@@ -437,14 +426,13 @@ test_records_world_loads_again_without_leaks :: proc(t: ^testing.T) {
 	defer mem.tracking_allocator_destroy(&track)
 	{
 		context.allocator = mem.tracking_allocator(&track)
-		records := open_world(t, fx, "world.esm")
+		records := open_import(t, fx, "world.esm")
 		defer conv.close_records(&records)
 		db: gamedb.DB
 		defer gamedb.destroy(&db)
-		gamedb.load_boot_records(&db, records.state, records.forms)
-		gamedb.load_world_cells(&db, records.state, records.forms, fx.out)
+		gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)
 		cells, refs, meshes := len(db.cells), len(db.ref_by_id), len(db.navmesh_cell)
-		gamedb.load_world_cells(&db, records.state, records.forms, fx.out)
+		gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)
 		testing.expect(t, len(db.cells) == cells && len(db.ref_by_id) == refs && len(db.navmesh_cell) == meshes, "the second load replaces the first")
 		testing.expect_value(t, len(db.cell_refs[id_of(.Field)]), 2)
 	}

@@ -15,6 +15,7 @@ import "../formats/esm"
 import "../formats/nif"
 import "../gamedb"
 import "../installer"
+import "../installer/converters"
 import smath "../math"
 import "../mods"
 import "../settings"
@@ -215,16 +216,22 @@ form_bridge :: proc(ft: ^mods.Form_Table) -> worldstate.Form_Bridge {
 	}
 }
 
-// mod_identity_uuid returns a mod's stable identity: its sidecar uuid (mods/<name>/skymod/mod.txt) if
-// present, else a content hash of the plugin bytes it actually shipped (the legacy fallback). Temp-
-// allocated — the caller interns it (which clones into the form-table's ownership).
+// mod_identity_uuid returns a mod's stable identity: its sidecar uuid (mods/<name>/skymod/mod.txt), else a
+// hash of its whole plugin files. Temp-allocated: the form-table clones it.
 @(private = "file")
 mod_identity_uuid :: proc(mdir: string, plugins: []gamedb.Plugin_Input) -> string {
 	if id, ok := mods.read_sidecar(mdir, context.temp_allocator); ok {
 		return id.uuid
 	}
-	bytes := make([][]u8, len(plugins), context.temp_allocator)
-	for p, i in plugins {bytes[i] = p.data}
+	bytes := make([][]u8, len(plugins))
+	defer {
+		for b in bytes {delete(b)}
+		delete(bytes)
+	}
+	for p, i in plugins {
+		path, _ := filepath.join({mdir, p.name}, context.temp_allocator)
+		bytes[i], _ = os.read_entire_file(path, context.allocator)
+	}
 	return mods.content_hash_identity(bytes, context.temp_allocator)
 }
 
@@ -405,23 +412,19 @@ system_mod_names :: proc(src, base: string, allocator := context.temp_allocator)
 	return out[:]
 }
 
-// load_gamedb_mods builds the DB from the active mod profile: vanilla Data plugins (the base) plus
-// each ENABLED mod folder's plugins, gathered in mod-list order so resolve_load_order's input-rank
-// makes the derived load order follow the mod order. `base` is the exe dir (mods/ lives there).
-// Load_Progress is the byte counter the threaded gamedb build publishes for the loading bar:
-// `done` bytes parsed (updated continuously during the build), out of `total` (set once up front).
+// Load_Progress is what the loader thread tells the loading bar: `done` steps of `total`.
 Load_Progress :: struct {
 	done:  int,
 	total: int,
 }
 
-load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS, progress: ^Load_Progress = nil) -> (gamedb.DB, bool) {
+// load_gamedb_mods builds the DB of the active mod profile from the installed records. The plugins' headers
+// give only the load order: vanilla Data first, then each enabled mod folder in mod-list order. `base` is the
+// exe dir (mods/ lives there). The caller owns both results.
+load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS, progress: ^Load_Progress) -> (db: gamedb.DB, records: converters.Loaded_Records, ok: bool) {
+	sync.atomic_store(&progress.total, 1 + len(gamedb.RECORD_FILLS))
 	data_dir, _ := filepath.join({src, "Data"}, context.temp_allocator)
-	inputs := make([dynamic]gamedb.Plugin_Input, 0, 16, context.allocator)
-	defer {
-		for inp in inputs {delete(inp.name);delete(inp.data);delete(inp.strings_data);delete(inp.dlstrings_data);delete(inp.ilstrings_data)}
-		delete(inputs)
-	}
+	inputs := make([dynamic]gamedb.Plugin_Input, 0, 16, context.temp_allocator)
 
 	// The form-table interns each plugin's STABLE slot (identity ≠ load order — mydocs/mods.md). Load
 	// the persisted global table, pin the official masters (Skyrim.esm==0), intern every plugin below,
@@ -434,9 +437,9 @@ load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS,
 	for o in OFFICIAL_SLOTS {mods.formtable_assign_official(&ft, o.name, o.slot)}
 
 	// Base: vanilla Data plugins (core masters pinned above; other vanilla content interned as base).
-	if names, ok := discover_plugins(src, context.temp_allocator); ok {
+	if names, found := discover_plugins(src, context.temp_allocator); found {
 		for name in names {
-			read_plugin_into(&inputs, v, data_dir, name)
+			add_plugin_header(&inputs, data_dir, name)
 			if _, pinned := mods.formtable_slot(&ft, name); !pinned {
 				mods.formtable_intern(&ft, name, mods.OFFICIAL_UUID)
 			}
@@ -452,24 +455,16 @@ load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS,
 		mdir, _ := filepath.join({root, mod}, context.temp_allocator)
 		pls := files_with_suffix(mdir, {".esp", ".esm", ".esl"}, context.temp_allocator)
 		start := len(inputs)
-		for pl in pls {read_plugin_into(&inputs, v, mdir, pl)}
-		// The whole mod shares one identity (sidecar uuid, else a content hash of the plugins actually
-		// read); every plugin it ships interns under it.
+		for pl in pls {add_plugin_header(&inputs, mdir, pl)}
+		// Every plugin of a mod interns under the mod's one identity.
 		uuid := mod_identity_uuid(mdir, inputs[start:])
 		for i in start ..< len(inputs) {mods.formtable_intern(&ft, inputs[i].name, uuid)}
 	}
 	if len(inputs) == 0 {
 		log.errorf("no plugins to load")
-		return {}, false
+		return
 	}
 	mods.formtable_save(&ft, ft_path)
-
-	// Publish the total byte count up front so the loading bar has a denominator.
-	if progress != nil {
-		total := 0
-		for inp in inputs {total += len(inp.data)}
-		sync.atomic_store(&progress.total, total)
-	}
 
 	// slot_of: case-folded plugin filename → stable slot, so resolve_load_order stamps identity slots.
 	slot_of := make(map[string]u32, len(inputs), context.temp_allocator)
@@ -478,14 +473,19 @@ load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS,
 			slot_of[strings.to_lower(inp.name, context.temp_allocator)] = s
 		}
 	}
-	order := gamedb.resolve_load_order(inputs[:], context.allocator, slot_of)
-	defer delete(order, context.allocator)
+	order := gamedb.resolve_load_order(inputs[:], context.temp_allocator, slot_of)
 	log.infof("gamedb: %d plugin(s) (vanilla base + %d enabled mod[s])", len(order), nmods)
-	done: ^int = &progress.done if progress != nil else nil
-	db := gamedb.build_plugins(order, context.allocator, done)
+	db = gamedb.open_plugins(order)
+	records, ok = converters.open_records(mod_dirs(base, profile, installer.RECORDS_DIR), gamedb.plugin_order(&db))
+	if !ok {
+		log.errorf("the installed records do not open")
+		gamedb.destroy(&db)
+		return
+	}
+	sync.atomic_add(&progress.done, 1)
+	gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots, &progress.done)
 	load_race_bounds(&db, v)
-	if progress != nil {sync.atomic_store(&progress.done, sync.atomic_load(&progress.total))} // 100%
-	return db, true
+	return
 }
 
 // mount_game_mods builds the VFS for the active profile: enabled mod folders (loose) over vanilla
@@ -665,6 +665,17 @@ read_header_chunk :: proc(path: string) -> []u8 {
 		return nil
 	}
 	return buf[:n]
+}
+
+// add_plugin_header adds a plugin with only its header, which is all that the load order needs.
+@(private = "file")
+add_plugin_header :: proc(inputs: ^[dynamic]gamedb.Plugin_Input, dir, fname: string) {
+	path, _ := filepath.join({dir, fname}, context.temp_allocator)
+	if header := read_header_chunk(path); header != nil {
+		append(inputs, gamedb.Plugin_Input{name = fname, data = header})
+	} else {
+		log.warnf("could not read plugin %s — skipping", path)
+	}
 }
 
 // read_plugin_into reads <dir>/<fname> and appends it as a Plugin_Input (bytes owned by the

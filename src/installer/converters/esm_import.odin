@@ -3,9 +3,7 @@ package converters
 // Plugins to inklib. Each .esm/.esp/.esl becomes <mod>.json (one mod in RPG_SCHEMA_JSON), <mod>.ids
 // (its file name, then its form ids) and blobs/<mod>/ (LAND, NAVM and NAVI subrecords as stored, their
 // form ids still local to the plugin: see gamedb.BLOB_PLUGINS). A record is expanded to rows twice, as the
-// plugin's masters leave it and as the plugin leaves it; the mod file holds the difference. BOOT_DIR gets
-// the records of BOOT_KINDS again, as a <mod>.json of their own, with a <mod>.forms: the plugin's file
-// name, then a line "<id>\t<File.esm>:<hex>" for each form that they name (open_records).
+// plugin's masters leave it and as the plugin leaves it; the mod file holds the difference.
 
 import "core:bufio"
 import "core:fmt"
@@ -128,8 +126,6 @@ Importer :: struct {
 	settled:       map[^Plugin][]^Row, // settled_rows of the form being written
 	above:         map[Topic_Seen]map[Form_ID]Form_ID, // lines_above of a plugin's topics
 	out:           bufio.Writer, // the mod file being written
-	boot:          strings.Builder, // its records of BOOT_KINDS
-	boot_forms:    map[Form_ID]bool, // the forms they name
 	stats:         Import_Stats,
 }
 
@@ -505,7 +501,6 @@ View :: struct {
 	form:   Form_ID,
 	loc:    Located,
 	fl:     []esm.Field,
-	boot:   bool, // its kind is one of BOOT_KINDS
 	rows:   [dynamic]^Row, // the record's own row first
 	broken: bool,
 }
@@ -515,8 +510,7 @@ View :: struct {
 expand :: proc(im: ^Importer, seen: Seen, form: Form_ID) -> (rows: []^Row, broken: bool) {
 	holder, loc, ok := latest(seen, form)
 	if !ok || loc.conv == nil || !is_alive(im, seen, form) {return}
-	v := View{im = im, seen = seen, holder = holder, form = form, loc = loc, boot = slice.contains(BOOT_KINDS[:], loc.conv.kind)}
-	if v.boot {im.boot_forms[form] = true}
+	v := View{im = im, seen = seen, holder = holder, form = form, loc = loc}
 	v.fl, _, ok = esm.fields(loc.rec)
 	if !ok {return nil, true}
 	r := add_row(&v, loc.conv.kind, id_of(im, form))
@@ -557,6 +551,10 @@ list_entry :: proc(v: ^View, kind, item_field, id: string) -> ^Row {
 	return r
 }
 
+// ORDERED_ENTRIES are the list entries whose place says something, a fragment's perk entry too.
+@(private = "file")
+ORDERED_ENTRIES := [?]string{"form_list_entry", "story_node_quest", "perk_entry"}
+
 // name_entries gives list entries their ids: <list>/<n> in the plugin that defines the list. In an
 // override, an entry the masters have keeps its id and a new one is <list>/<mod>-<n>, so two mods
 // that add entries never write the same one.
@@ -583,7 +581,7 @@ name_entries :: proc(v: ^View) {
 	}
 	for r, i in entries {
 		if r.id == "" {r.id = fmt.aprintf("%s/%d", list, i) if old == nil else fmt.aprintf("%s/%s-%d", list, v.holder.mod, i)}
-		if i > 0 && (r.kind == "form_list_entry" || r.kind == "story_node_quest") {put_text(r, "after", entries[i - 1].id)}
+		if i > 0 && slice.contains(ORDERED_ENTRIES[:], r.kind) {put_text(r, "after", entries[i - 1].id)}
 	}
 }
 
@@ -701,6 +699,77 @@ put_vec3 :: proc(o: ^Obj, name: string, p: [3]f32) {
 	put(o, name, object(&xyz))
 }
 
+// put_decoded writes what gamedb decodes from the record: the fields of its struct.
+@(private = "file")
+put_decoded :: proc(v: ^View, r: ^Row, decode: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> ($T, bool)) {
+	x, ok := decode(v.fl, &v.holder.fm)
+	if ok {put_members(v, r, x)}
+}
+
+// put_members writes a struct's members as gamedb.read_fields reads them.
+@(private = "file")
+put_members :: proc(v: ^View, o: ^Obj, x: any) {
+	for member in reflect.struct_fields_zipped(x.id) {
+		value := any{rawptr(uintptr(x.data) + member.offset), member.type.id}
+		if value.id == []gamedb.Condition {put_conditions(v, o, member.name, v.fl)} else {put_value(v, o, gamedb.field_key(member.name), value)}
+	}
+}
+
+// put_object writes a struct also when all its members are zero.
+@(private = "file")
+put_object :: proc(v: ^View, o: ^Obj, name: string, x: any) {
+	inner: Obj
+	put_members(v, &inner, x)
+	put(o, name, object(&inner))
+}
+
+// put_value leaves out a zero value.
+@(private = "file")
+put_value :: proc(v: ^View, o: ^Obj, name: string, x: any) {
+	items := make([dynamic]string)
+	#partial switch _ in reflect.type_info_base(type_info_of(x.id)).variant {
+	case reflect.Type_Info_Struct:
+		inner: Obj
+		put_members(v, &inner, x)
+		if len(inner.fields) > 0 {put(o, name, object(&inner))}
+		return
+	case reflect.Type_Info_Array, reflect.Type_Info_Enumerated_Array:
+		if mem.check_zero(reflect.as_bytes(x)) {return}
+		for item in gamedb.array_items(x) {append(&items, value_json(v, item))}
+	case reflect.Type_Info_Slice:
+		for i in 0 ..< reflect.length(x) {append(&items, value_json(v, reflect.index(x, i)))}
+	case reflect.Type_Info_String:
+		put_text(o, name, x.(string))
+		return
+	case:
+		if !mem.check_zero(reflect.as_bytes(x)) {put(o, name, value_json(v, x))}
+		return
+	}
+	put_list(o, name, items[:])
+}
+
+@(private = "file")
+value_json :: proc(v: ^View, x: any) -> string {
+	switch value in x {
+	case Form_ID:
+		id := form_id(v, value)
+		return quote(id if id != "" else gamedb.NO_FORM)
+	case string: return quote(value)
+	case bool:   return "true" if value else "false"
+	case f32:    return number(value)
+	}
+	#partial switch _ in reflect.type_info_base(type_info_of(x.id)).variant {
+	case reflect.Type_Info_Enum:
+		return quote(gamedb.enum_key(x))
+	case reflect.Type_Info_Struct:
+		o: Obj
+		put_members(v, &o, x)
+		return object(&o)
+	}
+	n, _ := reflect.as_i64(x)
+	return fmt.aprint(n)
+}
+
 @(private = "file")
 put_lstring :: proc(v: ^View, o: ^Obj, name, tag: string, table: String_Table) {
 	if f, ok := esm.find_field(v.fl, tag); ok {put_text(o, name, lstring(v, f, table))}
@@ -717,11 +786,7 @@ form_id :: proc {
 raw_form_id :: proc(v: ^View, raw: u32) -> string {return global_form_id(v, esm.remap_form(&v.holder.fm, raw))}
 
 @(private = "file")
-global_form_id :: proc(v: ^View, form: Form_ID) -> string {
-	id := id_of(v.im, form)
-	if v.boot && id != "" {v.im.boot_forms[form] = true}
-	return id
-}
+global_form_id :: proc(v: ^View, form: Form_ID) -> string {return id_of(v.im, form)}
 
 // lstring reads a text subrecord. `table` is where its kind of text is; some ids are in another one.
 @(private = "file")
@@ -766,7 +831,8 @@ quote :: proc(s: string) -> string {
 		case '"', '\\':
 			strings.write_byte(&b, '\\')
 			strings.write_byte(&b, c)
-		case 0 ..< ' ', 0x7F:
+		case 0: // inklib refuses a mod with a NUL in it
+		case 1 ..< ' ', 0x7F:
 			fmt.sbprintf(&b, "\\u%04x", c)
 		case:
 			strings.write_byte(&b, c)
@@ -800,7 +866,7 @@ Shared :: enum {
 	Enchantment,
 	Effects,
 	Scripts,
-	Model,
+	Base, // mesh, box, sounds and destruction
 }
 
 @(private = "file")
@@ -815,7 +881,7 @@ ITEM :: bit_set[Shared]{.Name, .Description, .Keywords, .Worth, .Scripts}
 
 // OTHER is a record with no kind of its own that scripts or placements use.
 @(private = "file")
-OTHER :: ITEM + {.Model}
+OTHER :: ITEM + {.Base}
 
 @(private = "file")
 CONVERTERS := [?]Converter {
@@ -832,7 +898,7 @@ CONVERTERS := [?]Converter {
 	{"REGN", "region", {}, read_region},
 	{"LTEX", "land_texture", {}, read_land_texture},
 	{"TXST", "texture_set", {}, read_texture_set},
-	{"GRAS", "grass", {.Model}, read_grass},
+	{"GRAS", "grass", {}, read_grass},
 	{"KYWD", "keyword", {}, nil},
 	{"GLOB", "global", {}, read_global},
 	{"EQUP", "equip_type", {}, read_equip_type},
@@ -847,13 +913,13 @@ CONVERTERS := [?]Converter {
 	{"CLAS", "class", {.Name, .Description}, read_class},
 	{"FACT", "faction", {.Name}, read_faction},
 	{"NPC_", "actor_base", {.Name, .Keywords, .Scripts}, read_actor},
-	{"WEAP", "weapon", ITEM + {.Enchantment}, read_weapon},
-	{"AMMO", "weapon", ITEM, read_weapon},
-	{"ARMO", "armor", ITEM + {.Enchantment}, read_armor},
-	{"ALCH", "consumable", ITEM + {.Effects}, read_consumable},
-	{"INGR", "consumable", ITEM + {.Effects}, read_consumable},
-	{"SCRL", "consumable", ITEM + {.Effects}, read_consumable},
-	{"CONT", "container", {.Name, .Scripts}, read_container},
+	{"WEAP", "weapon", ITEM + {.Base, .Enchantment}, read_weapon},
+	{"AMMO", "weapon", ITEM + {.Base}, read_weapon},
+	{"ARMO", "armor", ITEM + {.Base, .Enchantment}, read_armor},
+	{"ALCH", "consumable", ITEM + {.Base, .Effects}, read_consumable},
+	{"INGR", "consumable", ITEM + {.Base, .Effects}, read_consumable},
+	{"SCRL", "consumable", ITEM + {.Base, .Effects}, read_consumable},
+	{"CONT", "container", {.Name, .Base, .Scripts}, read_container},
 	{"LVLI", "leveled_list", {}, read_leveled_list},
 	{"LVLN", "leveled_list", {}, read_leveled_list},
 	{"LVSP", "leveled_list", {}, read_leveled_list},
@@ -880,9 +946,32 @@ CONVERTERS := [?]Converter {
 	{"MISC", "other_form", OTHER, read_other},
 	{"MSTT", "other_form", OTHER, read_other},
 	{"SLGM", "other_form", OTHER, read_other},
-	{"STAT", "other_form", {.Model}, read_other},
+	{"STAT", "other_form", {.Base}, read_other},
 	{"TACT", "other_form", OTHER, read_other},
 	{"TREE", "other_form", OTHER, read_other},
+	{"IDLM", "other_form", {}, read_other},
+	{"SPGD", "other_form", {}, read_other},
+	{"PROJ", "projectile", {.Name, .Base}, read_projectile},
+	{"HAZD", "hazard", {.Name, .Base}, read_hazard},
+	{"EFSH", "effect_shader", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.effect_shader_from)}},
+	{"ARTO", "art_object", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.art_object_from)}},
+	{"IPCT", "impact", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.impact_from)}},
+	{"IPDS", "impact_set", {}, read_impact_set},
+	{"IMAD", "imod", {}, read_imod},
+	{"RFCT", "visual_effect", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.visual_effect_from)}},
+	{"SNDR", "sound_descriptor", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.sound_from)}},
+	{"SOUN", "sound_marker", {}, proc(v: ^View, r: ^Row) {put_link(v, r, "sound", "SDSC")}},
+	{"SNCT", "sound_category", {}, read_sound_category},
+	{"SOPM", "sound_output", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.sound_output_from)}},
+	{"ASPC", "acoustic_space", {}, proc(v: ^View, r: ^Row) {put_link(v, r, "loop", "SNAM")}},
+	{"MUSC", "music_type", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.music_type_from)}},
+	{"MUST", "music_track", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.music_track_from)}},
+	{"AVIF", "actor_value_info", {.Name, .Description}, read_actor_value},
+	{"GMST", "game_setting", {}, read_game_setting},
+	{"LSCR", "load_screen", {}, proc(v: ^View, r: ^Row) {put_lstring(v, r, "description", "DESC", .Strings)}},
+	{"DOBJ", "default_objects", {}, read_default_objects},
+	{"RELA", "relationship", {}, proc(v: ^View, r: ^Row) {put_decoded(v, r, gamedb.relationship_from)}},
+	{"ASTP", "association", {}, read_association},
 }
 
 @(private = "file")
@@ -906,8 +995,32 @@ read_shared :: proc(v: ^View, r: ^Row) {
 	}
 	if .Enchantment in shared {put_link(v, r, "enchantment", "EITM")}
 	if .Effects in shared {put_effects(v, r)}
-	if .Model in shared {put_text(r, "model", esm.model_path(v.fl))}
-	if .Scripts in shared {put_scripts(v, r, scripts_of(v).scripts)}
+	if .Base in shared {put_base(v, r)}
+	if .Scripts in shared {
+		scripts := scripts_of(v)
+		put_scripts(v, r, scripts.scripts)
+		put_fragments(v, r, scripts)
+	}
+}
+
+@(private = "file")
+put_base :: proc(v: ^View, r: ^Row) {
+	type, fm := v.loc.rec.type, &v.holder.fm
+	put_text(r, "model", gamedb.base_model(type, v.fl))
+	if models, n := esm.lod_model_paths(v.fl); n > 0 {
+		paths := make([]string, len(models)) // the place of a path is its distance
+		for m, i in models {paths[i] = quote(m)}
+		put_list(r, "lod_models", paths)
+	}
+	if box, ok := esm.object_box(v.fl); ok {
+		put_vec3(r, "bounds_min", box[0])
+		put_vec3(r, "bounds_max", box[1])
+	}
+	put_value(v, r, "base_sounds", gamedb.base_sounds_from(type, v.fl, fm))
+	switch type {
+	case "ACTI", "FURN", "MSTT", "CONT", "DOOR":
+		if d, ok := gamedb.destructible_from(v.fl, fm); ok {put_object(v, r, "destructible", d)}
+	}
 }
 
 @(private = "file")
@@ -996,19 +1109,28 @@ put_scripts :: proc(v: ^View, r: ^Row, scripts: []esm.Script_Attach) {
 	for s in scripts {
 		o: Obj
 		put(&o, "name", quote(s.name))
-		put_true(&o, "removed", esm.script_attach_removed(s))
+		put_true(&o, "removed", s.status == gamedb.SCRIPT_REMOVED)
+		put_true(&o, "inherited", s.status == gamedb.SCRIPT_INHERITED)
 		props := make([dynamic]string)
-		for p in s.props {
-			if p.status != PROP_REMOVED {append(&props, script_prop(v, p))}
-		}
+		for p in s.props {append(&props, script_prop(v, p))}
 		put_list(&o, "props", props[:])
 		append(&items, object(&o))
 	}
 	put_list(r, "scripts", items[:])
 }
 
+// put_fragments names a fragment's script only when it is not the record's fragment file.
 @(private = "file")
-PROP_REMOVED :: 3 // esm.Script_Prop.status
+put_fragments :: proc(v: ^View, r: ^Row, scripts: esm.Form_Scripts) {
+	put_text(r, "fragment_file", scripts.frag_file)
+	items := make([]string, len(scripts.fragments))
+	for f, i in scripts.fragments {
+		f := f
+		if f.script == scripts.frag_file {f.script = ""}
+		items[i] = value_json(v, f)
+	}
+	put_list(r, "fragments", items)
+}
 
 // An object that goes through a quest alias has the quest in val_ref and the alias in val_int; in a
 // list it is "<quest>#<alias>".
@@ -1016,7 +1138,8 @@ PROP_REMOVED :: 3 // esm.Script_Prop.status
 script_prop :: proc(v: ^View, p: esm.Script_Prop) -> string {
 	o: Obj
 	put(&o, "name", quote(p.name))
-	put_text(&o, "prop_type", strings.to_lower(fmt.aprint(p.kind)))
+	put_text(&o, "prop_type", gamedb.enum_key(p.kind))
+	put_true(&o, "removed", p.status == gamedb.PROP_REMOVED)
 	items := make([dynamic]string)
 	switch val in p.value {
 	case esm.Prop_Object:
@@ -1049,15 +1172,9 @@ script_prop :: proc(v: ^View, p: esm.Script_Prop) -> string {
 }
 
 @(private = "file")
-CAST_TYPES := []string{"constant", "fire_and_forget", "concentration", "scroll"}
-
-@(private = "file")
-DELIVERIES := []string{"self", "contact", "aimed", "target_actor", "target_location"}
-
-@(private = "file")
 put_casting :: proc(r: ^Row, cast_type: esm.Cast_Type, delivery: esm.Delivery) {
-	put_choice(r, "cast_type", cast_type, CAST_TYPES)
-	put_choice(r, "delivery", delivery, DELIVERIES)
+	put_enum(r, "cast_type", cast_type, &esm.CAST_TYPE_NAMES)
+	put_enum(r, "delivery", delivery, &esm.DELIVERY_NAMES)
 }
 
 @(private = "file")
@@ -1339,12 +1456,124 @@ read_texture_set :: proc(v: ^View, r: ^Row) {put_text(r, "diffuse", esm.texture_
 
 @(private = "file")
 read_grass :: proc(v: ^View, r: ^Row) {
+	put_text(r, "model", esm.model_path(v.fl))
 	density, _ := esm.grass_density(v.fl)
 	put_some(r, "density", density)
 }
 
 @(private = "file")
-read_other :: proc(v: ^View, r: ^Row) {put_text(r, "record_type", v.loc.rec.type)}
+read_other :: proc(v: ^View, r: ^Row) {
+	type, fm := v.loc.rec.type, &v.holder.fm
+	put_text(r, "record_type", type)
+	switch type {
+	case "LIGH":
+		put_true(r, "carried_light", esm.light_carried(v.fl))
+		put_link(v, r, "equip_type", "ETYP")
+	case "FURN":
+		put_true(r, "craft_bench", gamedb.furniture_is_bench(v.fl))
+	case "IDLM":
+		if f, ok := esm.find_field(v.fl, "IDLF"); ok && len(f.data) > 0 {put_some(r, "idle_flags", f.data[0])}
+	case "BOOK":
+		if book, teaches := gamedb.book_from(v.fl, fm); teaches {
+			if book.skill >= 0 {put_actor_value(r, "book_skill", book.skill)} else {put_form(v, r, "book_spell", book.spell)}
+		}
+	}
+	put_form(v, r, "produce", gamedb.produce_from(type, v.fl, fm))
+}
+
+// --- visuals, sounds and settings ---
+
+@(private = "file")
+read_projectile :: proc(v: ^View, r: ^Row) {
+	if p, ok := gamedb.projectile_from(v.fl, &v.holder.fm); ok {put_object(v, r, "flight", p)}
+}
+
+@(private = "file")
+read_hazard :: proc(v: ^View, r: ^Row) {
+	if h, ok := gamedb.hazard_from(v.fl, &v.holder.fm); ok {put_object(v, r, "volume", h)}
+}
+
+@(private = "file")
+read_impact_set :: proc(v: ^View, r: ^Row) {
+	impacts, _ := gamedb.impact_set_from(v.fl, &v.holder.fm)
+	put_value(v, r, "impacts", impacts)
+}
+
+@(private = "file")
+read_imod :: proc(v: ^View, r: ^Row) {
+	m, ok := gamedb.imod_from(v.fl, &v.holder.fm)
+	if !ok {return}
+	curves := make([dynamic]gamedb.Imod_Keys)
+	for keys, curve in m.curves {if len(keys) > 0 {append(&curves, gamedb.Imod_Keys{curve, keys})}}
+	put_object(v, r, "info", m.info)
+	put_members(v, r, gamedb.Imod_Record{curves = curves[:], tint = m.tint, fade = m.fade})
+}
+
+@(private = "file")
+read_sound_category :: proc(v: ^View, r: ^Row) {
+	c, _ := gamedb.sound_category_from(v.fl, &v.holder.fm)
+	put_form(v, r, "parent", c.parent)
+	put_num(r, "volume", c.volume) // unset is 1
+}
+
+@(private = "file")
+read_actor_value :: proc(v: ^View, r: ^Row) {
+	if xp, ok := esm.skill_xp(v.fl); ok {
+		put_true(r, "has_skill", true)
+		put_value(v, r, "skill", xp)
+	}
+	put_value(v, r, "perk_tree", gamedb.perk_tree_from(v.fl, &v.holder.fm))
+}
+
+@(private = "file")
+read_game_setting :: proc(v: ^View, r: ^Row) {
+	_, kind, data, ok := esm.game_setting(v.fl)
+	if !ok {return}
+	value, whole := esm.setting_number(data)
+	switch kind {
+	case 'f': put_num(r, "val_float", value)
+	case 'i': put_int(r, "val_int", whole)
+	case 'b': put_bool(r, "val_bool", whole != 0)
+	case 's': put_text(r, "val_text", lstring(v, data, .Strings))
+	}
+}
+
+// read_default_objects reads every version, oldest first: one changes only the keys that it names.
+@(private = "file")
+read_default_objects :: proc(v: ^View, r: ^Row) {
+	objects := make([dynamic]gamedb.Default_Object)
+	for q in v.seen.by.view {add_default_objects(q, v.form, &objects)}
+	if v.seen.self {add_default_objects(v.seen.by, v.form, &objects)}
+	for o in objects {
+		entry := add_row(v, "default_object", fmt.aprintf("%s/%s", r.id, slug(o.key, "_-")))
+		put_text(entry, r.kind, r.id)
+		put_text(entry, "key", o.key)
+		put_form(v, entry, "form", o.form)
+	}
+}
+
+@(private = "file")
+add_default_objects :: proc(p: ^Plugin, form: Form_ID, objects: ^[dynamic]gamedb.Default_Object) {
+	loc, held := p.records[form]
+	if !held || is_deleted(loc) {return}
+	fl, _, ok := esm.fields(loc.rec)
+	if !ok {return}
+	next: for o in gamedb.default_objects_from(fl, &p.fm) {
+		for &old in objects {
+			if old.key == o.key {
+				old.form = o.form
+				continue next
+			}
+		}
+		append(objects, o)
+	}
+}
+
+@(private = "file")
+read_association :: proc(v: ^View, r: ^Row) {
+	flags, _ := gamedb.association_from(v.fl, &v.holder.fm)
+	put_some(r, "flags", flags)
+}
 
 // --- magic ---
 
@@ -1473,16 +1702,18 @@ read_magic_effect :: proc(v: ^View, r: ^Row) {
 	put_casting(r, m.cast_type, m.delivery)
 	put_form(v, r, "projectile", m.projectile)
 	put_form(v, r, "explosion", m.explosion)
-	for art, slot in m.art {put_form(v, r, strings.to_lower(fmt.aprint(slot)), art)}
+	for art, slot in m.art {put_form(v, r, gamedb.enum_key(slot), art)}
+	put_value(v, r, "sounds", gamedb.effect_sounds_from(v.fl, &v.holder.fm))
 	put_stat_mods(r, m)
 	put_effect_rules(v, r, m)
 	put_effect_tags(v, r, m)
 }
 
+// put_spell_info writes the SPIT and the equip type of a spell or a scroll.
 @(private = "file")
-read_spell :: proc(v: ^View, r: ^Row) {
-	s, ok := esm.spell_info(v.fl)
-	if !ok {return}
+put_spell_info :: proc(v: ^View, r: ^Row) -> (s: esm.Spell_Info, ok: bool) {
+	put_link(v, r, "equip_type", "ETYP")
+	s = esm.spell_info(v.fl) or_return
 	put_int(r, "spell_type", s.type)
 	put_int(r, "cost", s.cost)
 	put_int(r, "flags", s.flags)
@@ -1491,6 +1722,13 @@ read_spell :: proc(v: ^View, r: ^Row) {
 	put_num(r, "cast_duration", s.cast_duration)
 	put_num(r, "range", s.range)
 	put_form(v, r, "half_cost_perk", s.half_cost_perk)
+	return s, true
+}
+
+@(private = "file")
+read_spell :: proc(v: ^View, r: ^Row) {
+	s, ok := put_spell_info(v, r)
+	if !ok {return}
 	#partial switch s.type {
 	case .Ability:
 		put_text(r, "use", "passive")
@@ -1510,17 +1748,15 @@ read_spell :: proc(v: ^View, r: ^Row) {
 
 @(private = "file")
 read_shout :: proc(v: ^View, r: ^Row) {
-	words, spells: [dynamic]u32
-	recovery: [dynamic]string
-	for w in esm.shout_words(v.fl) {
-		if w.word == 0 || w.spell == 0 {continue}
-		append(&words, u32(w.word))
-		append(&spells, u32(w.spell))
-		append(&recovery, number(w.recovery))
-	}
-	put_forms(v, r, "words", words[:])
-	put_forms(v, r, "spells", spells[:])
-	put_list(r, "recovery", recovery[:])
+	put_link(v, r, "equip_type", "ETYP")
+	shout, _ := gamedb.shout_from(v.fl, &v.holder.fm)
+	count := len(shout)
+	for count > 0 && shout[count - 1].word == 0 && shout[count - 1].spell == 0 {count -= 1}
+	words, spells, recovery := make([]Form_ID, count), make([]Form_ID, count), make([]f32, count)
+	for w, i in shout[:count] {words[i], spells[i], recovery[i] = w.word, w.spell, w.recovery} // a creature's has no word
+	put_value(v, r, "words", words)
+	put_value(v, r, "spells", spells)
+	put_value(v, r, "recovery", recovery)
 }
 
 @(private = "file")
@@ -1545,6 +1781,7 @@ read_perk :: proc(v: ^View, r: ^Row) {
 		put_true(r, "playable", h.playable)
 		put_true(r, "hidden", h.hidden)
 		put_int(r, "min_level", h.min_level)
+		put_int(r, "num_ranks", h.num_ranks) // as authored; rank_count is the right one
 	}
 	put_link(v, r, "next_perk", "NNAM")
 	put_int(r, "rank_count", rank_count(v.im, v.seen, v.form))
@@ -1558,6 +1795,7 @@ read_perk_entry :: proc(v: ^View, e: esm.Raw_Perk_Entry) {
 	form := form_id(v, e.form)
 	r.key = fmt.aprintf("%v %d %d %s", e.kind, e.point, e.function, form)
 	put_text(r, "perk", v.rows[0].id)
+	put_some(r, "rank", e.rank)
 	put_int(r, "priority", e.priority)
 	switch e.kind {
 	case .Quest:
@@ -1572,30 +1810,25 @@ read_perk_entry :: proc(v: ^View, e: esm.Raw_Perk_Entry) {
 	case .Entry_Point:
 	}
 	put_text(r, "entry_kind", "entry_point")
-	put_text(r, "entry_point", enum_slug(gamedb.Entry_Point(e.point)))
+	put_text(r, "entry_point", gamedb.enum_key(gamedb.Entry_Point(e.point)))
 	function := gamedb.Perk_Function(e.function)
-	put_text(r, "func", enum_slug(function))
+	put_text(r, "func", gamedb.enum_key(function))
 	#partial switch function {
 	case .Add_AV_Mult, .Set_AV_Mult, .Multiply_AV_Mult, .Multiply_1_Plus_AV_Mult: // the first value is an actor value's index
 		put_actor_value(r, "stat", i32(e.values[0]))
 		put_num(r, "value", e.values[1])
 	case .Select_Spell:
 		put_text(r, "spell", form)
+	case .Add_Leveled_List:
+		put_text(r, "leveled_list", form)
 	case:
 		put_num(r, "value", e.values[0])
 		if e.param_type == 2 {put_num(r, "value2", e.values[1])}
 	}
-	TABS := [?]string{"tab_0", "tab_1", "tab_2"}
+	if e.has_text {put_text(r, "text", esm.cstr(e.text.data) if e.param_type == 6 else lstring(v, e.text, .Strings))}
 	for t in e.tabs {
-		if int(t.tab) < len(TABS) {put_conditions(v, r, TABS[t.tab], t.fields)}
+		if int(t.tab) < len(gamedb.PERK_TABS) {put_conditions(v, r, gamedb.PERK_TABS[t.tab], t.fields)}
 	}
-}
-
-// enum_slug is a value's name in lower case, "" for one the enum lacks.
-@(private = "file")
-enum_slug :: proc(value: $E) -> string {
-	name, _ := reflect.enum_name_from_value(value)
-	return strings.to_lower(name)
 }
 
 // --- actors and items ---
@@ -1844,7 +2077,7 @@ read_consumable :: proc(v: ^View, r: ^Row) {
 		put_text(r, "consumable_type", "ingredient")
 	case "SCRL":
 		put_text(r, "consumable_type", "scroll")
-		if s, ok := esm.spell_info(v.fl); ok {put_casting(r, s.cast_type, s.delivery)}
+		put_spell_info(v, r)
 	case:
 		put_text(r, "consumable_type", "poison" if esm.potion_is_poison(v.fl) else "potion")
 	}
@@ -2192,15 +2425,12 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 	file := open_out(im, path) or_return
 	defer os.close(file)
 	forms := changed_forms(p)
-	im.boot, im.boot_forms = strings.builder_make(), make(map[Form_ID]bool)
 	im.above = make(map[Topic_Seen]map[Form_ID]Form_ID)
 	{
 		context.allocator = context.temp_allocator
 		masters := make([dynamic]string)
 		for m in p.masters {append(&masters, quote(m.mod))}
-		head := fmt.aprintf("{{\"masters\": %s,\n\"about\": {{\"plugin\": %s}},\n\"records\": [", list(masters[:]), quote(p.name))
-		io.write_string(writer(im), head)
-		strings.write_string(&im.boot, head)
+		fmt.wprintf(writer(im), "{{\"masters\": %s,\n\"about\": {{\"plugin\": %s}},\n\"records\": [", list(masters[:]), quote(p.name), flush = false)
 		first := true
 		for form in forms {
 			write_form(im, p, form, &first)
@@ -2212,7 +2442,7 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 		fmt.wprint(writer(im), "\n]}\n", flush = false)
 	}
 	flush_out(im, path) or_return
-	return write_ids(im, p) && write_boot(im, p) && write_blob_plugins(im, p)
+	return write_ids(im, p) && write_blob_plugins(im, p)
 }
 
 @(private = "file")
@@ -2235,24 +2465,6 @@ write_text :: proc(path, text: string) -> bool {
 	err := os.write_entire_file(path, transmute([]u8)text)
 	if err != nil {log.errorf("records: cannot write %s: %v", path, err)}
 	return err == nil
-}
-
-// write_boot writes a plugin's records of BOOT_KINDS, and the forms that they name.
-@(private = "file")
-write_boot :: proc(im: ^Importer, p: ^Plugin) -> bool {
-	strings.write_string(&im.boot, "\n]}\n")
-	names := strings.builder_make()
-	fmt.sbprintln(&names, p.name)
-	for form in im.boot_forms {
-		if slot := int(form >> 32); slot < len(im.plugins) {fmt.sbprintfln(&names, "%s\t%s:%06X", id_of(im, form), im.plugins[slot].name, u32(form) & 0xFFFFFF)}
-	}
-	dir, _ := filepath.join({im.out_dir, BOOT_DIR})
-	os.make_directory_all(dir)
-	for file in ([][2]string{{".json", strings.to_string(im.boot)}, {".forms", strings.to_string(names)}}) {
-		path, _ := filepath.join({dir, strings.concatenate({p.mod, file[0]})})
-		write_text(path, file[1]) or_return
-	}
-	return true
 }
 
 // open_out points im.out at a new file. The buffer lasts for the pass.
@@ -2490,10 +2702,6 @@ write_row :: proc(im: ^Importer, c: Change, first: ^bool) {
 	strings.write_byte(&b, '}')
 	if !first^ {io.write_byte(writer(im), ',')}
 	io.write_string(writer(im), strings.to_string(b))
-	if slice.contains(BOOT_KINDS[:], c.row.kind) {
-		if im.boot.buf[len(im.boot.buf) - 1] == '}' {strings.write_byte(&im.boot, ',')}
-		strings.write_string(&im.boot, strings.to_string(b))
-	}
 	first^ = false
 	im.stats.records += 1
 }

@@ -196,7 +196,7 @@ load_world :: proc(t: ^testing.T, fx: Import_Fixture, loc := #caller_location) -
 	testing.expect_value(t, stats.skipped, 0, loc)
 	records := open_import(t, fx, "world.esm")
 	defer conv.close_records(&records) // the DB keeps no view of them
-	gamedb.load_narrative_ai(&db, records.state, records.forms)
+	gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)
 	return
 }
 
@@ -288,27 +288,28 @@ test_records_quest_aliases_keep_their_fills :: proc(t: ^testing.T) {
 	testing.expect(t, aliases[3].create_in && aliases[3].create_level == 2, "made in the container, at its level")
 }
 
-// The refs that fills search come from the placed refs, which the walk indexed: loading must keep them.
+// The refs that fills search are the placed refs, so a mod that places an actor makes it one of them.
 @(test)
 test_records_quests_mark_the_refs_their_aliases_can_hold :: proc(t: ^testing.T) {
 	fx := start_import(t, "alias_refs")
 	defer finish_import(&fx)
 	put_file(t, fx, "World.esm", world_plugin())
 	run_import(t, fx, "World.esm")
+	put_authored(t, fx, "den", fmt.tprintf(`{{"masters": ["world"], "records": [
+		{{"verb": "patch", "kind": "actor_base", "id": "world/testboss", "flags": %d}},
+		{{"verb": "define", "kind": "cell", "id": "den/den", "editor_id": "Den", "interior": true}},
+		{{"verb": "define", "kind": "placement", "id": "den/boss", "editor_id": "DenBoss", "cell": "den/den", "base": "world/testboss", "ref_kind": "achr", "persistent": true}}]}}`, esm.ACBS_UNIQUE))
 	records := open_import(t, fx, "world.esm")
 	defer conv.close_records(&records)
-
-	BOSS_REF, OLD_REF :: gamedb.Form_ID(0xF01), gamedb.Form_ID(0xF02)
-	db := gamedb.init_empty()
+	db: gamedb.DB
 	defer gamedb.destroy(&db)
-	db.unique_refs[id_of(.Boss)] = BOSS_REF
-	db.persistent_refs = slice.clone([]gamedb.Form_ID{BOSS_REF})
-	db.alias_targets[OLD_REF] = true
-	gamedb.load_narrative_ai(&db, records.state, records.forms)
+	gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)
 
-	testing.expect(t, db.alias_targets[BOSS_REF] && db.alias_targets[id_of(.Marker)], "a unique actor and a named ref")
-	testing.expect(t, OLD_REF not_in db.alias_targets && id_of(.Town) not_in db.alias_targets, "no stale ref and no location")
-	testing.expect(t, db.unique_refs[id_of(.Boss)] == BOSS_REF && len(db.persistent_refs) == 1, "the placed refs stay")
+	boss, named := gamedb.form_by_editor_id(&db, "DenBoss")
+	testing.expect(t, named && db.unique_refs[id_of(.Boss)] == boss, "a unique actor's ref")
+	testing.expect(t, db.alias_targets[boss] && db.alias_targets[id_of(.Marker)], "a unique actor and a named ref")
+	testing.expect(t, id_of(.Town) not_in db.alias_targets, "no location")
+	testing.expect(t, slice.contains(db.persistent_refs, boss), "a persistent ref")
 }
 
 @(test)
@@ -585,7 +586,7 @@ test_records_replace_the_plugins_story_and_leak_nothing :: proc(t: ^testing.T) {
 		db.messages[STALE] = {body = fmt.aprint("old")}
 		records := open_import(t, fx, "world.esm")
 		defer conv.close_records(&records)
-		for _ in 0 ..< 2 {gamedb.load_boot_records(&db, records.state, records.forms)}
+		for _ in 0 ..< 2 {gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)}
 
 		testing.expect(t, STALE not_in db.scenes && STALE not_in db.messages, "a form with no record goes")
 		testing.expect_value(t, len(db.topics[id_of(.Topic)].infos), 7)

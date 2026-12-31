@@ -255,7 +255,7 @@ Tuning :: struct {
 // on run_game's stack, always passed as ^Game — several subsystems hold pointers INTO it
 // (space.phys → phys, space.ws → ws, the REPL closure → noclip, save_bridge → save_ft),
 // so its address must be stable for the session. No `using` on the sub-structs: callers name the owner.
-// (hole editor-seam :tags (arch world render ui records) :sev struct :needs (records-world-cells)) separate Skyrim-free engine libraries (inklib, assetdb, physics, world, render, audio, ui) from the Game shell in src/app/ so a future Creation Kit links the exact same libraries, opens Content_DB read/write via the inklib edit API, and renders live cells over the same world viewport (mydocs/engine-refactor.md).
+// (hole editor-seam :tags (arch world render ui records) :sev struct) separate Skyrim-free engine libraries (inklib, assetdb, physics, world, render, audio, ui) from the Game shell in src/app/ so a future Creation Kit links the exact same libraries, opens Content_DB read/write via the inklib edit API, and renders live cells over the same world viewport (mydocs/engine-refactor.md).
 Game :: struct {
 	// borrowed from main() for the whole session
 	logging: ^slog.Logging,
@@ -424,10 +424,9 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// (font/atlas), loadui_frame falls back to the imgui load screen so boot still shows progress.
 	g.up.loadui = loadui_init(g)
 
-	// The gamedb build parses ~250 MB of masters (~20s of pure CPU). Run it on a worker thread while
-	// the main thread animates a loading screen, so the post-menu build doesn't look frozen. The DB
-	// is built in loader_alloc (thread-safe, like the streamer's cross-thread CPU bundles) and handed
-	// back to the main thread, which owns + frees it.
+	// A worker thread loads the records while the main thread animates a loading screen. It allocates in
+	// loader_alloc (thread-safe, like the streamer's cross-thread CPU bundles). The main thread then owns
+	// the DB and the records.
 	load_job := Game_Load_Job {
 		src          = src,
 		base         = base,
@@ -450,16 +449,11 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	thread.join(load_thread)
 	thread.destroy(load_thread)
 	if !load_job.ok {
-		log.error("could not load Skyrim.esm; nothing to show")
+		log.error("could not load the game's records; nothing to show")
 		return false
 	}
-	g.db = load_job.db
+	g.db, g.records = load_job.db, load_job.records
 	g.up.db = true
-	if records, opened := converters.open_records(mod_dirs(base, &g.mprofile, installer.RECORDS_DIR), gamedb.plugin_order(&g.db)); opened {
-		g.records = records
-		gamedb.load_boot_records(&g.db, records.state, records.forms)
-		load_race_bounds(&g.db, &g.v) // a mod's race may bring another skeleton
-	}
 
 	// Static collision (ROADMAP §2e physics): a Jolt world the streamer fills with bhk*
 	// bodies as cells load. Torn down AFTER scene_destroy — see game_teardown.
@@ -767,9 +761,8 @@ game_teardown :: proc(g: ^Game) {
 	if g.up.platform {platform.shutdown(&g.p)}
 }
 
-// Game_Load_Job carries the threaded gamedb build (run while the loading screen animates). The DB
-// is built in loader_alloc — a thread-safe heap — so it's safe to hand back to the main thread,
-// which owns and frees it. `done` is the atomically-published completion flag.
+// Game_Load_Job carries what the loader thread makes in loader_alloc, a thread-safe heap. The main thread
+// owns and frees the results. `done` is the atomically-published completion flag.
 @(private = "file")
 Game_Load_Job :: struct {
 	src, base:    string,
@@ -777,9 +770,10 @@ Game_Load_Job :: struct {
 	vfs:          ^vfs.VFS, // mounted before the worker spawns; concurrent read-only use (like the asset decoders)
 	loader_alloc: runtime.Allocator,
 	db:           gamedb.DB,
+	records:      converters.Loaded_Records,
 	ok:           bool,
 	done:         bool,
-	progress:     Load_Progress, // byte progress, published by the build for the loading bar
+	progress:     Load_Progress, // for the loading bar
 }
 
 // game_load_worker runs load_gamedb_mods on a worker thread (all allocations in loader_alloc, off
@@ -788,7 +782,7 @@ Game_Load_Job :: struct {
 game_load_worker :: proc(t: ^thread.Thread) {
 	job := (^Game_Load_Job)(t.data)
 	context.allocator = job.loader_alloc
-	job.db, job.ok = load_gamedb_mods(job.src, job.base, job.profile, job.vfs, &job.progress)
+	job.db, job.records, job.ok = load_gamedb_mods(job.src, job.base, job.profile, job.vfs, &job.progress)
 	sync.atomic_store(&job.done, true)
 }
 

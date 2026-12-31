@@ -135,7 +135,7 @@ load_world :: proc(t: ^testing.T, fx: Import_Fixture) -> (db: gamedb.DB) {
 	run_import(t, fx, "World.esm")
 	records := open_import(t, fx, "world.esm")
 	defer conv.close_records(&records) // the DB keeps no view of them
-	gamedb.load_actors_items(&db, records.state, records.forms)
+	gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)
 	return
 }
 
@@ -391,15 +391,13 @@ test_records_replace_the_plugins_index_and_leak_nothing :: proc(t: ^testing.T) {
 		context.allocator = mem.tracking_allocator(&track)
 		db := gamedb.build(world)
 		defer gamedb.destroy(&db)
-		TORCH, STALE :: gamedb.Form_ID(0xF01), gamedb.Form_ID(0xF02)
-		db.equip_slots[TORCH] = {kind = .Light}
+		STALE :: gamedb.Form_ID(0xF02)
 		db.equip_slots[STALE] = {kind = .Weapon}
 		db.outfits[STALE] = make([]gamedb.Form_ID, 2)
 		records := open_import(t, fx, "world.esm")
 		defer conv.close_records(&records)
-		for _ in 0 ..< 2 {gamedb.load_actors_items(&db, records.state, records.forms)}
+		for _ in 0 ..< 2 {gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots)}
 
-		testing.expect(t, TORCH in db.equip_slots, "a light keeps its slot")
 		testing.expect(t, STALE not_in db.equip_slots && STALE not_in db.outfits, "a form with no record goes")
 		testing.expect_value(t, db.equip_slots[id_of(.Sword)].damage, 12)
 		testing.expect_value(t, len(db.recipes_by_bench[id_of(.Forge)]), 3)
