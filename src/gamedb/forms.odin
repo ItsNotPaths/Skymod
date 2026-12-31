@@ -610,9 +610,10 @@ unique_actor_ref :: proc(db: ^DB, base: Form_ID) -> (Form_ID, bool) {
 
 // index_alias_targets indexes what alias fills search: each unique NPC_'s placed actor, the
 // persistent refs, the default-link children, and every ref a Specific or Unique_Actor fill names.
-// Runs once every plugin is walked.
+// Runs once every ref is indexed, and again when they change.
 @(private)
 index_alias_targets :: proc(db: ^DB) {
+	drop_ref_searches(db)
 	for _, refs in db.actor_refs {
 		for r in refs {
 			a, ok := db.actors[r.base]
@@ -630,8 +631,7 @@ index_alias_targets :: proc(db: ^DB) {
 	db.ref_types = make(map[Form_ID][dynamic]Form_ID, 4096, db.allocator)
 	for _, l in db.locations {
 		for s in l.special_refs {
-			if s.ref not_in db.ref_types {db.ref_types[s.ref] = make([dynamic]Form_ID, db.allocator)}
-			append(&db.ref_types[s.ref], s.ref_type)
+			append_to(db, &db.ref_types, s.ref, s.ref_type)
 		}
 	}
 	index_search(db)
@@ -639,11 +639,25 @@ index_alias_targets :: proc(db: ^DB) {
 	for ref, links in db.linked_refs {
 		for l in links {
 			if l.keyword != 0 {continue}
-			if l.ref not_in db.linked_children {db.linked_children[l.ref] = make([dynamic]Form_ID, db.allocator)}
-			append(&db.linked_children[l.ref], ref)
+			append_to(db, &db.linked_children, l.ref, ref)
 		}
 	}
 	index_alias_fills(db)
+}
+
+// drop_ref_searches frees what index_alias_targets makes.
+@(private)
+drop_ref_searches :: proc(db: ^DB) {
+	clear(&db.unique_refs)
+	clear(&db.alias_targets)
+	delete(db.persistent_refs, db.allocator)
+	for lists in ([]^map[Form_ID][dynamic]Form_ID{&db.ref_types, &db.linked_children}) {
+		drop_all(db, lists)
+		delete(lists^)
+		lists^ = nil
+	}
+	search_index_destroy(db)
+	db.persistent_refs, db.search_by_type, db.search_by_base, db.search_leveled = nil, nil, nil, nil
 }
 
 // index_alias_fills lists the refs that the quests' Specific and Unique_Actor fills name.
@@ -696,16 +710,28 @@ index_location :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	} else {
 		loc.master_refs = old.master_refs // an override keeps the master's list
 	}
-	refs := make([dynamic]Special_Ref, 0, len(loc.master_refs) + len(added), db.allocator)
-	master_loop: for s in loc.master_refs {
+	loc.special_refs = edit_special_refs(fm, loc.master_refs, added, removed, db.allocator)
+	db.locations[rec.form_id] = loc
+}
+
+// edit_special_refs is the master's list with an override's edits, which are still local to its plugin.
+edit_special_refs :: proc(fm: ^esm.Form_Map, master: []Special_Ref, added: []esm.Special_Ref, removed: []u32, allocator := context.allocator) -> []Special_Ref {
+	refs := make([dynamic]Special_Ref, 0, len(master) + len(added), allocator)
+	master_loop: for s in master {
 		for r in removed {
 			if esm.remap_form(fm, r) == s.ref {continue master_loop}
 		}
 		append(&refs, s)
 	}
 	for r in added {append(&refs, Special_Ref{esm.remap_form(fm, r.ref_type), esm.remap_form(fm, r.ref)})}
-	loc.special_refs = refs[:]
-	db.locations[rec.form_id] = loc
+	shrink(&refs)
+	return refs[:]
+}
+
+@(private)
+free_location :: proc(db: ^DB, l: Location) {
+	delete(l.special_refs, db.allocator)
+	delete(l.master_refs, db.allocator)
 }
 
 // index_weather decodes a WTHR: its DATA classification + sky scalars, FNAM fog, the NAM0 colour
@@ -758,8 +784,7 @@ cell_location :: proc(db: ^DB, cell_id: Form_ID) -> Form_ID {
 	return db.world_location[cell.world_form_id]
 }
 
-@(private = "file")
-remap_special_refs :: proc(fm: ^esm.Form_Map, raw: []esm.Special_Ref, allocator: runtime.Allocator) -> []Special_Ref {
+remap_special_refs :: proc(fm: ^esm.Form_Map, raw: []esm.Special_Ref, allocator := context.allocator) -> []Special_Ref {
 	out := make([]Special_Ref, len(raw), allocator)
 	for r, i in raw {out[i] = {esm.remap_form(fm, r.ref_type), esm.remap_form(fm, r.ref)}}
 	return out
@@ -800,19 +825,15 @@ index_search :: proc(db: ^DB) {
 	db.search_by_type = make(map[Form_ID][dynamic]Form_ID, 1024, db.allocator)
 	db.search_by_base = make(map[Form_ID][dynamic]Form_ID, 8192, db.allocator)
 	db.search_leveled = make([dynamic]Form_ID, db.allocator)
-	add :: proc(db: ^DB, m: ^map[Form_ID][dynamic]Form_ID, key, ref: Form_ID) {
-		if key not_in m {m[key] = make([dynamic]Form_ID, db.allocator)}
-		append(&m[key], ref)
-	}
 	search :: proc(db: ^DB, ref: Form_ID) {
 		r, _ := ref_by_formid(db, ref)
 		if leveled_template(db, r.base) != 0 {
 			append(&db.search_leveled, ref)
 		} else {
-			add(db, &db.search_by_base, r.base, ref)
+			append_to(db, &db.search_by_base, r.base, ref)
 		}
 		if types, ok := db.ref_types[ref]; ok {
-			for t in types {add(db, &db.search_by_type, t, ref)}
+			for t in types {append_to(db, &db.search_by_type, t, ref)}
 		}
 	}
 	for ref in db.persistent_refs {search(db, ref)}
@@ -935,9 +956,6 @@ free_form_indexes :: proc(db: ^DB) {
 		delete(k, db.allocator)
 	}
 	delete(db.keyword_by_edid)
-	for _, l in db.linked_refs {
-		delete(l, db.allocator)
-	}
 	delete(db.linked_refs)
 	delete(db.factions)
 	for _, s in db.spells {
@@ -957,10 +975,6 @@ free_form_indexes :: proc(db: ^DB) {
 		free_conditions(db, m.conditions)
 	}
 	delete(db.magic_effects)
-	for _, l in db.locations {
-		delete(l.special_refs, db.allocator)
-		delete(l.master_refs, db.allocator)
-	}
 	delete(db.locations) // names live in db.names
 	delete(db.weathers)
 }

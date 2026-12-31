@@ -423,7 +423,7 @@ test_importer_ids_are_stable_and_unique :: proc(t: ^testing.T) {
 	put_file(t, fx, "Base.esm", plugin_file({},
 		misc(0x840, "Twin"), misc(0x841, "Twin"), rec("WEAP", 0x842, edid("TWIN")), // the same name, in two kinds
 		rec("CELL", 0x820, edid("Room"), sub("DATA", {1, 0})), cell_children(0x820, ref("REFR", 0x843, 0, 0x841), nil),
-		rec("TXST", 0x844, edid("Mage")))) // the schema has no kind for it
+		rec("IMGS", 0x844, edid("Mage")))) // the schema has no kind for it
 	put_file(t, fx, "Dep.esp", plugin_file({"Base.esm"}, misc(0x841, "Twin", 77),
 		rec("FLST", 0x0100_0900, edid("Uses"), sub("LNAM", raw(u32(0x842))), sub("LNAM", raw(u32(0x844))), sub("LNAM", raw(u32(0x0100_0900))))))
 	run_import(t, fx, "Base.esm")
@@ -437,7 +437,7 @@ test_importer_ids_are_stable_and_unique :: proc(t: ^testing.T) {
 	testing.expect_value(t, ids.forms[0x841], conv.Ink_Id{"other_form", "base/twin_000841"})
 	testing.expect_value(t, ids.forms[0x842], conv.Ink_Id{"weapon", "base/twin_000842"})
 	testing.expect_value(t, ids.forms[0x843], conv.Ink_Id{"placement", "base/000843"})
-	testing.expect_value(t, ids.forms[0x844], conv.Ink_Id{"txst", "base/mage"})
+	testing.expect_value(t, ids.forms[0x844], conv.Ink_Id{"imgs", "base/mage"})
 
 	// Only the master's .ids is left: a dependent still finds its forms.
 	master, _ := filepath.join({fx.data, "Base.esm"}, context.temp_allocator)

@@ -109,12 +109,4 @@ cell_regions :: proc(db: ^DB, cell: Form_ID) -> []Form_ID {
 }
 
 @(private)
-free_climate_indexes :: proc(db: ^DB) {
-	for _, c in db.climates {delete(c, db.allocator)}
-	delete(db.climates)
-	for _, r in db.region_weathers {delete(r.weathers, db.allocator)}
-	delete(db.region_weathers)
-	delete(db.world_climates)
-	for _, r in db.cell_regions {delete(r, db.allocator)}
-	delete(db.cell_regions)
-}
+free_region_weather :: proc(db: ^DB, r: Region_Weather) {delete(r.weathers, db.allocator)}

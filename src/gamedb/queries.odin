@@ -47,7 +47,6 @@ index_ingredient :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 @(private)
 free_query_indexes :: proc(db: ^DB) {
 	delete(db.owners)
-	for _, p in db.activate_parents {delete(p, db.allocator)}
 	delete(db.activate_parents)
 	for _, e in db.ingredients {free_effects(db, e)}
 	delete(db.ingredients)

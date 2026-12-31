@@ -180,7 +180,26 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "clear_flags", "type": "integer"},
 		{"name": "set_interrupt", "type": "integer"},
 		{"name": "clear_interrupt", "type": "integer"},
-		{"name": "override_speed", "type": "choice", "choices": ["walk", "jog", "run", "fast_walk"]}]}
+		{"name": "override_speed", "type": "choice", "choices": ["walk", "jog", "run", "fast_walk"]}]},
+	{"name": "linked_ref", "fields": [
+		{"name": "keyword", "type": "symbol"},
+		{"name": "ref", "type": "symbol", "required": true}]},
+	{"name": "trigger_box", "fields": [
+		{"name": "shape", "type": "choice", "choices": ["box", "sphere", "portal_box", "unknown"]},
+		{"name": "half_x", "type": "decimal"},
+		{"name": "half_y", "type": "decimal"},
+		{"name": "half_z", "type": "decimal"}]},
+	{"name": "lock_data", "fields": [
+		{"name": "level", "type": "integer"},
+		{"name": "key", "type": "symbol"},
+		{"name": "flags", "type": "integer"}]},
+	{"name": "special_ref", "fields": [
+		{"name": "ref_type", "type": "symbol", "required": true},
+		{"name": "ref", "type": "symbol", "required": true}]},
+	{"name": "weather_chance", "fields": [
+		{"name": "weather", "type": "symbol", "required": true},
+		{"name": "chance", "type": "integer"},
+		{"name": "global", "type": "symbol"}]}
 ],
 "kinds": [
 	{"name": "keyword", "fields": [
@@ -662,7 +681,10 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "name", "type": "text"},
 		{"name": "keywords", "type": "symbol", "many": true},
 		{"name": "parent_location", "type": "symbol"},
-		{"name": "crime_faction", "type": "symbol"}]},
+		{"name": "crime_faction", "type": "symbol"},
+		{"name": "marker_color", "type": "integer"},
+		{"name": "has_marker_color", "type": "boolean"},
+		{"name": "special_refs", "type": "special_ref", "many": true}]},
 	{"name": "worldspace", "fields": [
 		{"name": "editor_id", "type": "text"},
 		{"name": "name", "type": "text"},
@@ -670,6 +692,7 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "parent_climate", "type": "boolean"},
 		{"name": "climate", "type": "symbol"},
 		{"name": "location", "type": "symbol"},
+		{"name": "music", "type": "symbol"},
 		{"name": "water_height", "type": "decimal"}]},
 	{"name": "cell", "fields": [
 		{"name": "editor_id", "type": "text"},
@@ -682,9 +705,17 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "gy", "type": "integer"},
 		{"name": "water_height", "type": "decimal"},
 		{"name": "location", "type": "symbol"},
+		{"name": "water_type", "type": "symbol"},
+		{"name": "zone", "type": "symbol"},
+		{"name": "acoustic", "type": "symbol"},
+		{"name": "music", "type": "symbol"},
+		{"name": "owner", "type": "symbol"},
+		{"name": "regions", "type": "symbol", "many": true},
 		{"name": "land_blob", "type": "text"},
 		{"name": "navm_blobs", "type": "text", "many": true}]},
 	{"name": "placement", "parent": "cell", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "name", "type": "text"},
 		{"name": "base", "type": "symbol", "required": true},
 		{"name": "ref_kind", "type": "choice", "choices": ["refr", "achr", "phzd"]},
 		{"name": "pos", "type": "vec3"},
@@ -697,6 +728,70 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "no_respawn", "type": "boolean"},
 		{"name": "enable_parent", "type": "symbol"},
 		{"name": "enable_opposite", "type": "boolean"},
-		{"name": "scripts", "type": "script_attach", "many": true}]}
+		{"name": "teleport_dest", "type": "symbol"},
+		{"name": "teleport_pos", "type": "vec3"},
+		{"name": "teleport_rot", "type": "vec3"},
+		{"name": "teleport_flags", "type": "integer"},
+		{"name": "linked_refs", "type": "linked_ref", "many": true},
+		{"name": "trigger", "type": "trigger_box"},
+		{"name": "lock", "type": "lock_data"},
+		{"name": "patrol_idle", "type": "decimal"},
+		{"name": "zone", "type": "symbol"},
+		{"name": "level_mod", "type": "integer"},
+		{"name": "owner", "type": "symbol"},
+		{"name": "activate_parents", "type": "symbol", "many": true},
+		{"name": "scripts", "type": "script_attach", "many": true}]},
+	{"name": "encounter_zone", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "location", "type": "symbol"},
+		{"name": "min_level", "type": "integer"},
+		{"name": "max_level", "type": "integer"},
+		{"name": "flags", "type": "integer"}]},
+	{"name": "weather", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "flags", "type": "integer"},
+		{"name": "wind_speed", "type": "integer"},
+		{"name": "trans_delta", "type": "integer"},
+		{"name": "sun_glare", "type": "integer"},
+		{"name": "sun_damage", "type": "integer"},
+		{"name": "precip_begin_fade_in", "type": "integer"},
+		{"name": "precip_end_fade_out", "type": "integer"},
+		{"name": "thunder_begin_fade_in", "type": "integer"},
+		{"name": "thunder_end_fade_out", "type": "integer"},
+		{"name": "thunder_freq", "type": "integer"},
+		{"name": "wind_dir", "type": "integer"},
+		{"name": "wind_dir_range", "type": "integer"},
+		{"name": "lightning_color", "type": "integer", "many": true},
+		{"name": "has_fog", "type": "boolean"},
+		{"name": "fog_day_near", "type": "decimal"},
+		{"name": "fog_day_far", "type": "decimal"},
+		{"name": "fog_night_near", "type": "decimal"},
+		{"name": "fog_night_far", "type": "decimal"},
+		{"name": "fog_day_pow", "type": "decimal"},
+		{"name": "fog_night_pow", "type": "decimal"},
+		{"name": "fog_day_max", "type": "decimal"},
+		{"name": "fog_night_max", "type": "decimal"},
+		{"name": "colors", "type": "integer", "many": true},
+		{"name": "imagespaces", "type": "symbol", "many": true}]},
+	{"name": "climate", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "weathers", "type": "weather_chance", "many": true}]},
+	{"name": "region", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "world", "type": "symbol"},
+		{"name": "override", "type": "boolean"},
+		{"name": "priority", "type": "integer"},
+		{"name": "weathers", "type": "weather_chance", "many": true}]},
+	{"name": "land_texture", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "texture_set", "type": "symbol"},
+		{"name": "grass", "type": "symbol"}]},
+	{"name": "texture_set", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "diffuse", "type": "text"}]},
+	{"name": "grass", "fields": [
+		{"name": "editor_id", "type": "text"},
+		{"name": "model", "type": "text"},
+		{"name": "density", "type": "integer"}]}
 ]
 }`

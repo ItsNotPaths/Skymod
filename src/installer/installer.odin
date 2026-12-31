@@ -37,7 +37,7 @@ progress_read  :: converters.progress_read
 SCRIPTS_VERSION :: 4
 AUDIO_VERSION   :: 4
 UI_VERSION      :: 1
-RECORDS_VERSION :: 4
+RECORDS_VERSION :: 5
 
 // Part is a converted piece of the install. Each has its own key in the manifest; a part whose key
 // changed runs again alone, and the others keep their output.

@@ -20,7 +20,10 @@ LINK_KINDS := [?]string {
 	"actor_base", "race", "class", "faction", "keyword", "global", "equip_type", "movement_type", "voice_type",
 	"quest", "dialogue_branch", "dialogue_topic", "dialogue_info", "scene", "story_node", "ai_package", "message",
 	"location", "worldspace", "cell", "placement",
+	"encounter_zone", "weather", "climate", "region", "land_texture", "texture_set", "grass",
 }
+
+NO_FORM :: "none" // a symbol that names nothing, to keep a place in a list
 
 @(private = "file")
 Link_Key :: struct {
@@ -32,6 +35,9 @@ Links :: struct {
 	db:    ^DB,
 	state: ^ink.State,
 	forms: map[Link_Key]Form_ID,
+	slots: map[string]u32, // the slot of each imported mod's plugin
+	blobs_root: string, // ink_world_cells.odin
+	blob_maps:  map[string]esm.Form_Map, // by mod
 }
 
 // load_boot_records fills the DB with every kind that has a loader (load_records).
@@ -42,11 +48,12 @@ load_boot_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) 
 // load_records runs `fills` over `state`. `forms` names the plugin form ("File.esm:012FCD") behind each
 // imported id. A DB with no allocator is made here.
 @(private)
-load_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string, fills: ..proc(l: ^Links)) {
+load_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string, fills: ..proc(l: ^Links), blobs_root := "") {
 	if db.allocator.procedure == nil {db^ = init_empty(context.allocator)}
 	if state == nil {return}
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	l := make_links(db, state, forms)
+	l.blobs_root = blobs_root
 	for fill in fills {fill(&l)}
 }
 
@@ -65,8 +72,13 @@ record_form :: proc(db: ^DB, forms: map[string]string, r: ^ink.Record) -> Form_I
 
 // make_links gives every record its form and names the form by its editor id, unless another has the name.
 make_links :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) -> Links {
-	intern_plugins(db, state, forms)
-	l := Links{db, state, make(map[Link_Key]Form_ID, len(forms) * 3, context.temp_allocator)}
+	l := Links {
+		db    = db,
+		state = state,
+		forms = make(map[Link_Key]Form_ID, len(forms) * 3, context.temp_allocator),
+		slots = make(map[string]u32, context.temp_allocator),
+	}
+	intern_plugins(&l, forms)
 	for id, text in forms {
 		if form, ok := form_from_text(db, text); ok {l.forms[{"", id}] = form}
 	}
@@ -88,30 +100,41 @@ make_links :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) -> Link
 
 // intern_plugins gives a slot to each plugin that the DB did not load, in load order.
 @(private = "file")
-intern_plugins :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) {
+intern_plugins :: proc(l: ^Links, forms: map[string]string) {
 	count: u32
-	ink.mod_count(state, &count)
+	ink.mod_count(l.state, &count)
 	for i in 0 ..< count {
 		mod: ^ink.Mod
 		text: string
 		about: struct {plugin: string}
-		if ink.mod_at(state, i, &mod) != .Done || ink.about(mod, &text) != .Done {continue}
-		if json.unmarshal_string(text, &about, allocator = context.temp_allocator) == nil {intern_plugin(db, about.plugin)}
+		if ink.mod_at(l.state, i, &mod) != .Done || ink.about(mod, &text) != .Done {continue}
+		if json.unmarshal_string(text, &about, allocator = context.temp_allocator) != nil || about.plugin == "" {continue}
+		l.slots[ink.mod_name(mod)] = intern_plugin(l.db, about.plugin)
 	}
 	for _, text in forms {
 		file, _, _ := strings.partition(text, ":")
-		intern_plugin(db, file)
+		intern_plugin(l.db, file)
 	}
 }
 
 @(private = "file")
-intern_plugin :: proc(db: ^DB, file: string) {
+intern_plugin :: proc(db: ^DB, file: string) -> (slot: u32) {
 	key := strings.to_lower(file, context.temp_allocator)
-	if key == "" || key in db.plugin_slots {return}
-	slot := u32(0)
+	if known, ok := db.plugin_slots[key]; ok || key == "" {return known}
 	for _, used in db.plugin_slots {slot = max(slot, used + 1)}
 	db.plugin_slots[strings.clone(key, db.allocator)] = slot
 	append(&db.load_slots, slot)
+	return
+}
+
+// recordless_form is the form behind "skyrim/000014": the importer names a form with no record by its number.
+@(private = "file")
+recordless_form :: proc(l: ^Links, id: string) -> (form: Form_ID, ok: bool) {
+	mod, _, number := strings.partition(id, "/")
+	slot := l.slots[mod] or_return
+	if len(number) != 6 {return}
+	local := strconv.parse_uint(number, 16) or_return
+	return Form_ID(slot) << 32 | Form_ID(local), true
 }
 
 // record_link is the form make_links gave a record.
@@ -120,12 +143,19 @@ record_link :: proc(l: ^Links, r: ^ink.Record) -> Form_ID {return l.forms[{ink.r
 // link is the form that a symbol names, 0 for none. `kind` picks one of two records with the same id.
 link :: proc(l: ^Links, v: ^ink.Value, kind := "") -> Form_ID {
 	id := ink.as_text(v)
-	if id == "" {return 0}
+	if id == "" || id == NO_FORM {return 0}
 	if form, ok := l.forms[{kind, id}]; ok {return form}
 	if form, ok := l.forms[{"", id}]; ok {return form}
 	if form, ok := form_by_editor_id(l.db, id); ok {return form}
+	if form, ok := recordless_form(l, id); ok {return form}
 	log.warnf("records: nothing is called %q", id)
 	return 0
+}
+
+// set_link stores the form that a field names, if it is set.
+@(private)
+set_link :: proc(l: ^Links, m: ^map[Form_ID]Form_ID, form: Form_ID, r: ^ink.Record, name: string, kind := "") {
+	if v := ink.get(r, name); v != nil {m[form] = link(l, v, kind)}
 }
 
 // link_list is a list of symbols as forms, owned by the DB; nil when it is unset.

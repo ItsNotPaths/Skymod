@@ -1,7 +1,7 @@
 package converters
 
-// Opens the boot records of every mod as one merged inklib state, for gamedb.load_boot_records and
-// worldstate.load_magic.
+// Opens the records of every mod as one merged inklib state: those of BOOT_KINDS for gamedb.load_boot_records
+// and worldstate.load_magic, or all of them (open_full_records) for gamedb.load_world_cells too.
 
 import "core:log"
 import "core:mem"
@@ -15,7 +15,7 @@ import ink "../../inklib/bindings"
 Loaded_Records :: struct {
 	state:  ^ink.State,
 	forms:  map[string]string, // views into texts
-	texts:  [dynamic][]u8, // the .forms files
+	texts:  [dynamic][]u8, // what `forms` points into
 	memory: []u8,
 }
 
@@ -29,13 +29,21 @@ Mod_File :: struct {
 // open_records merges the mods of `dirs` (records folders, lowest priority first). A folder that the importer
 // wrote gives the files of its BOOT_DIR, for the plugins in `order` (lower-case file name -> place in the load order);
 // any other gives its own .json files.
-open_records :: proc(dirs: []string, order: map[string]u32) -> (m: Loaded_Records, ok: bool) {
+open_records :: proc(dirs: []string, order: map[string]u32) -> (m: Loaded_Records, ok: bool) {return open_mods(dirs, order, BOOT_DIR)}
+
+// open_full_records is open_records with every record of the plugins.
+open_full_records :: proc(dirs: []string, order: map[string]u32) -> (m: Loaded_Records, ok: bool) {return open_mods(dirs, order, "")}
+
+// open_mods: `part` is the folder, in a folder that the importer wrote, to read the plugins' mods from.
+@(private = "file")
+open_mods :: proc(dirs: []string, order: map[string]u32, part: string) -> (m: Loaded_Records, ok: bool) {
 	mods := make([dynamic]Mod_File, context.temp_allocator)
 	defer for mod in mods {delete(mod.text)} // the state holds its own copy
 	for dir in dirs {
-		imported, _ := filepath.join({dir, BOOT_DIR}, context.temp_allocator)
-		is_imported := os.is_dir(imported)
-		add_mods(&m, imported if is_imported else dir, is_imported, order, &mods)
+		boot, _ := filepath.join({dir, BOOT_DIR}, context.temp_allocator)
+		is_imported := os.is_dir(boot)
+		from, _ := filepath.join({dir, part}, context.temp_allocator)
+		add_mods(&m, from if is_imported else dir, is_imported, order, &mods)
 	}
 	slice.stable_sort_by(mods[:], proc(a, b: Mod_File) -> bool {return a.place < b.place})
 	if !merge_mods(&m, mods[:]) {
@@ -61,20 +69,51 @@ add_mods :: proc(m: ^Loaded_Records, dir: string, imported: bool, order: map[str
 		if !strings.has_suffix(fi.name, ".json") {continue}
 		mod := Mod_File{name = strings.trim_suffix(fi.name, ".json"), place = max(u32)}
 		if imported {
-			forms_path, _ := filepath.join({dir, strings.concatenate({mod.name, ".forms"}, context.temp_allocator)}, context.temp_allocator)
-			text := read_file(forms_path) or_continue
-			append(&m.texts, text)
-			forms := string(text)
-			plugin, _ := strings.split_lines_iterator(&forms)
+			plugin := read_forms(m, dir, mod.name) or_continue
 			mod.place = order[strings.to_lower(plugin, context.temp_allocator)] or_continue // its plugin is off
-			for line in strings.split_lines_iterator(&forms) {
-				id, _, form := strings.partition(line, "\t")
-				m.forms[id] = form
-			}
 		}
 		mod.text = read_file(fi.fullpath) or_continue
 		append(mods, mod)
 	}
+}
+
+// read_forms adds the forms of an imported mod, from its .forms or else from its .ids, and gives its plugin.
+@(private = "file")
+read_forms :: proc(m: ^Loaded_Records, dir, mod: string) -> (plugin: string, ok: bool) {
+	path :: proc(dir, mod, ext: string) -> string {
+		p, _ := filepath.join({dir, strings.concatenate({mod, ext}, context.temp_allocator)}, context.temp_allocator)
+		return p
+	}
+	if named := path(dir, mod, ".forms"); os.exists(named) {
+		text := read_file(named) or_return
+		append(&m.texts, text)
+		rest := string(text)
+		plugin, _ = strings.split_lines_iterator(&rest)
+		for line in strings.split_lines_iterator(&rest) {
+			id, _, form := strings.partition(line, "\t")
+			m.forms[id] = form
+		}
+		return plugin, true
+	}
+	text := read_file(path(dir, mod, ".ids")) or_return
+	append(&m.texts, text)
+	rest := string(text)
+	plugin, _ = strings.split_lines_iterator(&rest)
+	lines := rest
+	bytes := 0
+	for _ in strings.split_lines_iterator(&lines) {bytes += len(plugin) + len(":012FCD")}
+	b := strings.builder_make(0, bytes)
+	for line in strings.split_lines_iterator(&rest) {
+		hex, _, named := strings.partition(line, "\t")
+		_, _, id := strings.partition(named, "\t")
+		at := strings.builder_len(b)
+		strings.write_string(&b, plugin)
+		strings.write_byte(&b, ':')
+		strings.write_string(&b, hex)
+		m.forms[id] = strings.to_string(b)[at:] // the builder never grows
+	}
+	append(&m.texts, b.buf[:])
+	return plugin, true
 }
 
 @(private = "file")

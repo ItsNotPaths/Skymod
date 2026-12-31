@@ -800,6 +800,15 @@ Primitive_Kind :: enum u32 {
 	Line,
 }
 
+@(rodata)
+PRIMITIVE_KIND_NAMES := [Primitive_Kind]string {
+	.None       = "unknown",
+	.Box        = "box",
+	.Sphere     = "sphere",
+	.Portal_Box = "portal_box",
+	.Line       = "unknown",
+}
+
 // refr_primitive reads XPRM: bounds (3 f32), colour (4 f32), type (u32).
 refr_primitive :: proc(fields: []Field) -> (Primitive, bool) {
 	f, ok := find_field(fields, "XPRM")
@@ -955,8 +964,7 @@ texture_set_diffuse :: proc(fields: []Field) -> string {
 }
 
 // refr_teleport reads a REFR's XTEL door teleport, if present. XTEL = destination
-// door formID (4) + position (12) + rotation (12); a trailing flags word (Skyrim) is
-// ignored.
+// door formID (4) + position (12) + rotation (12) + flags (refr_teleport_flags).
 refr_teleport :: proc(fields: []Field) -> (Teleport, bool) {
 	f, ok := find_field(fields, "XTEL")
 	if !ok || len(f.data) < 28 {
@@ -970,25 +978,31 @@ refr_teleport :: proc(fields: []Field) -> (Teleport, bool) {
 		true
 }
 
+// refr_teleport_flags is XTEL's trailing word; 0 without. It is not in Teleport, whose layout native plugins see.
+refr_teleport_flags :: proc(fields: []Field) -> u32 {
+	f, ok := find_field(fields, "XTEL")
+	return rd32(f.data, 28) if ok && len(f.data) >= 32 else 0
+}
+
 // Lock_Data is a REFR's XLOC lock: its difficulty and (optionally) the key that opens it.
 // `key` is raw (local) until gamedb remaps it, like Teleport.door. The mere presence of an
 // XLOC subrecord means the reference starts LOCKED (unlocked-but-lockable refs carry no XLOC);
 // `level` is only the pick difficulty. See decode_xloc.
 Lock_Data :: struct {
 	level: u8,      // 0 Novice/Very Easy · 25 Apprentice · 50 Adept · 75 Expert · 100 Master · 255 requires key
+	flags: u8,      // xEdit: 0x04 leveled lock. In the padding: native plugins see this layout
 	key:   Form_ID, // KEYM that opens it (0 = none); raw until remapped
 }
 
 // decode_xloc reads a REFR's XLOC lock data. XLOC (20 bytes in Skyrim, validated vs the real
-// Skyrim.esm): lock level (u8) + 3 unused + key formID (u32 @ 4) + 12 reserved/unused. ok=false
-// when there's no XLOC — i.e. the ref is not locked (Skyrim omits XLOC on unlocked refs). Only the
-// level + key are trusted; the trailing bytes are left unread (their meaning is unverified).
+// Skyrim.esm): lock level (u8) + 3 unused + key formID (u32 @ 4) + flags (u8 @ 8) + 11 unused. ok=false
+// when there's no XLOC — i.e. the ref is not locked (Skyrim omits XLOC on unlocked refs).
 decode_xloc :: proc(fields: []Field) -> (Lock_Data, bool) {
 	f, ok := find_field(fields, "XLOC")
 	if !ok || len(f.data) < 8 {
 		return {}, false
 	}
-	return Lock_Data{level = f.data[0], key = Form_ID(rd32(f.data, 4))}, true
+	return Lock_Data{level = f.data[0], flags = f.data[8] if len(f.data) > 8 else 0, key = Form_ID(rd32(f.data, 4))}, true
 }
 
 // Imagespace (IMGS) tone/color parameters (Skyrim layout — validated vs real Skyrim.esm via

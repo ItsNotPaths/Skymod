@@ -1,11 +1,11 @@
 package converters
 
 // Plugins to inklib. Each .esm/.esp/.esl becomes <mod>.json (one mod in RPG_SCHEMA_JSON), <mod>.ids
-// (its form ids) and blobs/<mod>/ (LAND and NAVM subrecords as stored, their form ids still local to
-// the plugin). A record is expanded to rows twice, as the plugin's masters leave it and as the plugin
-// leaves it; the mod file holds the difference. BOOT_DIR gets the records of BOOT_KINDS again, as a
-// <mod>.json of their own, with a <mod>.forms: the plugin's file name, then a line
-// "<id>\t<File.esm>:<hex>" for each form that they name (open_records).
+// (its file name, then its form ids) and blobs/<mod>/ (LAND, NAVM and NAVI subrecords as stored, their
+// form ids still local to the plugin: see gamedb.BLOB_PLUGINS). A record is expanded to rows twice, as the
+// plugin's masters leave it and as the plugin leaves it; the mod file holds the difference. BOOT_DIR gets
+// the records of BOOT_KINDS again, as a <mod>.json of their own, with a <mod>.forms: the plugin's file
+// name, then a line "<id>\t<File.esm>:<hex>" for each form that they name (open_records).
 
 import "core:bufio"
 import "core:fmt"
@@ -40,7 +40,7 @@ Ink_Id :: struct {
 	kind, id: string,
 }
 
-// Id_Map is a <mod>.ids file: a plugin's own forms by their low 24 bits.
+// Id_Map is a <mod>.ids file: a plugin's own forms by their low 24 bits. The first line is the plugin's file name.
 Id_Map :: struct {
 	text:  []u8,
 	forms: map[u32]Ink_Id, // views into text
@@ -819,13 +819,20 @@ OTHER :: ITEM + {.Model}
 
 @(private = "file")
 CONVERTERS := [?]Converter {
-	{"REFR", "placement", {.Scripts}, read_placement},
-	{"ACHR", "placement", {.Scripts}, read_placement},
-	{"PHZD", "placement", {.Scripts}, read_placement},
+	{"REFR", "placement", {.Name, .Scripts}, read_placement},
+	{"ACHR", "placement", {.Name, .Scripts}, read_placement},
+	{"PHZD", "placement", {.Name, .Scripts}, read_placement},
 	{"INFO", "dialogue_info", {.Scripts}, read_info},
 	{"CELL", "cell", {.Name}, read_cell},
 	{"WRLD", "worldspace", {.Name}, read_worldspace},
 	{"LCTN", "location", {.Name, .Keywords}, read_location},
+	{"ECZN", "encounter_zone", {}, read_encounter_zone},
+	{"WTHR", "weather", {}, read_weather},
+	{"CLMT", "climate", {}, read_climate},
+	{"REGN", "region", {}, read_region},
+	{"LTEX", "land_texture", {}, read_land_texture},
+	{"TXST", "texture_set", {}, read_texture_set},
+	{"GRAS", "grass", {.Model}, read_grass},
 	{"KYWD", "keyword", {}, nil},
 	{"GLOB", "global", {}, read_global},
 	{"EQUP", "equip_type", {}, read_equip_type},
@@ -887,7 +894,7 @@ converter_of :: proc(type: string) -> ^Converter {
 @(private = "file")
 read_shared :: proc(v: ^View, r: ^Row) {
 	shared := v.loc.conv.shared
-	if v.loc.parent == 0 && r.kind != "placement" && r.kind != "dialogue_info" {put_text(r, "editor_id", esm.editor_id(v.fl))}
+	if r.kind != "dialogue_info" {put_text(r, "editor_id", esm.editor_id(v.fl))}
 	if .Name in shared {put_lstring(v, r, "name", "FULL", .Strings)}
 	if .Description in shared {put_lstring(v, r, "description", "DESC", .DL_Strings)}
 	if .Keywords in shared {put_forms(v, r, "keywords", esm.keywords(v.fl))}
@@ -1088,6 +1095,43 @@ read_placement :: proc(v: ^View, r: ^Row) {
 		put_form(v, r, "enable_parent", e.parent)
 		put_true(r, "enable_opposite", e.opposite)
 	}
+	if tp, ok := esm.refr_teleport(v.fl); ok && form_id(v, u32(tp.door)) != "" {
+		put_form(v, r, "teleport_dest", u32(tp.door))
+		put_vec3(r, "teleport_pos", tp.pos)
+		put_vec3(r, "teleport_rot", tp.rot)
+		put_some(r, "teleport_flags", esm.refr_teleport_flags(v.fl))
+	}
+	links := make([dynamic]Obj)
+	for link in esm.linked_refs(v.fl) {
+		o: Obj
+		put_form(v, &o, "keyword", link.keyword)
+		put_form(v, &o, "ref", link.ref)
+		if get(&o, "ref") != "" {append(&links, o)}
+	}
+	put_objects(r, "linked_refs", links[:])
+	if box, ok := esm.refr_primitive(v.fl); ok {
+		o: Obj
+		put_enum(&o, "shape", box.kind, &esm.PRIMITIVE_KIND_NAMES)
+		put_some(&o, "half_x", box.half.x)
+		put_some(&o, "half_y", box.half.y)
+		put_some(&o, "half_z", box.half.z)
+		put(r, "trigger", object(&o))
+	}
+	if lock, ok := esm.decode_xloc(v.fl); ok { // an empty lock is still locked
+		o: Obj
+		put_some(&o, "level", lock.level)
+		put_form(v, &o, "key", u32(lock.key))
+		put_some(&o, "flags", lock.flags)
+		put(r, "lock", object(&o))
+	}
+	if f, ok := esm.find_field(v.fl, "XPRD"); ok {
+		seconds, _ := esm.field_f32(f)
+		put_num(r, "patrol_idle", seconds)
+	}
+	if level, ok := esm.subrecord_formid(v.fl, "XLCM"); ok {put_int(r, "level_mod", u8(level))} // 0 is easy, unset is none
+	put_link(v, r, "zone", "XEZN")
+	put_link(v, r, "owner", "XOWN")
+	put_forms(v, r, "activate_parents", esm.activate_parents(v.fl))
 }
 
 @(private = "file")
@@ -1102,6 +1146,12 @@ read_cell :: proc(v: ^View, r: ^Row) {
 	}
 	if h, ok := cell_water(v); ok {put_num(r, "water_height", h)}
 	put_link(v, r, "location", "XLCN")
+	put_link(v, r, "water_type", "XCWT")
+	put_link(v, r, "zone", "XEZN")
+	put_link(v, r, "acoustic", "XCAS")
+	put_link(v, r, "music", "XCMO")
+	put_link(v, r, "owner", "XOWN")
+	put_forms(v, r, "regions", esm.cell_regions(v.fl))
 
 	land: Form_ID
 	navms := make([dynamic]Form_ID)
@@ -1140,15 +1190,15 @@ cell_water :: proc(v: ^View) -> (height: f32, ok: bool) {
 geometry_path :: proc(v: ^View, form: Form_ID) -> string {
 	holder, loc, ok := latest(v.seen, form)
 	if !ok || is_deleted(loc) || loc.parent != v.form {return ""}
-	return blob_path(v.im, holder, form, loc)
+	return blob_path(holder, form, loc)
 }
 
-// blob_path is relative to the output folder. An override's file name starts with the form's own mod.
+// blob_path is relative to the output folder. A file's name is the form id as the holder stores it.
 @(private = "file")
-blob_path :: proc(im: ^Importer, holder: ^Plugin, form: Form_ID, loc: Located) -> string {
-	own := im.plugins[form >> 32]
-	origin := "" if own == holder else fmt.aprintf("%s_", own.mod)
-	return fmt.aprintf("blobs/%s/%s%06x.%s", holder.mod, origin, u32(form), strings.to_lower(loc.rec.type))
+blob_path :: proc(holder: ^Plugin, form: Form_ID, loc: Located) -> string {
+	if loc.rec.type == "NAVI" {return fmt.aprintf("%s/%s/%s", gamedb.BLOB_DIR, holder.mod, gamedb.BLOB_NAV_INDEX)}
+	index, _ := slice.linear_search(holder.fm.slot[:], u32(form >> 32))
+	return fmt.aprintf("%s/%s/%02x%06x.%s", gamedb.BLOB_DIR, holder.mod, index, u32(form), strings.to_lower(loc.rec.type))
 }
 
 @(private = "file")
@@ -1158,6 +1208,7 @@ read_worldspace :: proc(v: ^View, r: ^Row) {
 	put_true(r, "parent_climate", parent_climate)
 	put_link(v, r, "climate", "CNAM")
 	put_link(v, r, "location", "XLCN")
+	put_link(v, r, "music", "ZNAM")
 	if h, ok := esm.world_water_height(v.fl); ok && abs(h) <= esm.WATER_MAX_PLAUSIBLE {put_num(r, "water_height", h)}
 }
 
@@ -1165,6 +1216,131 @@ read_worldspace :: proc(v: ^View, r: ^Row) {
 read_location :: proc(v: ^View, r: ^Row) {
 	put_link(v, r, "parent_location", "PNAM")
 	put_link(v, r, "crime_faction", "FNAM")
+	if color, ok := esm.location_marker_color(v.fl); ok {
+		put_some(r, "marker_color", color)
+		put_true(r, "has_marker_color", true)
+	}
+	refs := make([dynamic]Obj)
+	for s in special_refs(v) {
+		o: Obj
+		put_form(v, &o, "ref_type", s.ref_type)
+		put_form(v, &o, "ref", s.ref)
+		if len(o.fields) == 2 {append(&refs, o)}
+	}
+	put_objects(r, "special_refs", refs[:])
+}
+
+// special_refs are the location's refs with the winning version's edits. The list that it edits is the one of
+// the last version that has a whole list.
+@(private = "file")
+special_refs :: proc(v: ^View) -> []gamedb.Special_Ref {
+	list_in :: proc(q: ^Plugin, form: Form_ID) -> []gamedb.Special_Ref {
+		loc, held := q.records[form]
+		if !held {return nil}
+		fl, _, _ := esm.fields(loc.rec)
+		master, _, _ := esm.location_special_refs(fl)
+		return gamedb.remap_special_refs(&q.fm, master)
+	}
+	master := list_in(v.holder, v.form)
+	#reverse for q in v.seen.by.view {
+		if len(master) > 0 {break}
+		master = list_in(q, v.form)
+	}
+	_, added, removed := esm.location_special_refs(v.fl)
+	return gamedb.edit_special_refs(&v.holder.fm, master, added, removed)
+}
+
+@(private = "file")
+read_encounter_zone :: proc(v: ^View, r: ^Row) {
+	zone, _ := esm.encounter_zone(v.fl)
+	put_form(v, r, "location", zone.location)
+	put_some(r, "min_level", zone.min_level)
+	put_some(r, "max_level", zone.max_level)
+	put_some(r, "flags", zone.flags)
+}
+
+@(private = "file")
+read_weather :: proc(v: ^View, r: ^Row) {
+	if w, ok := esm.weather_info(v.fl); ok {
+		put_some(r, "flags", w.flags)
+		put_some(r, "wind_speed", w.wind_speed)
+		put_some(r, "trans_delta", w.trans_delta)
+		put_some(r, "sun_glare", w.sun_glare)
+		put_some(r, "sun_damage", w.sun_damage)
+		put_some(r, "precip_begin_fade_in", w.precip_begin_fade_in)
+		put_some(r, "precip_end_fade_out", w.precip_end_fade_out)
+		put_some(r, "thunder_begin_fade_in", w.thunder_begin_fade_in)
+		put_some(r, "thunder_end_fade_out", w.thunder_end_fade_out)
+		put_some(r, "thunder_freq", w.thunder_frequency)
+		put_some(r, "wind_dir", w.wind_direction)
+		put_some(r, "wind_dir_range", w.wind_direction_range)
+		if w.lightning_color != {} {put_ints(r, "lightning_color", w.lightning_color[:])}
+	}
+	if fog, ok := esm.weather_fog(v.fl); ok {
+		put_true(r, "has_fog", true)
+		put_some(r, "fog_day_near", fog.day_near)
+		put_some(r, "fog_day_far", fog.day_far)
+		put_some(r, "fog_night_near", fog.night_near)
+		put_some(r, "fog_night_far", fog.night_far)
+		put_some(r, "fog_day_pow", fog.day_power)
+		put_some(r, "fog_night_pow", fog.night_power)
+		put_some(r, "fog_day_max", fog.day_max)
+		put_some(r, "fog_night_max", fog.night_max)
+	}
+	colors: [esm.WTHR_COLOR_ROWS_MAX][esm.WTHR_TIMES][4]u8
+	rows := esm.weather_colors(v.fl, &colors)
+	put_ints(r, "colors", mem.slice_to_bytes(colors[:rows]))
+	if spaces, ok := esm.weather_imagespaces(v.fl); ok && spaces != {} {
+		items: [esm.WTHR_TIMES]string
+		for raw, i in spaces {
+			id := form_id(v, raw)
+			items[i] = quote(id if id != "" else gamedb.NO_FORM)
+		}
+		put_list(r, "imagespaces", items[:])
+	}
+}
+
+@(private = "file")
+put_chances :: proc(v: ^View, r: ^Row, tag: string) {
+	chances := make([dynamic]Obj)
+	for c in esm.weather_chances(v.fl, tag) {
+		o: Obj
+		put_form(v, &o, "weather", c.weather)
+		if len(o.fields) == 0 {continue}
+		put_some(&o, "chance", c.chance)
+		put_form(v, &o, "global", c.global)
+		append(&chances, o)
+	}
+	put_objects(r, "weathers", chances[:])
+}
+
+@(private = "file")
+read_climate :: proc(v: ^View, r: ^Row) {put_chances(v, r, "WLST")}
+
+// read_region: a priority, also 0, says that the region has a weather block.
+@(private = "file")
+read_region :: proc(v: ^View, r: ^Row) {
+	put_link(v, r, "world", "WNAM")
+	override, priority, ok := esm.region_weather(v.fl)
+	if !ok {return}
+	put_true(r, "override", override)
+	put_int(r, "priority", priority)
+	put_chances(v, r, "RDWT")
+}
+
+@(private = "file")
+read_land_texture :: proc(v: ^View, r: ^Row) {
+	put_link(v, r, "texture_set", "TNAM")
+	put_link(v, r, "grass", "GNAM")
+}
+
+@(private = "file")
+read_texture_set :: proc(v: ^View, r: ^Row) {put_text(r, "diffuse", esm.texture_set_diffuse(v.fl))}
+
+@(private = "file")
+read_grass :: proc(v: ^View, r: ^Row) {
+	density, _ := esm.grass_density(v.fl)
+	put_some(r, "density", density)
 }
 
 @(private = "file")
@@ -2029,14 +2205,36 @@ write_plugin :: proc(im: ^Importer, p: ^Plugin, progress: ^Progress) -> bool {
 		for form in forms {
 			write_form(im, p, form, &first)
 			loc, held := p.records[form]
-			if held && !is_deleted(loc) && (loc.rec.type == "LAND" || loc.rec.type == "NAVM") {write_blob(im, p, form, loc) or_return}
+			if held && !is_deleted(loc) && is_blob(loc.rec.type) {write_blob(im, p, form, loc) or_return}
 			free_all(context.temp_allocator)
 			progress_done(progress)
 		}
 		fmt.wprint(writer(im), "\n]}\n", flush = false)
 	}
 	flush_out(im, path) or_return
-	return write_ids(im, p) && write_boot(im, p)
+	return write_ids(im, p) && write_boot(im, p) && write_blob_plugins(im, p)
+}
+
+@(private = "file")
+is_blob :: proc(type: string) -> bool {return type == "LAND" || type == "NAVM" || type == "NAVI"}
+
+// write_blob_plugins writes gamedb.BLOB_PLUGINS for a plugin that has blobs.
+@(private = "file")
+write_blob_plugins :: proc(im: ^Importer, p: ^Plugin) -> bool {
+	dir, _ := filepath.join({im.out_dir, gamedb.BLOB_DIR, p.mod})
+	if !os.is_dir(dir) {return true}
+	names := strings.builder_make()
+	for name in p.header.masters {fmt.sbprintln(&names, name)}
+	fmt.sbprintln(&names, p.name)
+	path, _ := filepath.join({dir, gamedb.BLOB_PLUGINS})
+	return write_text(path, strings.to_string(names))
+}
+
+@(private = "file")
+write_text :: proc(path, text: string) -> bool {
+	err := os.write_entire_file(path, transmute([]u8)text)
+	if err != nil {log.errorf("records: cannot write %s: %v", path, err)}
+	return err == nil
 }
 
 // write_boot writes a plugin's records of BOOT_KINDS, and the forms that they name.
@@ -2052,10 +2250,7 @@ write_boot :: proc(im: ^Importer, p: ^Plugin) -> bool {
 	os.make_directory_all(dir)
 	for file in ([][2]string{{".json", strings.to_string(im.boot)}, {".forms", strings.to_string(names)}}) {
 		path, _ := filepath.join({dir, strings.concatenate({p.mod, file[0]})})
-		if err := os.write_entire_file(path, transmute([]u8)file[1]); err != nil {
-			log.errorf("records: cannot write %s: %v", path, err)
-			return false
-		}
+		write_text(path, file[1]) or_return
 	}
 	return true
 }
@@ -2088,6 +2283,7 @@ write_ids :: proc(im: ^Importer, p: ^Plugin) -> bool {
 	path := out_path(im, p, ".ids")
 	file := open_out(im, path) or_return
 	defer os.close(file)
+	fmt.wprintln(writer(im), p.name, flush = false)
 	for form in p.order {
 		if u32(form >> 32) != p.index {continue}
 		loc := p.records[form]
@@ -2105,12 +2301,9 @@ write_blob :: proc(im: ^Importer, p: ^Plugin, form: Form_ID, loc: Located) -> bo
 		im.stats.skipped += 1
 		return true
 	}
-	path, _ := filepath.join({im.out_dir, blob_path(im, p, form, loc)})
+	path, _ := filepath.join({im.out_dir, blob_path(p, form, loc)})
 	os.make_directory_all(filepath.dir(path))
-	if err := os.write_entire_file(path, inflated if inflated != nil else loc.rec.data); err != nil {
-		log.errorf("records: cannot write %s: %v", path, err)
-		return false
-	}
+	write_text(path, string(inflated if inflated != nil else loc.rec.data)) or_return
 	im.stats.blobs += 1
 	return true
 }

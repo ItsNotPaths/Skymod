@@ -986,8 +986,7 @@ build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, 
 	index_alias_targets(&db)
 	order_story_nodes(&db)
 	order_topic_infos(&db)
-	// No plugin holds the player ref: the engine makes it, in no cell. Its placement is its Moved delta.
-	db.ref_by_id[formid.START_CHARACTER] = Ref{form_id = formid.START_CHARACTER, base = formid.PLAYER_BASE, scale = 1, count = 1, persistent = true}
+	add_player_ref(&db)
 	log.infof(
 		"gamedb: %d base meshes, %d with prebaked LOD (%.0f%%)",
 		len(db.base_models),
@@ -1006,10 +1005,17 @@ build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, 
 	return db
 }
 
+// add_player_ref: no plugin holds the player ref. The engine makes it, in no cell; its placement is its Moved delta.
+@(private)
+add_player_ref :: proc(db: ^DB) {
+	db.ref_by_id[formid.START_CHARACTER] = Ref{form_id = formid.START_CHARACTER, base = formid.PLAYER_BASE, scale = 1, count = 1, persistent = true}
+}
+
 destroy :: proc(db: ^DB) {
 	context.allocator = db.allocator
 	drop_actors_items(db)
 	drop_narrative_ai(db)
+	drop_world_cells(db)
 	for _, arr in db.base_lod {
 		for s in arr {
 			if s != "" {
@@ -1069,60 +1075,27 @@ destroy :: proc(db: ^DB) {
 	delete(db.trees)
 	delete(db.books)
 	delete(db.produce)
-	for _, c in db.cells {
-		delete(c.editor_id)
-	}
 	delete(db.cells)
 	for k in db.form_by_edid {delete(k, db.allocator)}
 	delete(db.form_by_edid)
-	for k, _ in db.cell_by_edid {
-		delete(k)
-	}
 	delete(db.cell_by_edid)
-	for _, refs in db.cell_refs {
-		delete(refs)
-	}
 	delete(db.cell_refs)
-	for _, refs in db.actor_refs {
-		delete(refs)
-	}
 	delete(db.actor_refs)
 	delete(db.ref_by_id)
 	delete(db.enable_parents)
-	for _, e in db.worlds {
-		delete(e)
-	}
 	delete(db.worlds)
-	for k, _ in db.world_by_edid {
-		delete(k)
-	}
 	delete(db.world_by_edid)
-	for _, cells in db.world_cells {
-		delete(cells)
-	}
 	delete(db.world_cells)
 	delete(db.world_persist)
 	delete(db.world_water)
 	delete(db.world_location)
 	delete(db.cell_at_grid)
-	for _, h in db.cell_heights {
-		delete(h)
-	}
 	delete(db.cell_heights)
 	delete(db.cell_base_tex)
-	for _, d in db.cell_dominant {
-		delete(d)
-	}
 	delete(db.cell_dominant)
 	delete(db.ltex_txst)
-	for _, p in db.txst_diffuse {
-		delete(p)
-	}
 	delete(db.txst_diffuse)
 	delete(db.ltex_grass)
-	for _, g in db.grasses {
-		delete(g.model)
-	}
 	delete(db.grasses)
 	delete(db.form_kinds)
 	for k in db.plugin_slots {delete(k, db.allocator)}
@@ -1155,20 +1128,19 @@ destroy :: proc(db: ^DB) {
 	delete(db.associations)
 	delete(db.unique_refs)
 	delete(db.alias_targets)
-	delete(db.persistent_refs, db.allocator)
-	for _, kids in db.linked_children {delete(kids)}
-	delete(db.linked_children)
-	for _, types in db.ref_types {delete(types)}
-	delete(db.ref_types)
-	search_index_destroy(db)
+	delete(db.navmeshes)
+	delete(db.navmesh_cell)
+	delete(db.nav_index)
+	delete(db.climates)
+	delete(db.region_weathers)
+	delete(db.world_climates)
+	delete(db.cell_regions)
 	free_form_indexes(db) // keywords, linked refs, factions, spells/enchantments/magic effects
 	free_query_indexes(db) // owners, activate parents, ingredients
-	free_nav_indexes(db)
 	free_actor_indexes(db) // races, classes, voice types, outfits, actor values
 	free_sound_indexes(db) // descriptors, markers, categories, DOBJ defaults
 	free_visual_indexes(db) // EFSH, ARTO, IPCT, IPDS, IMAD, RFCT
 	free_music_indexes(db)
-	free_climate_indexes(db)
 	db^ = {}
 }
 
@@ -1196,6 +1168,8 @@ drop_all :: proc(db: ^DB, m: ^map[Form_ID]$V) {
 release :: proc {
 	release_text,
 	release_list,
+	release_forms,
+	release_refs,
 	free_race,
 	free_class,
 	free_faction,
@@ -1210,6 +1184,12 @@ release :: proc {
 	free_story_node,
 	free_package,
 	free_message,
+	free_cell,
+	free_location,
+	free_region_weather,
+	free_navmeshes,
+	free_nav_info,
+	free_grass,
 }
 
 @(private)
@@ -1217,6 +1197,19 @@ release_text :: proc(db: ^DB, s: string) {delete(s, db.allocator)}
 
 @(private)
 release_list :: proc(db: ^DB, list: []$T) {delete(list, db.allocator)}
+
+@(private)
+release_forms :: proc(db: ^DB, list: [dynamic]Form_ID) {delete(list)}
+
+@(private)
+release_refs :: proc(db: ^DB, list: [dynamic]Ref) {delete(list)}
+
+// append_to adds to the list of `key`, made in the DB's allocator.
+@(private)
+append_to :: proc(db: ^DB, m: ^map[$K][dynamic]$T, key: K, item: T) {
+	if key not_in m {m[key] = make([dynamic]T, db.allocator)}
+	append(&m[key], item)
+}
 
 // drop_actors_items empties the maps that load_actors_items fills. A spell's, a scroll's, a shout's and a
 // light's equip slots stay.
@@ -1259,6 +1252,55 @@ drop_narrative_ai :: proc(db: ^DB) {
 	delete(db.story_roots, db.allocator)
 	db.story_roots = nil
 }
+
+// drop_world_cells empties the maps that load_world_cells fills.
+@(private)
+drop_world_cells :: proc(db: ^DB) {
+	drop_ref_searches(db)
+	drop_all(db, &db.worlds)
+	drop_all(db, &db.world_cells)
+	drop_all(db, &db.cells)
+	drop_all(db, &db.cell_regions)
+	drop_all(db, &db.cell_refs)
+	drop_all(db, &db.actor_refs)
+	drop_all(db, &db.linked_refs)
+	drop_all(db, &db.activate_parents)
+	drop_all(db, &db.locations)
+	drop_all(db, &db.climates)
+	drop_all(db, &db.region_weathers)
+	drop_all(db, &db.txst_diffuse)
+	drop_all(db, &db.grasses)
+	drop_all(db, &db.cell_heights)
+	drop_all(db, &db.cell_dominant)
+	drop_all(db, &db.navmeshes)
+	drop_all(db, &db.nav_index)
+	for names in ([]^map[string]Form_ID{&db.world_by_edid, &db.cell_by_edid}) {
+		for name in names {delete(name, db.allocator)}
+		clear(names)
+	}
+	for links in ([]^map[Form_ID]Form_ID{&db.world_persist, &db.world_location, &db.world_music, &db.ref_zones, &db.owners, &db.navmesh_cell, &db.ltex_txst, &db.ltex_grass}) {
+		clear(links)
+	}
+	clear(&db.world_water)
+	clear(&db.world_climates)
+	clear(&db.cell_at_grid)
+	clear(&db.cell_base_tex)
+	clear(&db.ref_by_id)
+	clear(&db.enable_parents)
+	clear(&db.placed_hazards)
+	clear(&db.triggers)
+	clear(&db.locks)
+	clear(&db.patrol_idles)
+	clear(&db.level_mods)
+	clear(&db.zones)
+	clear(&db.weathers)
+}
+
+@(private)
+free_cell :: proc(db: ^DB, c: Cell) {delete(c.editor_id, db.allocator)}
+
+@(private)
+free_grass :: proc(db: ^DB, g: Grass) {delete(g.model, db.allocator)}
 
 // free_quest_baseline releases a Quest_Baseline's owned maps + resolved-text strings. Shared by
 // destroy and the override path (a later plugin replacing the same QUST).
@@ -1829,6 +1871,12 @@ put_edid :: proc(db: ^DB, names: ^map[string]Form_ID, form: Form_ID, edid: strin
 	names[key] = form
 }
 
+// put_first_edid keeps the first form that has the editor id.
+@(private)
+put_first_edid :: proc(db: ^DB, names: ^map[string]Form_ID, form: Form_ID, edid: string) {
+	if strings.to_lower(edid, context.temp_allocator) not_in names {put_edid(db, names, form, edid)}
+}
+
 // form_by_editor_id is the form an editor id names, case-insensitive.
 form_by_editor_id :: proc(db: ^DB, edid: string) -> (Form_ID, bool) {
 	return db.form_by_edid[strings.to_lower(edid, context.temp_allocator)]
@@ -2339,13 +2387,13 @@ index_land :: proc(db: ^DB, rec: esm.Record, cell_form_id: Form_ID, fm: ^esm.For
 	}
 	defer delete(fl)
 	defer if backing != nil {delete(backing)}
+	put_land(db, cell_form_id, fl, fm)
+}
 
-	if h, hok := esm.land_heights(fl, db.allocator); hok {
-		if old, exists := db.cell_heights[cell_form_id]; exists {
-			delete(old, db.allocator) // override: free the previous heightmap
-		}
-		db.cell_heights[cell_form_id] = h
-	}
+// put_land stores a cell's heightmap and landscape textures.
+@(private)
+put_land :: proc(db: ^DB, cell_form_id: Form_ID, fl: []esm.Field, fm: ^esm.Form_Map) {
+	if h, hok := esm.land_heights(fl, db.allocator); hok {put(db, &db.cell_heights, cell_form_id, h)}
 	if raw := esm.land_base_textures(fl); raw != {} {
 		bt: [4]Form_ID
 		for q, i in raw {
@@ -2398,10 +2446,7 @@ index_land :: proc(db: ^DB, rec: esm.Record, cell_form_id: Form_ID, fm: ^esm.For
 				}
 			}
 		}
-		if old, exists := db.cell_dominant[cell_form_id]; exists {
-			delete(old, db.allocator) // override: free the previous dominant grid
-		}
-		db.cell_dominant[cell_form_id] = dom
+		put(db, &db.cell_dominant, cell_form_id, dom)
 	}
 }
 
