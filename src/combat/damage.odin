@@ -32,6 +32,7 @@ Attack_Kind :: bit_set[enum u8 {
 	Bash,
 }]
 
+// (hole multiplier-model :tags (arch combat magic) :sev wish) redesign the multiplier and stacking model: vanilla mixes 1.2/1.4 perk multiplies, (value + add) * mult parts, and broken zero-based speed multipliers such as WeaponSpeedMult / LeftWeaponSpeedMult (where 0 means 1.0 and additive buffs break). Replace with one clean, explicit stacking model across combat parts, perks and actor-value multipliers.
 // Part is what hooks made of one number: set replaces it, else (value + add) x mult.
 Part :: struct {
 	add, mult: f32,
