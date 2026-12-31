@@ -1512,6 +1512,11 @@ static void test_caps(void)
     w = open_sized(&cfg, TEXT_AREA, tiny);
     EXPECT(add_raw(w.state, "a", "{\"masters\": [\"a\", \"b\", \"c\", \"d\", \"e\"], \"records\": []}"), INK_DONE);
     EXPECT(add_raw(w.state, "b", "{\"masters\": [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\"], \"records\": []}"), INK_FULL);
+    EXPECT(add_raw(w.state, "bad_close", "{\"records\": [}"), INK_MALFORMED);
+    close_world(&w);
+
+    w = open_sized(&cfg, TEXT_AREA, "{\"structs\": [], \"kinds\": [{\"name\": \"k\", \"fields\": []}]}");
+    EXPECT(add_raw(w.state, "c", "{\"records\": [{\"verb\": \"define\", \"kind\": \"k\", \"id\": \"x\"}, {\"verb\": \"define\", \"kind\": \"k\", \"id\": \"y\"}], \"masters\": []}"), INK_DONE);
     close_world(&w);
 }
 

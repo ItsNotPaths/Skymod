@@ -476,6 +476,10 @@ static ink_result stream_item(reader *r, uint32_t nesting)
         stream->result = stream->read(&stream->source, item.tokens, 0);
     }
     state->high = high;
+    if (stream->result == INK_FULL) {
+        *r->source = stream->source;
+        return INK_FULL;
+    }
     return INK_DONE;
 }
 
@@ -491,9 +495,9 @@ static ink_result read_value(reader *r, uint32_t nesting)
 
         char c = *r->at;
         if ((c == ']' || c == '}') && (want == NEXT || want == FIRST_ITEM || want == FIRST_KEY)) {
-            bool was_streamed = r->open == r->streamed;
+            bool was_streamed = r->streamed != INKI_NONE && r->open == r->streamed;
             result = close_container(r);
-            if (was_streamed) {
+            if (result == INK_DONE && was_streamed) {
                 lower_tokens(r);
                 r->streamed = INKI_NONE;
             }
@@ -512,12 +516,12 @@ static ink_result read_value(reader *r, uint32_t nesting)
             if (*r->at != ':') return malformed(r, "expected ':' after a key");
             r->at++;
             want = VALUE;
+        } else if (r->open != INKI_NONE && r->open == r->streamed) {
+            result = stream_item(r, nesting);
+            want = NEXT;
         } else {
             if (r->open != INKI_NONE && r->tokens[r->open].type == INKI_TOKEN_ARRAY) r->tokens[r->open].count++;
-            if (r->open != INKI_NONE && r->open == r->streamed) {
-                result = stream_item(r, nesting);
-                want = NEXT;
-            } else if (c == '{' || c == '[') {
+            if (c == '{' || c == '[') {
                 if (nesting >= deepest)
                     return inki_fail(r->source, r->line, INK_FULL, "nested deeper than %u levels", (unsigned)deepest);
                 bool streams = opens_stream(r);
