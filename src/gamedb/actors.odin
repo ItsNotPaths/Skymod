@@ -65,34 +65,18 @@ index_race :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	r.spells = remap_formid_list(db, esm.formid_list(fl, "SPLO", context.allocator), fm)
 	if f, has := esm.find_field(fl, "WKMV"); has {r.walk = esm.remap_form(fm, esm.field_u32(f) or_else 0)}
 	if f, has := esm.find_field(fl, "RNMV"); has {r.run = esm.remap_form(fm, esm.field_u32(f) or_else 0)}
-	if f, has := esm.find_field(fl, "VTCK"); has && len(f.data) >= 8 {
-		for i in 0 ..< 2 {r.voices[i] = esm.remap_form(fm, u32((^u32le)(&f.data[i * 4])^))}
-	}
-	n := 0
-	for f in fl {
-		if f.type != "ANAM" || n >= 2 {continue}
-		r.skeletons[n] = strings.clone(strings.trim_right_null(string(f.data)), db.allocator)
-		n += 1
-	}
-
-	if old, existed := db.races[rec.form_id]; existed {
-		delete(old.description, db.allocator) // override: free the previous clone
-		delete(old.spells, db.allocator)
-		for s in old.skeletons {delete(s, db.allocator)}
-	}
-	db.races[rec.form_id] = r
+	for voice, i in esm.race_voices(fl) {r.voices[i] = esm.remap_form(fm, voice)}
+	for path, i in esm.race_skeletons(fl) {r.skeletons[i] = strings.clone(path, db.allocator)}
+	put(db, &db.races, rec.form_id, r)
 }
 
-// index_movement keeps a MOVT's forward walk and run speeds (SPED floats 4 and 5, units/s).
 @(private)
 index_movement :: proc(db: ^DB, rec: esm.Record) {
 	fl, backing, ok := esm.fields(rec)
 	if !ok {return}
 	defer delete(fl)
 	defer if backing != nil {delete(backing)}
-	sped, has := esm.find_field(fl, "SPED")
-	if !has || len(sped.data) < 24 {return}
-	db.movement[rec.form_id] = {f32((^f32le)(&sped.data[16])^), f32((^f32le)(&sped.data[20])^)}
+	if walk, run, has := esm.movement_speeds(fl); has {db.movement[rec.form_id] = {walk, run}}
 }
 
 // gait_speeds is how fast a race walks and runs forward: its movement types, else the defaults.
@@ -121,10 +105,7 @@ index_class :: proc(db: ^DB, rec: esm.Record) {
 	c.info, _ = esm.class_info(fl)
 	c.description = index_description(db, fl)
 
-	if old, existed := db.classes[rec.form_id]; existed {
-		delete(old.description, db.allocator)
-	}
-	db.classes[rec.form_id] = c
+	put(db, &db.classes, rec.form_id, c)
 }
 
 // index_voice_type records a VTYP's DNAM flags. A voice type has no other data — the dialogue
@@ -158,10 +139,7 @@ index_outfit :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	if raw == nil {
 		return
 	}
-	if old, existed := db.outfits[rec.form_id]; existed {
-		delete(old, db.allocator) // override: free the previous item list
-	}
-	db.outfits[rec.form_id] = remap_formid_list(db, raw, fm)
+	put(db, &db.outfits, rec.form_id, remap_formid_list(db, raw, fm))
 }
 
 // index_actor_value decodes an AVIF: its canonical key, editor id, description, and — for a
@@ -350,25 +328,24 @@ free_actor_value_info :: proc(db: ^DB, av: Actor_Value_Info) {
 	delete(av.description, db.allocator)
 }
 
+@(private)
+free_race :: proc(db: ^DB, r: Race) {
+	delete(r.description, db.allocator)
+	delete(r.spells, db.allocator)
+	for s in r.skeletons {delete(s, db.allocator)}
+}
+
+@(private)
+free_class :: proc(db: ^DB, c: Class) {delete(c.description, db.allocator)}
+
 // free_actor_indexes releases everything this file's maps own. Called from destroy.
 @(private)
 free_actor_indexes :: proc(db: ^DB) {
-	for _, r in db.races {
-		delete(r.description, db.allocator)
-		delete(r.spells, db.allocator)
-		for s in r.skeletons {delete(s, db.allocator)}
-	}
 	delete(db.races)
-	for _, c in db.classes {
-		delete(c.description, db.allocator)
-	}
 	delete(db.classes)
 	delete(db.voice_types)
 	for _, e in db.voice_edids {delete(e, db.allocator)}
 	delete(db.voice_edids)
-	for _, o in db.outfits {
-		delete(o, db.allocator)
-	}
 	delete(db.outfits)
 	for _, av in db.actor_value_info {
 		free_actor_value_info(db, av)

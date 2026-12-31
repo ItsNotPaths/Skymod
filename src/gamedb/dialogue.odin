@@ -94,10 +94,7 @@ voice_path :: proc(db: ^DB, voice: Form_ID, info: Form_ID, number: u8) -> string
 
 @(private)
 index_voice_edid :: proc(db: ^DB, form: Form_ID, fl: []esm.Field) {
-	edid := esm.editor_id(fl)
-	if edid == "" {return}
-	if old, seen := db.voice_edids[form]; seen {delete(old, db.allocator)}
-	db.voice_edids[form] = strings.to_lower(edid, db.allocator)
+	if edid := esm.editor_id(fl); edid != "" {put(db, &db.voice_edids, form, strings.to_lower(edid, db.allocator))}
 }
 
 @(private)

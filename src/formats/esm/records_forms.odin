@@ -230,6 +230,13 @@ faction_flags :: proc(fields: []Field) -> (u32, bool) {
 	return 0, false
 }
 
+// vendor_hours are the hours a vendor faction trades (VENV).
+vendor_hours :: proc(fields: []Field) -> (start, end: u16, ok: bool) {
+	f, fok := find_field(fields, "VENV")
+	if !fok || len(f.data) < 4 {return}
+	return rd16(f.data, 0), rd16(f.data, 2), true
+}
+
 // Crime_Values is a crime faction's CRVA block: the bounty each offence carries and how the
 // faction's guards respond. `steal_multiplier` scales the stolen item's gold value into bounty.
 Crime_Values :: struct {
@@ -1063,6 +1070,12 @@ Armor_Type :: enum u8 {
 	Light,
 	Heavy,
 	Clothing,
+}
+
+// weapon_type is a WEAP's animation type (DNAM byte 0): 0 hand to hand, 1 sword ... 8 staff, 9 crossbow.
+weapon_type :: proc(fields: []Field) -> u8 {
+	f, ok := find_field(fields, "DNAM")
+	return f.data[0] if ok && len(f.data) >= 1 else 0
 }
 
 // Gear is a WEAP's or ARMO's combat stats.

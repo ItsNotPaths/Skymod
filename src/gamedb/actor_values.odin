@@ -89,6 +89,16 @@ actor_value_name :: proc(name: string) -> (av: string, ok: bool) {
 	return av_by_name[key]
 }
 
+// actor_value_number is an actor value's index in esm.AV_NAMES, by its name in any case.
+actor_value_number :: proc(name: string) -> (i32, bool) {
+	av, ok := actor_value_name(name)
+	if !ok {return 0, false}
+	for known, i in esm.AV_NAMES {
+		if known == av {return i32(i), true}
+	}
+	return 0, false
+}
+
 AV_NAME_MAX :: 48
 
 // av_key is `name` lower-cased into `buf`, the key of every actor value name table.

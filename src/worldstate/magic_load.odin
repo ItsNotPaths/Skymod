@@ -47,14 +47,7 @@ load_magic :: proc(ws: ^World_State, db: ^gamedb.DB) {
 
 @(private = "file")
 record_form :: proc(l: Loader, r: ^ink.Record) -> Form_ID {
-	id := ink.record_id(r)
-	if name, imported := l.ws.content.record_forms[id]; imported {
-		if f, ok := form_by_name(l.ws, l.db, name); ok {return f}
-	}
-	if edid := ink.as_text(ink.get(r, "editor_id")); edid != "" {
-		if f, ok := gamedb.form_by_editor_id(l.db, edid); ok {return f}
-	}
-	return formid.lua_form(ink.record_kind(r), id)
+	return gamedb.record_form(l.db, l.ws.content.record_forms, r)
 }
 
 @(private = "file")

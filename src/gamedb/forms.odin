@@ -25,10 +25,7 @@ index_keywords :: proc(db: ^DB, form: Form_ID, fl: []esm.Field, fm: ^esm.Form_Ma
 	if raw == nil {
 		return
 	}
-	if old, existed := db.keywords[form]; existed {
-		delete(old, db.allocator) // override: free the previous set
-	}
-	db.keywords[form] = remap_formid_list(db, raw, fm)
+	put(db, &db.keywords, form, remap_formid_list(db, raw, fm))
 }
 
 // index_keyword records a KYWD's identity. A keyword carries no FULL — its editor id IS its
@@ -48,15 +45,8 @@ index_keyword :: proc(db: ^DB, rec: esm.Record) {
 	if edid == "" {
 		return
 	}
-	if old, existed := db.keyword_edid[rec.form_id]; existed {
-		delete(old, db.allocator) // override: free the previous clone
-	}
-	db.keyword_edid[rec.form_id] = strings.clone(edid, db.allocator)
-	lower := strings.to_lower(edid, db.allocator)
-	if _, seen := db.keyword_by_edid[lower]; seen {
-		delete(lower, db.allocator) // key already present — the value just gets overwritten
-	}
-	db.keyword_by_edid[lower] = rec.form_id
+	put(db, &db.keyword_edid, rec.form_id, strings.clone(edid, db.allocator))
+	put_edid(db, &db.keyword_by_edid, rec.form_id, edid)
 }
 
 // keywords_of returns a form's keyword set (empty when the form has none / isn't indexed). The
@@ -182,16 +172,9 @@ index_faction :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	for r in refs {
 		if id, has := esm.subrecord_formid(fl, r.tag); has {r.to^ = esm.remap_form(fm, id)}
 	}
+	f.vendor.start, f.vendor.end, _ = esm.vendor_hours(fl)
 	for field, i in fl {
-		switch field.type {
-		case "VENV":
-			if len(field.data) >= 4 {
-				f.vendor.start = u16(field.data[0]) | u16(field.data[1]) << 8
-				f.vendor.end = u16(field.data[2]) | u16(field.data[3]) << 8
-			}
-		case "CTDA":
-			if f.vendor.conditions == nil {f.vendor.conditions = index_conditions(db, esm.condition_run(fl, i), fm)}
-		}
+		if field.type == "CTDA" && f.vendor.conditions == nil {f.vendor.conditions = index_conditions(db, esm.condition_run(fl, i), fm)}
 	}
 
 	if raw := esm.faction_relations(fl, context.allocator); raw != nil {
@@ -238,10 +221,7 @@ index_faction :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 		delete(ranks)
 	}
 
-	if old, existed := db.factions[rec.form_id]; existed {
-		free_faction(db, old) // override: free the previous owned data
-	}
-	db.factions[rec.form_id] = f
+	put(db, &db.factions, rec.form_id, f)
 }
 
 // faction_of returns a faction's decoded baseline (ok=false when the form isn't an indexed FACT).
@@ -954,9 +934,6 @@ free_form_indexes :: proc(db: ^DB) {
 		delete(l, db.allocator)
 	}
 	delete(db.linked_refs)
-	for _, f in db.factions {
-		free_faction(db, f)
-	}
 	delete(db.factions)
 	for _, s in db.spells {
 		free_effects(db, s.effects)

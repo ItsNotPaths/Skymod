@@ -28,6 +28,21 @@ as_bool :: proc(v: ^Value) -> (b: bool) {
 	return
 }
 
+as_int :: proc(v: ^Value, unset: i64 = 0) -> i64 {
+	n := unset
+	integer(v, &n)
+	return n
+}
+
+// as_choice is the enum value that `names` calls the text of `v`.
+as_choice :: proc(v: ^Value, names: ^[$E]string) -> (e: E, ok: bool) #optional_ok {
+	s := as_text(v)
+	for name, member in names {
+		if name == s {return member, true}
+	}
+	return
+}
+
 as_number :: proc(v: ^Value, unset: f32 = 0) -> f32 {
 	return number(v) or_else unset
 }

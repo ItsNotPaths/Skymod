@@ -64,20 +64,16 @@ index_recipe :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	r.conditions = index_conditions(db, fl, fm)
 	r.ingredients = remap_contents(db, esm.container_contents(fl, context.allocator), fm) // walk has no temp reset — explicit free
 
-	if old, existed := db.recipes[rec.form_id]; existed {
-		free_recipe(db, old) // override: free the previous plugin's ingredient list
-		// The bench grouping already holds this form. A plugin may move a recipe to another
-		// station, so drop the stale entry before the new bench claims it.
-		unlist_recipe(db, old.bench, rec.form_id)
-	}
-	db.recipes[rec.form_id] = r
+	put_recipe(db, rec.form_id, r)
+}
 
-	list, seen := &db.recipes_by_bench[r.bench]
-	if !seen {
-		db.recipes_by_bench[r.bench] = make([dynamic]Form_ID, 0, 16, db.allocator)
-		list = &db.recipes_by_bench[r.bench]
-	}
-	append(list, rec.form_id)
+// put_recipe stores a recipe and lists it at its bench, and takes an overridden one off its old bench.
+@(private)
+put_recipe :: proc(db: ^DB, form: Form_ID, r: Recipe) {
+	if old, existed := db.recipes[form]; existed {unlist_recipe(db, old.bench, form)}
+	put(db, &db.recipes, form, r)
+	if r.bench not_in db.recipes_by_bench {db.recipes_by_bench[r.bench] = make([dynamic]Form_ID, 0, 16, db.allocator)}
+	append(&db.recipes_by_bench[r.bench], form)
 }
 
 // unlist_recipe removes one recipe from a bench's list, for the override path where a later plugin

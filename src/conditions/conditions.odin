@@ -130,7 +130,7 @@ compile_expr :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, val: ^ink.Valu
 	names := Names{ws, db}
 	resolver := Form_Resolver{&names, proc(data: rawptr, id: string) -> (Form_ID, bool) {
 		n := cast(^Names)data
-		if v, is_number := worldstate.condition_number(id); is_number {return Form_ID(v), true} // a parameter that is no form
+		if v, is_number := gamedb.condition_number(id); is_number {return Form_ID(v), true} // a parameter that is no form
 		if f, ok := worldstate.form_by_name(n.ws, n.db, id); ok {return f, true}
 		return gamedb.global_by_editor_id(n.db, id)
 	}}

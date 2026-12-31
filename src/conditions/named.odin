@@ -323,14 +323,14 @@ put_leaf :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
 		case "pred":
 			ok = ink.text(field, &name) == .Done
 		case "op":
-			leaf.op, ok = read_enum(&esm.CONDITION_OP_NAMES, field)
+			leaf.op, ok = ink.as_choice(field, &esm.CONDITION_OP_NAMES)
 		case "value":
 			leaf.value, ok = ink.number(field)
 		case "global":
 			leaf.global, ok = read_form(c.resolver, field)
 			leaf.flags += {.Use_Global}
 		case "run_on":
-			leaf.run_on, ok = read_enum(&esm.CONDITION_RUN_ON_NAMES, field)
+			leaf.run_on, ok = ink.as_choice(field, &esm.CONDITION_RUN_ON_NAMES)
 		case "ref":
 			leaf.reference, ok = read_form(c.resolver, field)
 		case "param1":
@@ -383,16 +383,6 @@ read_mode :: proc(group: ^ink.Value) -> (mode: Node_Kind, ok: bool) {
 		return .All, true
 	case "any":
 		return .Any, true
-	}
-	return
-}
-
-@(private = "file")
-read_enum :: proc(names: ^[$E]string, val: ^ink.Value) -> (e: E, ok: bool) {
-	text: string
-	if ink.text(val, &text) != .Done {return}
-	for name, member in names {
-		if name == text {return member, true}
 	}
 	return
 }

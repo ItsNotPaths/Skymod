@@ -108,6 +108,10 @@ Equip_Type :: struct {
 	use_all: bool,
 }
 
+// EQUIP_GEAR are the kinds that item records define.
+@(private)
+EQUIP_GEAR :: bit_set[Equip_Kind]{.Armor, .Weapon, .Ammo}
+
 @(private)
 equip_kind :: proc(s: string) -> (Equip_Kind, bool) {
 	switch s {
@@ -138,7 +142,7 @@ index_equip :: proc(db: ^DB, rec: esm.Record, kind: Equip_Kind, fm: ^esm.Form_Ma
 	slot := Equip_Slot{kind = kind}
 	slot.biped, _ = esm.biped_slots(fl)
 	if e, has := esm.subrecord_formid(fl, "ETYP"); has {slot.etyp = esm.remap_form(fm, e)}
-	if f, has := esm.find_field(fl, "DNAM"); has && kind == .Weapon && len(f.data) >= 1 {slot.weapon_type = f.data[0]}
+	if kind == .Weapon {slot.weapon_type = esm.weapon_type(fl)}
 	if e, has := esm.subrecord_formid(fl, "EITM"); has {slot.enchantment = esm.remap_form(fm, e)}
 	damage, projectile := esm.item_damage(rec.type, fl)
 	slot.damage, slot.projectile = damage, esm.remap_form(fm, projectile)
@@ -158,9 +162,11 @@ index_equip_type :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	defer delete(raw)
 	parents := make([]Form_ID, len(raw), db.allocator)
 	for p, i in raw {parents[i] = esm.remap_form(fm, p)}
-	if old, seen := db.equip_types[rec.form_id]; seen {delete(old.parents, db.allocator)}
-	db.equip_types[rec.form_id] = {parents, use_all}
+	put(db, &db.equip_types, rec.form_id, Equip_Type{parents, use_all})
 }
+
+@(private)
+free_equip_type :: proc(db: ^DB, t: Equip_Type) {delete(t.parents, db.allocator)}
 
 // equip_slot_of is what the records say about a base item's equipping; ok=false for a form that
 // equips nowhere.

@@ -34,7 +34,7 @@ condition_param :: proc(ws: ^World_State, db: ^gamedb.DB, kind: esm.Condition_Pa
 	case .Number:
 		#partial switch a in arg {
 		case f64:    return u64(i64(a)), ""
-		case string: if v, ok := condition_number(a); ok {return v, ""}
+		case string: if v, ok := gamedb.condition_number(a); ok {return v, ""}
 		}
 		return 0, "expected a number or an actor value name"
 	case .Form, .Ref:
@@ -47,24 +47,10 @@ condition_param :: proc(ws: ^World_State, db: ^gamedb.DB, kind: esm.Condition_Pa
 	return 0, ""
 }
 
-// condition_number reads a condition function's number parameter: a number, or an actor value's
-// index by its name (GetActorValuePercent).
-condition_number :: proc(text: string) -> (v: u64, ok: bool) {
-	if v, ok := strconv.parse_i64(text); ok {return u64(v), true}
-	name := gamedb.actor_value_name(text) or_return
-	for av, i in esm.AV_NAMES {
-		if av == name {return u64(i), true}
-	}
-	return 0, false
-}
-
 // form_by_name is the form a string names: "File.esm:012FCD", an inklib id ("skyrim/firebolt"), or an
 // editor id. Records of two kinds may share an id: `kind` picks one, and a spell comes before an effect.
 form_by_name :: proc(ws: ^World_State, db: ^gamedb.DB, text: string, kind := "") -> (f: Form_ID, ok: bool) {
-	if file, colon, local := strings.partition(text, ":"); colon != "" {
-		v := strconv.parse_u64(local, 16) or_return
-		return gamedb.form_from_file(db, u32(v), file)
-	}
+	if strings.contains_rune(text, ':') {return gamedb.form_from_text(db, text)}
 	for k in NAMED_KINDS {
 		if kind != "" && k != kind {continue}
 		if f, ok = ws.content.names[name_key(k, text)]; ok {return}

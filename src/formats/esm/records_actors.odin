@@ -119,6 +119,31 @@ race_info :: proc(fields: []Field) -> (ri: Race_Info, ok: bool) {
 	return ri, true
 }
 
+// race_skeletons are the ANAM paths after a RACE's male and female markers.
+race_skeletons :: proc(fields: []Field) -> (paths: [2]string) {
+	n := 0
+	for f in fields {
+		if f.type != "ANAM" || n >= len(paths) {continue}
+		paths[n] = cstr(f.data)
+		n += 1
+	}
+	return
+}
+
+// race_voices are a RACE's male and female default voice types (VTCK), raw.
+race_voices :: proc(fields: []Field) -> (voices: [2]u32) {
+	f, ok := find_field(fields, "VTCK")
+	if ok && len(f.data) >= 8 {voices = {rd32(f.data, 0), rd32(f.data, 4)}}
+	return
+}
+
+// movement_speeds are a MOVT's forward walk and run speeds (SPED floats 4 and 5, units/s).
+movement_speeds :: proc(fields: []Field) -> (walk, run: f32, ok: bool) {
+	f, fok := find_field(fields, "SPED")
+	if !fok || len(f.data) < 24 {return}
+	return rf32(f.data, 16), rf32(f.data, 20), true
+}
+
 // --- CLAS (class) -----------------------------------------------------------------------
 
 // CLASS_SKILL_WEIGHTS is how many per-skill weights a CLAS DATA block carries (the 18 Skyrim

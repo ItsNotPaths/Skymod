@@ -3,6 +3,7 @@ package gamedb
 // Condition storage. The decode is esm.conditions; this file remaps the parameters that are forms
 // into global space (esm.condition_param_is_form, from xEdit's function table) and owns the strings.
 
+import "core:strconv"
 import "core:strings"
 import "../formats/esm"
 
@@ -49,7 +50,15 @@ param :: proc(c: esm.Condition, i: int, raw: u32, fm: ^esm.Form_Map) -> u64 {
 	return u64(esm.remap_form(fm, raw)) if esm.condition_param_is_form(c, i) else u64(raw)
 }
 
-// free_conditions releases a slice from index_conditions.
+// condition_number reads a condition function's number parameter as a CTDA stores it: a number, or an
+// actor value's index by its name (GetActorValuePercent).
+condition_number :: proc(text: string) -> (v: u64, ok: bool) {
+	if n, is_number := strconv.parse_i64(text); is_number {return u64(u32(n)), true}
+	av := actor_value_number(text) or_return
+	return u64(av), true
+}
+
+// free_conditions releases a slice from index_conditions or read_conditions.
 free_conditions :: proc(db: ^DB, conds: []Condition) {
 	for c in conds {
 		delete(c.text, db.allocator)

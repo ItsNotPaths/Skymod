@@ -4,7 +4,6 @@ package gamedb
 // records held in memory and queryable — by FormID, by cell. Built in one walk of a
 // plugin's bytes (src/formats/esm) and consumed by src/world to build a scene.
 //
-// (hole records-actors-items :tags (arch records combat player) :sev struct) migrate NPC_, RACE, CLAS, FACT, WEAP, ARMO, ALCH, INGR, CONT, LVLI, LVLN, COBJ, OTFT, FLST and PERK onto C99 inklib / Content_DB using child kinds for patchable list entries.
 // (hole records-narrative-ai :tags (arch records quest dialogue ai) :sev struct) migrate QUST, DIAL, DLBR, INFO, SCEN, SMBN/SMQN/SMEN, PACK and MESG onto C99 inklib using parent and ordered child kinds (after), replacing Skyrim-specific dialogue and AI lookup structs with generic RPG graphs.
 // (hole records-world-cells :tags (arch records world) :sev struct) migrate WRLD, CELL, LCTN, ECZN, WTHR, CLMT, REGN and placed references (REFR, ACHR, PHZD) onto single-file inklib mods loaded once at boot (keeping LAND/NAVM as compact binary chunks), removing live ESM parsing from boot and streaming.
 //
@@ -17,6 +16,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:log"
 import "core:math"
+import "core:strconv"
 import "core:strings"
 import "../formats/esm"
 import "../formid"
@@ -800,12 +800,9 @@ build :: proc(data: []u8, allocator := context.allocator) -> DB {
 	return build_plugins({{data = data}}, allocator)
 }
 
-// build_plugins merges a resolved load order into one DB, walking each plugin in order with
-// its Form_Map so every FormID lands in global space and a later plugin overrides an earlier
-// one (last write wins). `plugins` comes from resolve_load_order; the DB clones what it keeps
-// so the plugin bytes may be freed after. A single identity-mapped plugin == build().
-build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, progress: ^int = nil) -> DB {
-	db := DB {
+// init_empty is a DB with its maps made and no records.
+init_empty :: proc(allocator := context.allocator) -> DB {
+	return DB {
 		allocator     = allocator,
 		base_models   = make(map[Form_ID]string, 4096, allocator),
 		names         = make(map[Form_ID]string, 8192, allocator),
@@ -920,10 +917,18 @@ build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, 
 		scenes        = make(map[Form_ID]Scene, 2048, allocator),
 		relationships = make(map[[2]Form_ID]Relationship, 2048, allocator),
 		associations  = make(map[Form_ID]u32, 16, allocator),
-		ref_index      = make(map[Form_ID]Ref_Loc, 4096, allocator),
-		actor_ref_index = make(map[Form_ID]Ref_Loc, 512, allocator),
 		load_tips      = make([dynamic]string, allocator),
 	}
+}
+
+// build_plugins merges a resolved load order into one DB, walking each plugin in order with
+// its Form_Map so every FormID lands in global space and a later plugin overrides an earlier
+// one (last write wins). `plugins` comes from resolve_load_order; the DB clones what it keeps
+// so the plugin bytes may be freed after. A single identity-mapped plugin == build().
+build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, progress: ^int = nil) -> DB {
+	db := init_empty(allocator)
+	db.ref_index = make(map[Form_ID]Ref_Loc, 4096, allocator)
+	db.actor_ref_index = make(map[Form_ID]Ref_Loc, 512, allocator)
 	done_bytes := 0
 	for &p in plugins {
 		if p.name != "" {db.plugin_slots[strings.to_lower(p.name, allocator)] = p.self_slot}
@@ -1001,6 +1006,7 @@ build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, 
 
 destroy :: proc(db: ^DB) {
 	context.allocator = db.allocator
+	drop_actors_items(db)
 	for _, arr in db.base_lod {
 		for s in arr {
 			if s != "" {
@@ -1020,17 +1026,8 @@ destroy :: proc(db: ^DB) {
 	delete(db.base_box)
 	delete(db.base_value)
 	delete(db.base_weight)
-	for _, c in db.containers {
-		delete(c, db.allocator)
-	}
 	delete(db.containers)
-	for _, m in db.form_lists {
-		delete(m, db.allocator)
-	}
 	delete(db.form_lists)
-	for _, ll in db.leveled_lists {
-		delete(ll.entries, db.allocator)
-	}
 	delete(db.leveled_lists)
 	delete(db.global_values) // plain f32 values — no owned data
 	for k in db.global_by_edid {delete(k, db.allocator)}
@@ -1055,21 +1052,12 @@ destroy :: proc(db: ^DB) {
 	}
 	delete(db.perk_trees)
 	delete(db.race_bounds)
-	for _, r in db.recipes {
-		free_recipe(db, r)
-	}
 	delete(db.recipes)
-	for _, list in db.recipes_by_bench {
-		delete(list)
-	}
 	delete(db.recipes_by_bench)
 	for s in db.load_tips {
 		delete(s, db.allocator)
 	}
 	delete(db.load_tips)
-	for _, a in db.actors {
-		free_actor_base(db, a)
-	}
 	delete(db.actors)
 	delete(db.doors)
 	delete(db.movement)
@@ -1145,7 +1133,6 @@ destroy :: proc(db: ^DB) {
 	delete(db.hazards)
 	delete(db.shouts)
 	delete(db.placed_hazards)
-	for _, t in db.equip_types {delete(t.parents, db.allocator)}
 	for _, d in db.destructibles {destroy_destructible(db, d)}
 	delete(db.destructibles)
 	delete(db.equip_types)
@@ -1184,6 +1171,72 @@ destroy :: proc(db: ^DB) {
 	free_music_indexes(db)
 	free_climate_indexes(db)
 	db^ = {}
+}
+
+// put stores an owned value under `form` and frees the one that it replaces.
+@(private)
+put :: proc(db: ^DB, m: ^map[Form_ID]$V, form: Form_ID, v: V) {
+	if old, seen := m[form]; seen {release(db, old)}
+	m[form] = v
+}
+
+// drop frees the value of `form` and forgets it.
+@(private)
+drop :: proc(db: ^DB, m: ^map[Form_ID]$V, form: Form_ID) {
+	if old, seen := m[form]; seen {release(db, old)}
+	delete_key(m, form)
+}
+
+@(private)
+drop_all :: proc(db: ^DB, m: ^map[Form_ID]$V) {
+	for _, v in m {release(db, v)}
+	clear(m)
+}
+
+@(private)
+release :: proc {
+	release_text,
+	release_list,
+	free_race,
+	free_class,
+	free_faction,
+	free_actor_base,
+	free_leveled_list,
+	free_equip_type,
+	free_recipe,
+}
+
+@(private)
+release_text :: proc(db: ^DB, s: string) {delete(s, db.allocator)}
+
+@(private)
+release_list :: proc(db: ^DB, list: []$T) {delete(list, db.allocator)}
+
+// drop_actors_items empties the maps that load_actors_items fills. A spell's, a scroll's, a shout's and a
+// light's equip slots stay.
+@(private)
+drop_actors_items :: proc(db: ^DB) {
+	drop_all(db, &db.races)
+	drop_all(db, &db.classes)
+	drop_all(db, &db.factions)
+	drop_all(db, &db.actors)
+	drop_all(db, &db.containers)
+	drop_all(db, &db.leveled_lists)
+	drop_all(db, &db.form_lists)
+	drop_all(db, &db.outfits)
+	drop_all(db, &db.equip_types)
+	drop_all(db, &db.recipes)
+	for _, list in db.recipes_by_bench {delete(list)}
+	clear(&db.recipes_by_bench)
+	clear(&db.respawning_containers)
+	clear(&db.vendor_chests)
+	clear(&db.movement)
+	clear(&db.voice_types)
+	gear := make([dynamic]Form_ID, 0, len(db.equip_slots), context.temp_allocator)
+	for form, slot in db.equip_slots {
+		if slot.kind in EQUIP_GEAR {append(&gear, form)}
+	}
+	for form in gear {delete_key(&db.equip_slots, form)}
 }
 
 // free_quest_baseline releases a Quest_Baseline's owned maps + resolved-text strings. Shared by
@@ -1745,12 +1798,14 @@ visit :: proc(rec: esm.Record, ctx: esm.Walk_Context, user: rawptr) -> bool {
 
 // index_edid names a form for the console and for formulas.
 @(private)
-index_edid :: proc(db: ^DB, form: Form_ID, fl: []esm.Field) {
-	edid := esm.editor_id(fl)
+index_edid :: proc(db: ^DB, form: Form_ID, fl: []esm.Field) {put_edid(db, &db.form_by_edid, form, esm.editor_id(fl))}
+
+@(private)
+put_edid :: proc(db: ^DB, names: ^map[string]Form_ID, form: Form_ID, edid: string) {
 	if edid == "" {return}
 	key := strings.to_lower(edid, context.temp_allocator)
-	if _, seen := db.form_by_edid[key]; !seen {key = strings.clone(key, db.allocator)}
-	db.form_by_edid[key] = form
+	if key not_in names {key = strings.clone(key, db.allocator)}
+	names[key] = form
 }
 
 // form_by_editor_id is the form an editor id names, case-insensitive.
@@ -1787,6 +1842,13 @@ form_from_file :: proc(db: ^DB, local: u32, file: string) -> (Form_ID, bool) {
 	slot, ok := db.plugin_slots[strings.to_lower(file, context.temp_allocator)]
 	if !ok {return 0, false}
 	return Form_ID(slot) << 32 | Form_ID(local & 0x00FF_FFFF), true
+}
+
+// form_from_text reads a plugin form written as "File.esm:012FCD".
+form_from_text :: proc(db: ^DB, text: string) -> (form: Form_ID, ok: bool) {
+	file, _, local := strings.partition(text, ":")
+	id := strconv.parse_u64(local, 16) or_return
+	return form_from_file(db, u32(id), file)
 }
 
 // form_kind returns a form's Papyrus class kind (QUST/GLOB/FACT), or Unknown for object refs and
@@ -2151,10 +2213,7 @@ index_name :: proc(db: ^DB, form: Form_ID, fl: []esm.Field) {
 	if name == "" {
 		return
 	}
-	if old, ok := db.names[form]; ok {
-		delete(old, db.allocator) // override: free the previous clone
-	}
-	db.names[form] = strings.clone(name, db.allocator)
+	put(db, &db.names, form, strings.clone(name, db.allocator))
 }
 
 @(private)
@@ -2432,10 +2491,7 @@ index_container :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	if entries == nil {
 		return
 	}
-	if old, exists := db.containers[rec.form_id]; exists {
-		delete(old, db.allocator) // override: free the previous inventory
-	}
-	db.containers[rec.form_id] = entries
+	put(db, &db.containers, rec.form_id, entries)
 }
 
 // index_form_list decodes an FLST's LNAM ordered members, each remapped to global space. Stored as
@@ -2460,10 +2516,7 @@ index_form_list :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	for m, i in raw {
 		members[i] = esm.remap_form(fm, m)
 	}
-	if old, exists := db.form_lists[rec.form_id]; exists {
-		delete(old, db.allocator) // override: free the previous member list
-	}
-	db.form_lists[rec.form_id] = members
+	put(db, &db.form_lists, rec.form_id, members)
 }
 
 // index_leveled_list decodes a LVLI's roll table — chance-none, flags, and each {level, form, count}
@@ -2492,11 +2545,11 @@ index_leveled_list :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 			}
 		}
 	}
-	if old, exists := db.leveled_lists[rec.form_id]; exists {
-		delete(old.entries, db.allocator) // override: free the previous table
-	}
-	db.leveled_lists[rec.form_id] = Leveled_List{chance, esm.remap_form(fm, global) if global != 0 else 0, flags, entries}
+	put(db, &db.leveled_lists, rec.form_id, Leveled_List{chance, esm.remap_form(fm, global) if global != 0 else 0, flags, entries})
 }
+
+@(private)
+free_leveled_list :: proc(db: ^DB, l: Leveled_List) {delete(l.entries, db.allocator)}
 
 // index_glob decodes a GLOB's FLTV baseline value into global_values. This is the STATIC default; at
 // runtime worldstate.globals overrides it (a scripted SetValue). A later plugin overriding the same
@@ -2523,11 +2576,7 @@ index_glob :: proc(db: ^DB, rec: esm.Record) {
 	if v, _, vok := esm.global_value(fl); vok {
 		db.global_values[rec.form_id] = v
 	}
-	if edid := esm.editor_id(fl); edid != "" {
-		lower := strings.to_lower(edid, db.allocator)
-		if _, seen := db.global_by_edid[lower]; seen {delete(lower, db.allocator)}
-		db.global_by_edid[lower] = rec.form_id
-	}
+	put_edid(db, &db.global_by_edid, rec.form_id, esm.editor_id(fl))
 }
 
 // global_by_editor_id resolves a GLOB's editor id, any case.
@@ -2916,10 +2965,7 @@ index_npc :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 		a.factions = mem
 	}
 
-	if old, existed := db.actors[rec.form_id]; existed {
-		free_actor_base(db, old) // override: free the previous owned slices
-	}
-	db.actors[rec.form_id] = a
+	put(db, &db.actors, rec.form_id, a)
 }
 
 // remap_formid_list remaps a raw/local formID slice (from esm.formid_list) into a DB-owned Form_ID
