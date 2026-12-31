@@ -58,7 +58,7 @@ MENUS := [Menu]Menu_Kind {
 // TWEEN is the cross and the menus it opens: Tab closes any of them.
 TWEEN :: bit_set[Menu]{.Tween, .Inventory, .Magic, .Skills, .Map}
 
-// Pane is a list pane whose selected row lives in Game.menu_pick.
+// Pane is a list pane whose selected row lives in Game.menus.menu_pick.
 Pane :: enum u8 {
 	List, // items or spells
 	Journal,
@@ -74,39 +74,39 @@ Quit_To :: enum u8 {
 
 // world_paused reports whether an open menu stops the ticks.
 world_paused :: proc(g: ^Game) -> bool {
-	return MENUS[g.menu].pauses_world || message_box_up(g)
+	return MENUS[g.menus.menu].pauses_world || message_box_up(g)
 }
 
 in_menu :: proc(g: ^Game) -> bool {
-	return g.menu != .None || message_box_up(g)
+	return g.menus.menu != .None || message_box_up(g)
 }
 
 // open_container shows a container's contents to the player (Activate on a container).
 open_container :: proc(g: ^Game, container: Form_ID) {
-	g.menu, g.menu_target = .Container, container
+	g.menus.menu, g.menus.menu_target = .Container, container
 }
 
 // frame_menus toggles the menus from their actions and draws the open one. Runs after the script
 // phase has joined, so worldstate is the main thread's.
 frame_menus :: proc(g: ^Game) {
-	was := g.menu
-	defer if g.menu != was {
+	was := g.menus.menu
+	defer if g.menus.menu != was {
 		audio.ui_sound(&g.audio, &g.v, &g.db, MENUS[was].sounds[1])
-		audio.ui_sound(&g.audio, &g.v, &g.db, MENUS[g.menu].sounds[0])
-		if was == .Container {audio.activate_sound(&g.audio, &g.v, &g.db, &g.sim.ws, g.menu_target, done = true)}
+		audio.ui_sound(&g.audio, &g.v, &g.db, MENUS[g.menus.menu].sounds[0])
+		if was == .Container {audio.activate_sound(&g.audio, &g.v, &g.db, &g.sim.ws, g.menus.menu_target, done = true)}
 	}
 	if !message_box_up(g) {toggle_menus(g)} // the box holds the keys until the player picks
-	if g.menu == .None {return}
-	if world_paused(g) && !g.menu_parked {park_for_menu(g)} // the menu reads the sim as it draws
-	if g.menu == .Tween {
+	if g.menus.menu == .None {return}
+	if world_paused(g) && !g.bridge.menu_parked {park_for_menu(g)} // the menu reads the sim as it draws
+	if g.menus.menu == .Tween {
 		tween_menu(g)
 		return
 	}
 	open := true
 	imgui.SetNextWindowPos(imgui.Viewport_GetCenter(imgui.GetMainViewport()), .Appearing, {0.5, 0.5})
 	imgui.SetNextWindowSize({760, 520}, .FirstUseEver)
-	if imgui.Begin(MENUS[g.menu].title, &open) {
-		switch g.menu {
+	if imgui.Begin(MENUS[g.menus.menu].title, &open) {
+		switch g.menus.menu {
 		case .Inventory: inventory_menu(g)
 		case .Magic:     magic_menu(g)
 		case .Skills:    skills_menu(g)
@@ -119,7 +119,7 @@ frame_menus :: proc(g: ^Game) {
 	}
 	imgui.End()
 	if !open {
-		if g.menu == .Dialogue {handoff.push(&g.commands, Cmd_Talk_Leave{})} else {g.menu = .None}
+		if g.menus.menu == .Dialogue {handoff.push(&g.bridge.commands, Cmd_Talk_Leave{})} else {g.menus.menu = .None}
 	}
 }
 
@@ -128,14 +128,14 @@ frame_menus :: proc(g: ^Game) {
 toggle_menus :: proc(g: ^Game) {
 	for kind, m in MENUS {
 		if kind.action == "" || !input.fired(&g.imgr, kind.action) {continue}
-		closes := g.menu == m || (m == .Tween && g.menu in TWEEN)
-		g.menu = .None if closes else m
+		closes := g.menus.menu == m || (m == .Tween && g.menus.menu in TWEEN)
+		g.menus.menu = .None if closes else m
 	}
 	if input.fired(&g.imgr, "Pause") {
-		switch g.menu {
-		case .None:     g.menu = .Pause
-		case .Dialogue: handoff.push(&g.commands, Cmd_Talk_Leave{})
-		case .Tween, .Inventory, .Magic, .Skills, .Map, .Container, .Pause: g.menu = .None // Esc closes any menu
+		switch g.menus.menu {
+		case .None:     g.menus.menu = .Pause
+		case .Dialogue: handoff.push(&g.bridge.commands, Cmd_Talk_Leave{})
+		case .Tween, .Inventory, .Magic, .Skills, .Map, .Container, .Pause: g.menus.menu = .None // Esc closes any menu
 		}
 	}
 }
@@ -153,7 +153,7 @@ tween_menu :: proc(g: ^Game) {
 				if m == .None {
 					imgui.Dummy(SIZE)
 				} else if imgui.Button(MENUS[m].title, SIZE) {
-					g.menu = m
+					g.menus.menu = m
 				}
 			}
 		}
@@ -164,7 +164,7 @@ tween_menu :: proc(g: ^Game) {
 // begin_split draws `rows` as a sidebar and opens the panel beside it; end_split closes it.
 @(private = "file")
 begin_split :: proc(g: ^Game, pane: Pane, rows: []string) -> (picked: int, ok: bool) {
-	pick := &g.menu_pick[pane]
+	pick := &g.menus.menu_pick[pane]
 	pick^ = clamp(pick^, 0, len(rows) - 1)
 	imgui.BeginChild(fmt.ctprintf("##side%v", pane), {220, 0}, {.Borders})
 	for row, i in rows {
@@ -410,7 +410,7 @@ map_menu :: proc(g: ^Game) {
 @(private = "file")
 container_menu :: proc(g: ^Game) {
 	c := script.Call{ws = &g.sim.ws, db = &g.db}
-	box := g.menu_target
+	box := g.menus.menu_target
 	via := worldstate.Item_Via.Dead_Body if worldstate.is_dead(&g.sim.ws, &g.db, box) else .Container
 	imgui.TextUnformatted(fmt.ctprintf("%s", label(g, box)))
 	for s in stacks_by_name(g, worldstate.inv_stacks(&g.sim.ws, &g.db, box)) {
@@ -558,7 +558,7 @@ system_tab :: proc(g: ^Game) {
 		imgui.TextDisabled("No save slots yet. Use Quicksave.")
 	case .Load:
 		if imgui.Button("Load quicksave") {
-			g.menu = .None
+			g.menus.menu = .None
 			quickload(g)
 		}
 	case .Settings:
@@ -567,9 +567,9 @@ system_tab :: proc(g: ^Game) {
 		imgui.TextDisabled("No mod settings yet.")
 	case .Quit:
 		imgui.TextUnformatted("Quit to:")
-		if imgui.Button("Main menu") {g.quit = .Main_Menu}
+		if imgui.Button("Main menu") {g.menus.quit = .Main_Menu}
 		imgui.SameLine()
-		if imgui.Button("Desktop") {g.quit = .Desktop}
+		if imgui.Button("Desktop") {g.menus.quit = .Desktop}
 	}
 	end_split()
 }

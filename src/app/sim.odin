@@ -88,7 +88,7 @@ tick_alpha :: proc(at: time.Tick) -> f32 {
 
 // active_space is the sim's side of the scene the player is in (nil when it has none).
 active_space :: proc(g: ^Game) -> ^world.Space {
-	if g.interiors_on {return &g.interiors.space if g.entered else &g.sim.ext}
+	if g.interiors_on {return &g.interiors.space if g.view.entered else &g.sim.ext}
 	return traversal_space(&g.sim.trav)
 }
 
@@ -110,27 +110,27 @@ Sim_Input :: struct {
 
 // latch_input is this frame's Sim_Input.
 latch_input :: proc(g: ^Game) -> Sim_Input {
-	g.wheel += g.p.input.scroll
-	if g.actor_grab.actor == 0 { // the dev carry's wheel sets its reach
-		if input.fired(&g.imgr, "ZoomIn") {g.zoom_in += 1}
-		if input.fired(&g.imgr, "ZoomOut") {g.zoom_out += 1}
+	g.view.wheel += g.p.input.scroll
+	if g.view.actor_grab.actor == 0 { // the dev carry's wheel sets its reach
+		if input.fired(&g.imgr, "ZoomIn") {g.view.zoom_in += 1}
+		if input.fired(&g.imgr, "ZoomOut") {g.view.zoom_out += 1}
 	}
 	eye, dir := aim_ray(g)
 	si := Sim_Input {
 		move       = g.p.input.move,
 		sprint     = g.p.input.fast,
-		yaw        = g.cam.yaw,
+		yaw        = g.view.cam.yaw,
 		eye        = eye,
-		view       = camera_view_proj(g.cam, render.aspect(&g.r)),
+		view       = camera_view_proj(g.view.cam, render.aspect(&g.r)),
 		aim        = aim_at(g),
 		aim_dir    = dir,
 		activate   = input.held(&g.imgr, "Activate"),
 		sneak      = input.held(&g.imgr, "Sneak"),
 		cast_left  = input.held(&g.imgr, "CastLeft"),
 		cast_right = input.held(&g.imgr, "CastRight"),
-		wheel      = g.wheel,
-		zoom_in    = g.zoom_in,
-		zoom_out   = g.zoom_out,
+		wheel      = g.view.wheel,
+		zoom_in    = g.view.zoom_in,
+		zoom_out   = g.view.zoom_out,
 		in_menu    = in_menu(g),
 	}
 	if g.fr.kb_cap {si.move = {}}
@@ -172,8 +172,8 @@ Cmd_Select :: struct {form: Form_ID} // the console's `sel`
 
 // apply_commands runs what main sent since the last tick.
 apply_commands :: proc(g: ^Game) {
-	handoff.drain(&g.commands, &g.command_buf)
-	for c in g.command_buf {
+	handoff.drain(&g.bridge.commands, &g.bridge.command_buf)
+	for c in g.bridge.command_buf {
 		switch v in c {
 		case Cmd_Noclip:  g.sim.noclip = !g.sim.noclip
 		case Cmd_Drop:    drop_ball(g, v.at)
@@ -273,15 +273,15 @@ publish_snapshot :: proc(g: ^Game) {
 	view_subtitles(g, s)
 	view_talk(g, s)
 	view_visuals(g, s)
-	handoff.publish(&g.snaps, s)
+	handoff.publish(&g.bridge.snaps, s)
 }
 
 // run_console evaluates the console lines main sent on the gameplay REPL and sends their output
 // back. The lines in both string queues are heap copies the queue owns until drained.
 run_console :: proc(g: ^Game) {
-	handoff.drain(&g.console_in, &g.console_in_buf)
-	for line in g.console_in_buf {
-		for out in slua.repl_eval(&g.sim.repl, line) {handoff.push(&g.console_out, strings.clone(out))}
+	handoff.drain(&g.bridge.console_in, &g.bridge.console_in_buf)
+	for line in g.bridge.console_in_buf {
+		for out in slua.repl_eval(&g.sim.repl, line) {handoff.push(&g.bridge.console_out, strings.clone(out))}
 		delete(line)
 	}
 }
@@ -317,7 +317,7 @@ event_destroy :: proc(e: Sim_Event) {
 // forward_ref_events sends main what the sim changed in live cells since it last did.
 forward_ref_events :: proc(g: ^Game) {
 	forward :: proc(g: ^Game, sp: ^world.Space, ext: bool) {
-		for e in sp.changes {handoff.push(&g.events, Evt_Ref{ext, e})}
+		for e in sp.changes {handoff.push(&g.bridge.events, Evt_Ref{ext, e})}
 		clear(&sp.changes)
 	}
 	forward(g, &g.sim.ext, true)
@@ -328,7 +328,7 @@ forward_ref_events :: proc(g: ^Game) {
 // screen), and the inner run carries on in order.
 handle_events :: proc(g: ^Game) {
 	interior_placed := false
-	for e in handoff.take_first(&g.events) {
+	for e in handoff.take_first(&g.bridge.events) {
 		defer event_destroy(e)
 		switch v in e {
 		case Evt_Place:            show_place(g, v.place)
@@ -385,7 +385,7 @@ apply_ref :: proc(g: ^Game, v: Evt_Ref) -> bool {
 // park_for_menu holds the sim parked while an open menu pauses the world, so the menu's actions
 // run with main as the sim's owner. Call it after anything that may open or close a menu.
 park_for_menu :: proc(g: ^Game) {
-	if world_paused(g) == g.menu_parked {return}
-	g.menu_parked = !g.menu_parked
-	if g.menu_parked {sim_drain(g)} else {sim_resume(g)}
+	if world_paused(g) == g.bridge.menu_parked {return}
+	g.bridge.menu_parked = !g.bridge.menu_parked
+	if g.bridge.menu_parked {sim_drain(g)} else {sim_resume(g)}
 }

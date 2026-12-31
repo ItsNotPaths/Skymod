@@ -14,48 +14,48 @@ import "../worldstate"
 
 // hud_init opens the persistent HUD session on hud.lua. The baseui Lua is already written by
 // loadui_init, which runs earlier in game_setup. ok=false (font/atlas
-// failed) leaves g.hud.ok false and frame_hud becomes a no-op — the game still plays, just without
+// failed) leaves g.menus.hud.ok false and frame_hud becomes a no-op — the game still plays, just without
 // the styled prompt.
 hud_init :: proc(g: ^Game) -> bool {
-	if !ui_session_open(&g.hud, &g.r, &g.v, g.base, "hud.lua") {
+	if !ui_session_open(&g.menus.hud, &g.r, &g.v, g.base, "hud.lua") {
 		return false
 	}
 	// engine.prompt (the prompt{} widget) resolves live bindings through the input manager —
 	// set AFTER open (ui_session_open rebuilds the host struct).
-	g.hud.host.imgr = &g.imgr
-	g.hud.host.audio, g.hud.host.db = &g.audio, &g.db
+	g.menus.hud.host.imgr = &g.imgr
+	g.menus.hud.host.audio, g.menus.hud.host.db = &g.audio, &g.db
 	return true
 }
 
 hud_destroy :: proc(g: ^Game) {
-	ui_session_close(&g.hud)
+	ui_session_close(&g.menus.hud)
 }
 
-// frame_hud publishes the crosshair target (resolved by the sim into g.snap.act) to the HUD host (engine.activation) and draws the HUD. Runs each gameplay frame before
+// frame_hud publishes the crosshair target (resolved by the sim into g.bridge.snap.act) to the HUD host (engine.activation) and draws the HUD. Runs each gameplay frame before
 // frame_render composites the UI drawlist. Activate itself is handled in tick_interact; this only
 // shows the prompt. A no-op when the session failed to init.
 frame_hud :: proc(g: ^Game) {
-	if !g.hud.ok || message_box_up(g) { // the box draws in the HUD's place
+	if !g.menus.hud.ok || message_box_up(g) { // the box draws in the HUD's place
 		return
 	}
 	// Dev overlay open (tilde) = cursor free / imgui panels up: hide the HUD so no stray reticle sits
 	// behind the panels. Clearing the drawlist is what actually removes last frame's quads.
-	if g.show_overlay {
+	if g.dev.show_overlay {
 		render.set_ui_drawlist(&g.r, {}, {}, {}, {})
 		return
 	}
 
-	g.hud.host.snap = &g.snap
-	g.hud.host.heading = g.cam.yaw
-	tgt := g.snap.act
-	g.hud.host.act_present = tgt.present
-	g.hud.host.act_kind = activate_kind_tag[tgt.kind]
-	g.hud.host.act_name = text(&g.snap, tgt.name)
-	g.hud.host.act_dest = text(&g.snap, tgt.dest)
-	g.hud.host.act_locked = tgt.locked
+	g.menus.hud.host.snap = &g.bridge.snap
+	g.menus.hud.host.heading = g.view.cam.yaw
+	tgt := g.bridge.snap.act
+	g.menus.hud.host.act_present = tgt.present
+	g.menus.hud.host.act_kind = activate_kind_tag[tgt.kind]
+	g.menus.hud.host.act_name = text(&g.bridge.snap, tgt.name)
+	g.menus.hud.host.act_dest = text(&g.bridge.snap, tgt.dest)
+	g.menus.hud.host.act_locked = tgt.locked
 
 	w, h := ui_screen_size()
-	ui_session_draw(&g.hud, w, h)
+	ui_session_draw(&g.menus.hud, w, h)
 }
 
 // Hud_View is what the HUD shows of the player: its meters, the foe it last hit, notifications.

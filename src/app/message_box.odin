@@ -26,38 +26,38 @@ Message_Box :: struct {
 }
 
 message_box_init :: proc(g: ^Game) -> bool {
-	if !ui_session_open(&g.box.sess, &g.r, &g.v, g.base, "message_box.lua") {return false}
-	g.box.sess.host.imgr = &g.imgr
-	g.box.sess.host.audio, g.box.sess.host.db = &g.audio, &g.db
+	if !ui_session_open(&g.menus.box.sess, &g.r, &g.v, g.base, "message_box.lua") {return false}
+	g.menus.box.sess.host.imgr = &g.imgr
+	g.menus.box.sess.host.audio, g.menus.box.sess.host.db = &g.audio, &g.db
 	return true
 }
 
 message_box_destroy :: proc(g: ^Game) {
-	box_text_free(&g.box.sess.host.box)
-	ui_session_close(&g.box.sess)
+	box_text_free(&g.menus.box.sess.host.box)
+	ui_session_close(&g.menus.box.sess)
 }
 
 message_box_up :: proc(g: ^Game) -> bool {
-	return g.box.sess.host.box != nil
+	return g.menus.box.sess.host.box != nil
 }
 
 // message_box_open shows `body` with `buttons` and pauses the world. `on_pick` gets the picked index
 // when the player picks, with the sim still parked; a second box replaces the first, which then gets
 // no pick. With `can_back`, Esc picks len(buttons).
 message_box_open :: proc(g: ^Game, body: string, buttons: []string, on_pick: Box_Pick, can_back := false) {
-	if !g.box.sess.ok {
+	if !g.menus.box.sess.ok {
 		log.warnf("[message] no message box screen; picked 0 for %q", body)
 		on_pick(g, 0)
 		return
 	}
-	box_text_free(&g.box.sess.host.box)
+	box_text_free(&g.menus.box.sess.host.box)
 	labels := make([]string, len(buttons))
 	for b, i in buttons {labels[i] = strings.clone(b)}
-	g.box.sess.host.box = Box_Text{strings.clone(body), labels}
-	g.box.on_pick, g.box.can_back = on_pick, can_back
-	g.box.sess.start = time.tick_now()
-	delete(g.box.sess.focus)
-	g.box.sess.focus = ""
+	g.menus.box.sess.host.box = Box_Text{strings.clone(body), labels}
+	g.menus.box.on_pick, g.menus.box.can_back = on_pick, can_back
+	g.menus.box.sess.start = time.tick_now()
+	delete(g.menus.box.sess.focus)
+	g.menus.box.sess.focus = ""
 	park_for_menu(g)
 }
 
@@ -72,10 +72,10 @@ frame_message_box :: proc(g: ^Game) {
 		down   = input.fired(&g.imgr, "MenuDown") || input.fired(&g.imgr, "MenuRight"),
 		accept = input.fired(&g.imgr, "MenuAccept"),
 	}
-	verb, picked, ok := ui_session_step(&g.box.sess, w, h, nav, mx, my, g.p.input.select)
+	verb, picked, ok := ui_session_step(&g.menus.box.sess, w, h, nav, mx, my, g.p.input.select)
 	pick := 0
-	if g.box.can_back && input.fired(&g.imgr, "Pause") {
-		pick = len(g.box.sess.host.box.?.buttons)
+	if g.menus.box.can_back && input.fired(&g.imgr, "Pause") {
+		pick = len(g.menus.box.sess.host.box.?.buttons)
 	} else if !ok {
 		log.error("[message] the message box screen failed; picked 0")
 	} else if !picked {
@@ -83,8 +83,8 @@ frame_message_box :: proc(g: ^Game) {
 	} else {
 		pick, _ = strconv.parse_int(verb)
 	}
-	box_text_free(&g.box.sess.host.box)
-	g.box.on_pick(g, pick) // the sim is still parked; this may open the next box
+	box_text_free(&g.menus.box.sess.host.box)
+	g.menus.box.on_pick(g, pick) // the sim is still parked; this may open the next box
 	park_for_menu(g)
 }
 

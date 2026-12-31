@@ -318,7 +318,7 @@ run_game :: proc(logging: ^slog.Logging, cfg: ^settings.Config, loader_alloc: ru
 	}
 	start := time.tick_now()
 	for {
-		if !platform.pump(&g.p) || g.quit != .Stay {
+		if !platform.pump(&g.p) || g.menus.quit != .Stay {
 			break
 		}
 		if seconds >= 0 && time.duration_seconds(time.tick_since(start)) > seconds {
@@ -327,7 +327,7 @@ run_game :: proc(logging: ^slog.Logging, cfg: ^settings.Config, loader_alloc: ru
 		game_frame(&g)
 	}
 	log.info("SkyMod shutting down")
-	return g.quit
+	return g.menus.quit
 }
 
 when ODIN_DEBUG {

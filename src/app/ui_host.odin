@@ -53,7 +53,7 @@ UI_Host :: struct {
 	// The frame's sim snapshot (engine.hud()), set by frame_hud. nil = no HUD data.
 	snap:           ^Snapshot,
 	heading:        f32, // the camera's yaw (radians about +Z, 0 = east), set by frame_hud
-	// The open message box (engine.message_box()), owned by Game.box. Unset = no box.
+	// The open message box (engine.message_box()), owned by Game.menus.box. Unset = no box.
 	box:            Maybe(Box_Text),
 	// Button-prompt resolution (engine.prompt(action)): the live input manager + the pad
 	// art family. nil imgr (a session opened before input exists) → engine.prompt returns

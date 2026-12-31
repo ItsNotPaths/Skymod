@@ -146,19 +146,19 @@ Actor_Grab :: struct {
 
 frame_actor_grab :: proc(g: ^Game) {
 	if !input.held(&g.imgr, "DevGrabActor") || g.fr.kb_cap {
-		if g.actor_grab.actor != 0 {handoff.push(&g.commands, Cmd_Release{g.actor_grab.actor})}
-		g.actor_grab = {}
+		if g.view.actor_grab.actor != 0 {handoff.push(&g.bridge.commands, Cmd_Release{g.view.actor_grab.actor})}
+		g.view.actor_grab = {}
 		return
 	}
 	ro, rd := aim_ray(g)
-	if g.actor_grab.actor == 0 {
+	if g.view.actor_grab.actor == 0 {
 		form, dist, ok := pick_actor(g, ro, rd)
 		if !ok {return}
-		g.actor_grab = {form, clamp(dist, GRAB_MIN_DIST, GRAB_MAX_DIST)}
+		g.view.actor_grab = {form, clamp(dist, GRAB_MIN_DIST, GRAB_MAX_DIST)}
 	}
-	grab := &g.actor_grab
+	grab := &g.view.actor_grab
 	grab.dist = clamp(grab.dist + g.p.input.scroll * GRAB_SCROLL, GRAB_MIN_DIST, GRAB_MAX_DIST)
-	handoff.push(&g.commands, Cmd_Carry{grab.actor, ro + rd * grab.dist})
+	handoff.push(&g.bridge.commands, Cmd_Carry{grab.actor, ro + rd * grab.dist})
 }
 
 // actor_publish writes a walking actor's feet and heading into its ref's Moved delta, in the cell
@@ -285,7 +285,7 @@ actor_box :: proc(g: ^Game, v: Actor_View, grow: f32 = 0) -> [2]smath.Vec3 {
 // pick_actor is the nearest actor box along a ray.
 pick_actor :: proc(g: ^Game, origin, dir: smath.Vec3) -> (form: Form_ID, dist: f32, ok: bool) {
 	dist = max(f32)
-	for v in g.snap.actors {
+	for v in g.bridge.snap.actors {
 		box := actor_box(g, v)
 		if t, hit := world.ray_aabb(origin, dir, box[0], box[1]); hit && t < dist {
 			form, dist, ok = v.form, t, true
@@ -297,8 +297,8 @@ pick_actor :: proc(g: ^Game, origin, dir: smath.Vec3) -> (form: Form_ID, dist: f
 // draw_actor_bodies draws each actor capsule see-through in its own colour; the hovered one is near
 // opaque. The player's shows outside first person.
 draw_actor_bodies :: proc(g: ^Game, f: ^graphics.Frame, vp: smath.Mat4) {
-	render.release_mesh(&g.r, g.actor_mesh)
-	g.actor_mesh = {}
+	render.release_mesh(&g.r, g.view.actor_mesh)
+	g.view.actor_mesh = {}
 	actors := make([dynamic]graphics.Actor, 0, f.actors.len + 1, context.temp_allocator)
 	append(&actors, ..plugin.items(f.actors))
 	if !f.first_person && f.player.radius > 0 {append(&actors, f.player)}
@@ -317,11 +317,11 @@ draw_actor_bodies :: proc(g: ^Game, f: ^graphics.Frame, vp: smath.Mat4) {
 		emit_capsule(&verts, &idx, a.feet, {a.radius, a.half_h})
 		append(&ranges, Range{a.id, first, u32(len(idx)) - first, a.dead})
 	}
-	g.actor_mesh = render.upload_mesh(&g.r, verts[:], idx[:])
+	g.view.actor_mesh = render.upload_mesh(&g.r, verts[:], idx[:])
 	for rg in ranges {
 		color := actor_color(rg.form, rg.dead)
-		color.a = 0.9 if rg.form == g.hover_actor else 0.6
-		render.draw_tint(&g.r, g.actor_mesh, vp, color, rg.first, rg.count)
+		color.a = 0.9 if rg.form == g.view.hover_actor else 0.6
+		render.draw_tint(&g.r, g.view.actor_mesh, vp, color, rg.first, rg.count)
 	}
 }
 
@@ -332,15 +332,15 @@ NAMETAG_PAD :: imgui.Vec2{4, 2}
 // renders, while the imgui frame is open.
 draw_actor_nametags :: proc(g: ^Game) {
 	w, h := ui_screen_size()
-	vp := camera_view_proj(g.cam, render.aspect(&g.r))
+	vp := camera_view_proj(g.view.cam, render.aspect(&g.r))
 	dl := imgui.GetBackgroundDrawList(imgui.GetMainViewport()) // no current window after a load screen closes the frame
-	for v in g.snap.actors {
+	for v in g.bridge.snap.actors {
 		feet := blend(v.feet, g.fr.alpha)
-		if linalg.length(feet - g.cam.pos) > NAMETAG_RANGE {continue}
+		if linalg.length(feet - g.view.cam.pos) > NAMETAG_RANGE {continue}
 		top := feet + {0, 0, 2 * (v.capsule.half_h + v.capsule.radius) + 12}
 		clip := vp * [4]f32{top.x, top.y, top.z, 1}
 		if clip.w <= 0 {continue}
-		name := fmt.ctprintf("%s (DEAD)" if v.dead else "%s", text(&g.snap, v.name))
+		name := fmt.ctprintf("%s (DEAD)" if v.dead else "%s", text(&g.bridge.snap, v.name))
 		size := imgui.CalcTextSize(name)
 		at := imgui.Vec2{(clip.x / clip.w * 0.5 + 0.5) * w - size.x / 2, (0.5 - clip.y / clip.w * 0.5) * h - size.y}
 		imgui.DrawList_AddRectFilled(dl, at - NAMETAG_PAD, at + size + NAMETAG_PAD, 0xC000_0000, 3)

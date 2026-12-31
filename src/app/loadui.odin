@@ -25,18 +25,18 @@ LOAD_CLEAR :: [4]f32{0, 0, 0, 1.0} // opaque black behind the load screen (the w
 TIP_SECS :: f32(6) // seconds each loading tip is shown before rotating to the next
 
 // loadui_init opens the persistent load-screen session (baseui Lua written, atlas built, VM on
-// loading_menu.lua). ok=false (a missing font/atlas) leaves g.loadui.ok false — loadui_frame
+// loading_menu.lua). ok=false (a missing font/atlas) leaves g.menus.loadui.ok false — loadui_frame
 // then falls back to the pre-existing imgui load screen so boot still shows progress.
 loadui_init :: proc(g: ^Game) -> bool {
 	if !baseui_ensure(g.base) {
 		return false
 	}
-	g.loadui.host.load_level = 1
-	return ui_session_open(&g.loadui, &g.r, &g.v, g.base, "loading_menu.lua")
+	g.menus.loadui.host.load_level = 1
+	return ui_session_open(&g.menus.loadui, &g.r, &g.v, g.base, "loading_menu.lua")
 }
 
 loadui_destroy :: proc(g: ^Game) {
-	ui_session_close(&g.loadui)
+	ui_session_close(&g.menus.loadui)
 }
 
 // loadui_hide clears the load screen's quads from the renderer so gameplay stops compositing them. The
@@ -54,9 +54,9 @@ loadui_hide :: proc(g: ^Game) {
 // the load DESTINATION (worldspace + location form — known at each go_through / stream_begin_load site)
 // and this would call gamedb.load_tips_for(&g.db, world, loc) so the shown tips match where you're going.
 loadui_ready :: proc(g: ^Game, tips: []string, level: i32) {
-	g.loadui.host.load_tips = tips
-	g.loadui.host.load_level = max(level, 1)
-	log.infof("loadui: %d loading tips decoded, player level %d", len(tips), g.loadui.host.load_level)
+	g.menus.loadui.host.load_tips = tips
+	g.menus.loadui.host.load_level = max(level, 1)
+	log.infof("loadui: %d loading tips decoded, player level %d", len(tips), g.menus.loadui.host.load_level)
 }
 
 // loadui_interior_progress is the world→app trampoline for a synchronous interior load (wired onto the
@@ -74,15 +74,15 @@ loadui_frame :: proc(g: ^Game, frac: f32, phase: string) -> bool {
 	alive := platform.pump(&g.p)
 	render.ui_new_frame(&g.r)
 
-	if g.loadui.ok {
+	if g.menus.loadui.ok {
 		w, h := ui_screen_size()
-		g.loadui.host.load_frac = clamp(frac, 0, 1)
-		g.loadui.host.load_phase = phase
+		g.menus.loadui.host.load_frac = clamp(frac, 0, 1)
+		g.menus.loadui.host.load_phase = phase
 		loadui_rotate_tip(g)
-		ui_session_draw(&g.loadui, w, h)
+		ui_session_draw(&g.menus.loadui, w, h)
 	} else {
 		// No Lua context (font/atlas failed) — reuse the pre-existing imgui load screen so boot still works.
-		anim := f32(time.duration_seconds(time.tick_since(g.loadui.start)))
+		anim := f32(time.duration_seconds(time.tick_since(g.menus.loadui.start)))
 		tools.loading_screen_busy(phase, anim, frac)
 	}
 
@@ -96,13 +96,13 @@ loadui_frame :: proc(g: ^Game, frac: f32, phase: string) -> bool {
 // loadui_rotate_tip advances the shown loading tip every TIP_SECS (off the platform delta).
 @(private = "file")
 loadui_rotate_tip :: proc(g: ^Game) {
-	if len(g.loadui.host.load_tips) == 0 {
+	if len(g.menus.loadui.host.load_tips) == 0 {
 		return
 	}
-	g.loadui.host.load_tip_t += g.p.dt
-	if g.loadui.host.load_tip_t >= TIP_SECS {
-		g.loadui.host.load_tip_t = 0
-		g.loadui.host.load_tip_i = (g.loadui.host.load_tip_i + 1) % len(g.loadui.host.load_tips)
+	g.menus.loadui.host.load_tip_t += g.p.dt
+	if g.menus.loadui.host.load_tip_t >= TIP_SECS {
+		g.menus.loadui.host.load_tip_t = 0
+		g.menus.loadui.host.load_tip_i = (g.menus.loadui.host.load_tip_i + 1) % len(g.menus.loadui.host.load_tips)
 	}
 }
 

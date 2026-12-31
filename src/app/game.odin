@@ -181,11 +181,79 @@ Frame_State :: struct {
 	mouse_cap, kb_cap:  bool, // ImGui owns the mouse/keyboard this frame
 }
 
+// Main_View is main's camera, controls and what it draws with.
+Main_View :: struct {
+	cam:         Camera,
+	actor_mesh:  render.Mesh, // last frame's NPC capsule mesh, released at the next draw
+	graphics:    graphics.Table, // who draws the scene: the built-in or a plugin's
+	hover_actor: Form_ID, // the actor under the Ctrl-hover cursor, 0 for none
+	actor_grab:  Actor_Grab, // the dev carry (hold DevGrabActor)
+	wheel:       f32, // main's running total of wheel notches, latched into Sim_Input
+	zoom_in, zoom_out: u32, // times each fired, latched into Sim_Input
+	// Debug (open-interiors): when `entered`, we've loaded fully INTO the active portal's
+	// interior cell (camera + picker operate in interior-local space) instead of viewing it
+	// through the portal.
+	entered:     bool,
+}
+
+// Menus is the UI sessions and the open menu's state.
+Menus :: struct {
+	loadui:      UI_Session, // the load screen (loadui.odin), kept for boot AND mid-game loads
+	hud:         UI_Session, // the in-world HUD (hud.odin): non-interactive, drawn every gameplay frame
+	box:         Message_Box, // the message box (message_box.odin), drawn in place of the HUD while open
+	menu:        Menu, // the open placeholder menu (menus.odin)
+	menu_target: Form_ID, // the container the container menu shows
+	menu_pick:   [Pane]int, // the selected row of each list pane (menus.odin)
+	quit:        Quit_To, // the pause menu's Quit: the main loop ends
+}
+
+// Sim_Bridge is the boundary between main and the sim (sim.odin).
+Sim_Bridge :: struct {
+	commands:        handoff.Queue(Sim_Command), // what main asked of the sim since the last tick
+	command_buf:     [dynamic]Sim_Command, // the tick's drained copy
+	events:          handoff.Queue(Sim_Event), // what the sim told main since main last looked
+	console_in:      handoff.Queue(string), // console lines for the sim to evaluate (heap copies)
+	console_in_buf:  [dynamic]string,
+	console_out:     handoff.Queue(string), // their output, back to main (heap copies)
+	console_out_buf: [dynamic]string,
+	snaps:           handoff.Latest(Snapshot), // the sim's newest snapshot, for main to take
+	snap:            Snapshot, // the one main draws from
+	parks:           int, // main's holds on the sim (sim_drain): while any, no tick runs
+	menu_parked:     bool, // one of those holds is an open menu's (park_for_menu)
+	simt:            Sim_Thread,
+}
+
+// Dev is the dev console, the inspector, the debug verbs and the diagnostics.
+Dev :: struct {
+	console:       tools.Console,
+	insp:          tools.Inspector,
+	drop_marker:   render.Mesh, // drawn at each drop-test ball
+	show_overlay:  bool, // ` toggles
+	show_profiler: bool, // F3 toggles the tick graph
+	show_hitboxes: bool, // K toggles
+	dev_box:       int, // N: the next box MESG dev_message_box opens
+	pretty:        bool, // hide untextured marker placeholders; live-toggleable in Stats
+	diag_t:        f32, // throttle for the periodic memory/cache diagnostic log
+	prof:          Frame_Profile,
+	prev_bodies:   int, // last diag window's body count — to flag a steady climb (leak)
+	slowsnap:      Slow_Snap,
+	tick_seen:     Tick_Profile, // the sim's profile totals at the last diag window
+}
+
+// Tuning comes from settings and the debug sliders.
+Tuning :: struct {
+	full_radius:    int, // full-detail bubble (cell radii) — also the near-water/object-LOD seam
+	grass_dist:     f32,
+	// Live portal-camera tuning (debug sliders): how far past the doorway plane to clamp the
+	// relay eye (clears the entrance wall) + a yaw offset on the relayed look direction.
+	portal_push:    f32,
+	portal_yaw_off: f32,
+}
+
 // Game is the whole session: everything that lives from setup to teardown. One instance,
 // on run_game's stack, always passed as ^Game — several subsystems hold pointers INTO it
 // (space.phys → phys, space.ws → ws, the REPL closure → noclip, save_bridge → save_ft),
-// so its address must be stable for the session. Fields are declared in bring-up order.
-// (hole game-struct-split :sev struct) Game holds main's view, menus, dev tools, tuning and the sim boundary in one struct; per-concern structs (Dev, Menus) would make each field's owner plain.
+// so its address must be stable for the session. No `using` on the sub-structs: callers name the owner.
 // (hole editor-seam :tags (arch world render ui records) :sev struct :needs (record-store state-split game-struct-split records-world-cells)) separate Skyrim-free engine libraries (record-store, assetdb, physics, world, render, audio, ui) from the Game shell in src/app/ so a future Creation Kit links the exact same libraries, opens Content_DB read/write via the edit API, and renders live cells over the same world viewport (mydocs/engine-refactor.md).
 Game :: struct {
 	// borrowed from main() for the whole session
@@ -208,18 +276,6 @@ Game :: struct {
 	// input: rebindable action manager (src/input). Driven each frame from the SDL
 	// device state; the frame_* helpers query it (input.fired/held/axis3).
 	imgr: input.Manager,
-
-	// the load screen: the shared UI substrate session (ui_session.odin), persisted for the whole
-	// session because it's invoked at boot AND mid-game (interior/city/F9 loads), driven by loadui.odin.
-	loadui: UI_Session,
-
-	// the in-world HUD: an always-on, non-interactive substrate session (hud.lua) drawn every
-	// gameplay frame (hud.odin). Today it's the crosshair reticle + activation prompt; the seed of
-	// the full hudmenu (compass, H/M/S bars) later.
-	hud: UI_Session,
-
-	// the message box (message_box.odin): an interactive session drawn in place of the HUD while open.
-	box: Message_Box,
 
 	// mod profile + save paths
 	mprofile:       mods.Profile,
@@ -252,69 +308,19 @@ Game :: struct {
 	save_bridge: worldstate.Form_Bridge,
 	save_no:     u32,
 
-	// main's view and controls
-	cam:         Camera,
-	actor_mesh:  render.Mesh, // last frame's NPC capsule mesh, released at the next draw
-	graphics:    graphics.Table, // who draws the scene: the built-in or a plugin's
-	hover_actor: Form_ID, // the actor under the Ctrl-hover cursor, 0 for none
-	actor_grab:  Actor_Grab, // the dev carry (hold DevGrabActor)
-	wheel:       f32, // main's running total of wheel notches, latched into Sim_Input
-	zoom_in, zoom_out: u32, // times each fired, latched into Sim_Input
+	view:   Main_View,
+	bridge: Sim_Bridge,
+	menus:  Menus,
+	dev:    Dev,
+	tuning: Tuning,
 
-	// the boundary with the sim (sim.odin)
-	commands:    handoff.Queue(Sim_Command), // what main asked of the sim since the last tick
-	command_buf: [dynamic]Sim_Command, // the tick's drained copy
-	events:      handoff.Queue(Sim_Event), // what the sim told main since main last looked
-	console_in:  handoff.Queue(string), // console lines for the sim to evaluate (heap copies)
-	console_in_buf:  [dynamic]string,
-	console_out: handoff.Queue(string), // their output, back to main (heap copies)
-	console_out_buf: [dynamic]string,
-	snaps:       handoff.Latest(Snapshot), // the sim's newest snapshot, for main to take
-	snap:        Snapshot, // the one main draws from
-	parks:       int, // main's holds on the sim (sim_drain): while any, no tick runs
-	menu_parked: bool, // one of those holds is an open menu's (park_for_menu)
-
-	// menus
-	menu:        Menu,    // the open placeholder menu (menus.odin)
-	menu_target: Form_ID, // the container the container menu shows
-	menu_pick:   [Pane]int, // the selected row of each list pane (menus.odin)
-	quit:        Quit_To, // the pause menu's Quit: the main loop ends
-	// Debug (open-interiors): when `entered`, we've loaded fully INTO the active portal's
-	// interior cell (camera + picker operate in interior-local space) instead of viewing it
-	// through the portal.
-	entered:  bool,
-
-	// scripting + dev console + inspector
-	sreg:         script.Registry,
-	repl_ok:      bool,
-	simt:         Sim_Thread,
-	console:      tools.Console,
-	insp:         tools.Inspector,
-
-	// debug verbs (drop-test balls, hitbox wireframe) + overlay visibility
-	drop_marker:   render.Mesh,
-	show_overlay:  bool, // ` toggles
-	show_profiler: bool, // F3 toggles the tick graph
-	show_hitboxes: bool, // K toggles
-	dev_box:       int,  // N: the next box MESG dev_message_box opens
-	pretty:        bool, // hide untextured marker placeholders; live-toggleable in Stats
-
-	// tuning (from settings; fixed for the session)
-	full_radius: int, // full-detail bubble (cell radii) — also the near-water/object-LOD seam
-	grass_dist:  f32,
-	// Live portal-camera tuning (debug sliders): how far past the doorway plane to clamp the
-	// relay eye (clears the entrance wall) + a yaw offset on the relayed look direction.
-	portal_push:    f32,
-	portal_yaw_off: f32,
+	// scripting
+	sreg:    script.Registry,
+	repl_ok: bool,
 
 	// frame accounting
-	tick:        Tick, // fixed-step sim clock (see Tick); game_frame drives it
-	elapsed:     f32, // advances the effects phase
-	diag_t:      f32, // throttle for the periodic memory/cache diagnostic log
-	prof:        Frame_Profile,
-	prev_bodies: int, // last diag window's body count — to flag a steady climb (leak)
-	slowsnap:    Slow_Snap,
-	tick_seen:   Tick_Profile, // the sim's profile totals at the last diag window
+	tick:    Tick, // fixed-step sim clock (see Tick); game_frame drives it
+	elapsed: f32, // advances the effects phase
 
 	fr: Frame_State,
 }
@@ -463,15 +469,15 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// bird/patrol routes, X markers) that slip past the name filter. Initial state from
 	// ./skymod --pretty (or pretty=true in settings); live-toggleable in the Stats panel and
 	// pushed onto whichever scene we draw each frame (so it also reaches the active interior).
-	g.pretty = slice.contains(os.args, "--pretty") || settings.get_bool(g.cfg, "pretty")
-	g.scene.pretty = g.pretty
-	if g.pretty {
+	g.dev.pretty = slice.contains(os.args, "--pretty") || settings.get_bool(g.cfg, "pretty")
+	g.scene.pretty = g.dev.pretty
+	if g.dev.pretty {
 		log.info("--pretty: hiding untextured marker placeholders (toggle in Stats)")
 	}
 
 	// The full-detail bubble in cell radii: the sim's live cells (near terrain + grass + full objects).
 	// Terrain itself is whole-world CDLOD (no knob).
-	g.full_radius = settings.get_int(g.cfg, "render_distance", 3)
+	g.tuning.full_radius = settings.get_int(g.cfg, "render_distance", 3)
 
 	// Optional LOD falloff tuning (commented out in settings.txt by default — compiled defaults
 	// here). terrain_lod_falloff = the quadtree coarsening factor (lower = finer distant terrain);
@@ -492,7 +498,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// (so the near mesh wins), zero beyond it (so distant terrain sits at true height under the
 	// distant water). full_radius cells of near terrain surround the player; ramp out over the
 	// next cell. Keyed to render_distance so the sink is never visible past the near terrain.
-	world.terr_drop_fade_start = f32(g.full_radius) * world.CELL_SIZE
+	world.terr_drop_fade_start = f32(g.tuning.full_radius) * world.CELL_SIZE
 	world.terr_drop_fade_band = world.CELL_SIZE
 
 	// Texture resolution cap (0 = full): drops the DDS's own top mips at upload — a memory/
@@ -521,7 +527,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	}
 	log.infof("stream: %d decode threads", decode_threads)
 
-	g.grass_dist = f32(settings.get_int(g.cfg, "grass_distance", 8192)) // world units
+	g.tuning.grass_dist = f32(settings.get_int(g.cfg, "grass_distance", 8192)) // world units
 
 	// EXPERIMENTAL (open-interiors foundation): when experimental_open_interiors is set, discover
 	// the worldspace's load-door → interior links (build_portals) so the door alignment data is
@@ -529,8 +535,8 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// portal effort; the RTT prototype was removed. See the open-interiors-portal memory notes.
 	open_interiors := settings.get_bool(g.cfg, "experimental_open_interiors")
 	interior_dist := f32(settings.get_int(g.cfg, "interior_load_distance", 2048))
-	g.portal_push = 32
-	g.portal_yaw_off = 0
+	g.tuning.portal_push = 32
+	g.tuning.portal_yaw_off = 0
 
 	// World-state overlay (Phase 3c): the mutable delta layer between immutable gamedb and the
 	// transient scene. Moved clutter settles write here; cell loads patch from it (baseline ⊕
@@ -539,13 +545,13 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	worldstate.init(&g.sim.ws)
 	g.up.ws = true
 
-	g.cam = Camera{yaw = 2.3, pitch = -0.3}
+	g.view.cam = Camera{yaw = 2.3, pitch = -0.3}
 	if wfid, found := gamedb.find_world(&g.db, "Tamriel"); found {
 		world.build_terrain_field(&g.scene, &g.db, wfid) // CDLOD whole-world height-texture terrain (backdrop tier)
 		world.stream_init(&g.streamer, &g.scene, &g.db, wfid, loader_alloc, decode_threads)
-		world.set_world(&g.sim.ext, &g.db, wfid, g.full_radius)
+		world.set_world(&g.sim.ext, &g.db, wfid, g.tuning.full_radius)
 		if pos, sok := stream_spawn(&g.db, wfid, RIVERWOOD_GX, RIVERWOOD_GY); sok {
-			g.cam.pos = pos
+			g.view.cam.pos = pos
 		}
 		if open_interiors {
 			world.interiors_init(&g.interiors, &g.scene, &g.db, &g.streamer, wfid, interior_dist)
@@ -579,21 +585,21 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// Dev command console (fixed bottom-left panel): a Lua REPL on the gameplay VM plus
 	// CE aliases (tcl, player.additem, …). The panel is just the widget; the REPL that
 	// backs it is built below (needs `noclip`/`ws`/`db`), which prints the ready banner.
-	tools.console_init(&g.console)
+	tools.console_init(&g.dev.console)
 	g.up.console = true
 
 	// Dev overlay visibility — toggled by the ` (backtick/tilde) key. Off at start.
-	g.show_overlay = false
+	g.dev.show_overlay = false
 
 	// Physics drop-test (B5): press G to spawn a falling ball at the camera; it's rendered
 	// as a small box marker at its live body position so you can watch it land on the
 	// streamed bhk* collision. Debug-only; markers persist until exit.
-	g.drop_marker = make_marker_mesh(&g.r, 24)
+	g.dev.drop_marker = make_marker_mesh(&g.r, 24)
 	g.up.marker = true
 
 	// The player walks in its actor body once the tick builds it at the spawn camera; V toggles
 	// no-clip free-fly.
-	g.sim.input.eye, g.sim.input.yaw = g.cam.pos, g.cam.yaw
+	g.sim.input.eye, g.sim.input.yaw = g.view.cam.pos, g.view.cam.yaw
 	g.sim.noclip = !g.phys_ok
 	publish_snapshot(g)
 
@@ -617,8 +623,8 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	plugin.apply(&g.plugins, weather.SEAM, weather.VERSION, &g.sim.weather)
 	g.sim.magicphys = magicphys.BUILTIN
 	plugin.apply(&g.plugins, magicphys.SEAM, magicphys.VERSION, &g.sim.magicphys)
-	g.graphics = GRAPHICS_BUILTIN
-	plugin.apply(&g.plugins, graphics.SEAM, graphics.VERSION, &g.graphics)
+	g.view.graphics = GRAPHICS_BUILTIN
+	plugin.apply(&g.plugins, graphics.SEAM, graphics.VERSION, &g.view.graphics)
 	script.init(&g.sreg)
 	g.up.sreg = true
 	g.repl_ok = console_repl_init(&g.sim.repl, &g.sreg, &g.sim.ws, &g.db, &g.audio, &g.v, &g.sim.noclip)
@@ -632,7 +638,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 		slua.set_profile(&g.sim.repl.vm, slice.contains(os.args, "--profile")) // prof.scripts: each handler's time
 		rc_path, _ := filepath.join({base, "console.lua"}, context.temp_allocator)
 		slua.repl_load_rc(&g.sim.repl, rc_path)
-		tools.console_print(&g.console, "SkyMod console — Lua REPL on the gameplay VM. `cmd.help()` lists commands.")
+		tools.console_print(&g.dev.console, "SkyMod console — Lua REPL on the gameplay VM. `cmd.help()` lists commands.")
 	} else {
 		log.error("console: REPL init failed; falling back to echo")
 	}
@@ -685,13 +691,13 @@ game_teardown :: proc(g: ^Game) {
 	defer worldstate.sim_leave()
 	sim_thread_stop(g)
 	runtime.default_temp_allocator_destroy(&g.tick.temp)
-	handoff.destroy(&g.commands)
-	delete(g.command_buf)
-	for e in g.events.items {event_destroy(e)}
-	handoff.destroy(&g.events)
-	strings_queue_destroy(&g.console_in, &g.console_in_buf)
-	strings_queue_destroy(&g.console_out, &g.console_out_buf)
-	for s in ([]^Snapshot{&g.snaps.slot, &g.sim.snap_back, &g.snap}) {snapshot_destroy(s)}
+	handoff.destroy(&g.bridge.commands)
+	delete(g.bridge.command_buf)
+	for e in g.bridge.events.items {event_destroy(e)}
+	handoff.destroy(&g.bridge.events)
+	strings_queue_destroy(&g.bridge.console_in, &g.bridge.console_in_buf)
+	strings_queue_destroy(&g.bridge.console_out, &g.bridge.console_out_buf)
+	for s in ([]^Snapshot{&g.bridge.snaps.slot, &g.sim.snap_back, &g.bridge.snap}) {snapshot_destroy(s)}
 	if g.repl_ok {slua.repl_destroy(&g.sim.repl)}
 	slua.transitions_destroy(&g.sim.trans)
 	if g.up.sreg {script.destroy(&g.sreg)}
@@ -701,12 +707,12 @@ game_teardown :: proc(g: ^Game) {
 	actor_snapshot_destroy(&g.sim.actors)
 	spell_bodies_destroy(&g.sim.spell_bodies)
 	plugin.destroy(&g.plugins)
-	render.release_mesh(&g.r, g.actor_mesh)
+	render.release_mesh(&g.r, g.view.actor_mesh)
 	delete(g.sim.drops)
 	delete(g.sim.talk.choices)
-	if g.up.marker {render.release_mesh(&g.r, g.drop_marker)}
-	tools.inspector_destroy(&g.insp) // frees the owned selection strings (safe on zero value)
-	if g.up.console {tools.console_destroy(&g.console)}
+	if g.up.marker {render.release_mesh(&g.r, g.dev.drop_marker)}
+	tools.inspector_destroy(&g.dev.insp) // frees the owned selection strings (safe on zero value)
+	if g.up.console {tools.console_destroy(&g.dev.console)}
 	if g.up.traversal {
 		world.stream_destroy(&g.streamer) // worker stopped before the cache it feeds (scene) is freed
 		if g.shown.interior != 0 {world.scene_destroy(&g.interior)}

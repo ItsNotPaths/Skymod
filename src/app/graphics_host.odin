@@ -24,36 +24,36 @@ Host_Data :: struct {
 // draw_graphics runs the graphics table for this frame. Call between frame_acquire and end_frame.
 draw_graphics :: proc(g: ^Game) {
 	d := Host_Data{context, g}
-	actors := make([dynamic]graphics.Actor, 0, len(g.snap.actors), context.temp_allocator)
-	for v in g.snap.actors {append(&actors, graphics_actor(g, v))}
+	actors := make([dynamic]graphics.Actor, 0, len(g.bridge.snap.actors), context.temp_allocator)
+	for v in g.bridge.snap.actors {append(&actors, graphics_actor(g, v))}
 	cells := make([dynamic]graphics.Cell, 0, context.temp_allocator)
 	for _, &c in drawn_scene(g).chunks {
 		append(&cells, graphics.Cell{c.cell_form_id, c.gx, c.gy, !c.has_grid})
 	}
-	visuals := make([]graphics.Visual, len(g.snap.visuals), context.temp_allocator)
-	for v, i in g.snap.visuals {
+	visuals := make([]graphics.Visual, len(g.bridge.snap.visuals), context.temp_allocator)
+	for v, i in g.bridge.snap.visuals {
 		visuals[i] = v.visual
-		visuals[i].node = cstring_temp(text(&g.snap, v.node))
+		visuals[i].node = cstring_temp(text(&g.bridge.snap, v.node))
 	}
 	f := graphics.Frame {
 		host = {&d, host_refs, host_model_path, host_read_file, host_record},
-		table = &g.graphics,
+		table = &g.view.graphics,
 		device = g.r.device,
 		cmd = g.r.frame_cmd,
 		target = g.r.present_tex,
 		format = u32(g.r.swapchain_format),
 		width = g.r.present_w,
 		height = g.r.present_h,
-		camera = {g.cam.pos, camera_view(g.cam), camera_proj(render.aspect(&g.r))},
+		camera = {g.view.cam.pos, camera_view(g.view.cam), camera_proj(render.aspect(&g.r))},
 		time = g.elapsed,
 		interior = g.fr.in_interior,
-		first_person = g.snap.first_person,
-		player = graphics_actor(g, g.snap.body),
+		first_person = g.bridge.snap.first_person,
+		player = graphics_actor(g, g.bridge.snap.body),
 		actors = plugin.span(actors[:]),
 		cells = plugin.span(cells[:]),
 		visuals = plugin.span(visuals[:]),
 	}
-	g.graphics.draw(&f)
+	g.view.graphics.draw(&f)
 }
 
 // Visual_View is a visual in the snapshot; its node name is in the snapshot's text.
@@ -178,22 +178,22 @@ draw_builtin :: proc "c" (f: ^graphics.Frame) {
 	} else {
 		t_terrain := time.tick_now()
 		world.draw_terrain_field(&g.scene, &g.r, vp, f.camera.pos) // CDLOD whole-world terrain (drawn under streamed detail)
-		g.prof.terrain += time.duration_milliseconds(time.tick_since(t_terrain))
+		g.dev.prof.terrain += time.duration_milliseconds(time.tick_since(t_terrain))
 		t_near := time.tick_now()
 		world.draw(&g.scene, &g.r, vp)
-		g.prof.near += time.duration_milliseconds(time.tick_since(t_near))
+		g.dev.prof.near += time.duration_milliseconds(time.tick_since(t_near))
 		// Drop-test markers: a box at each falling ball's pose, blended across the tick.
-		for i in 0 ..< g.snap.drops {
-			if m, ok := world.posed(&g.snap.bodies, {0, i32(i)}, g.fr.alpha); ok {render.draw_mesh(&g.r, g.drop_marker, vp, m, {})}
+		for i in 0 ..< g.bridge.snap.drops {
+			if m, ok := world.posed(&g.bridge.snap.bodies, {0, i32(i)}, g.fr.alpha); ok {render.draw_mesh(&g.r, g.dev.drop_marker, vp, m, {})}
 		}
 		t_objdraw := time.tick_now()
-		world.draw_object_lod(&g.scene, &g.r, vp, f.camera.pos, g.full_radius) // baked per-quad distant objects
-		g.prof.objdraw += time.duration_milliseconds(time.tick_since(t_objdraw))
+		world.draw_object_lod(&g.scene, &g.r, vp, f.camera.pos, g.tuning.full_radius) // baked per-quad distant objects
+		g.dev.prof.objdraw += time.duration_milliseconds(time.tick_since(t_objdraw))
 		t_grass := time.tick_now()
-		if g.grass_dist > 0 {
-			world.draw_grass(&g.scene, &g.r, vp, f.camera.pos, g.grass_dist)
+		if g.tuning.grass_dist > 0 {
+			world.draw_grass(&g.scene, &g.r, vp, f.camera.pos, g.tuning.grass_dist)
 		}
-		g.prof.grass += time.duration_milliseconds(time.tick_since(t_grass))
+		g.dev.prof.grass += time.duration_milliseconds(time.tick_since(t_grass))
 		// Stencil portal: render the nearest in-range interior THROUGH its doorway, from a
 		// virtual camera relayed into interior space. After exterior opaque geometry (so a
 		// wall in front of the door hides it), before the translucent effect pass.
@@ -201,28 +201,28 @@ draw_builtin :: proc "c" (f: ^graphics.Frame) {
 			relay := world.relay_view_proj(
 				g.interiors.active_portal,
 				f.camera.pos,
-				camera_forward(g.cam),
+				camera_forward(g.view.cam),
 				render.aspect(&g.r),
 				CAM_FOV_Y,
 				CAM_NEAR,
 				CAM_FAR,
-				g.portal_push,
-				g.portal_yaw_off,
+				g.tuning.portal_push,
+				g.tuning.portal_yaw_off,
 			)
 			world.interiors_render(&g.interiors, &g.r, vp, relay)
 		}
 		t_water := time.tick_now()
-		world.draw_water_lod(&g.scene, &g.r, vp, f.camera.pos, g.full_radius, f.time) // baked distant water (per-quad, real heights)
+		world.draw_water_lod(&g.scene, &g.r, vp, f.camera.pos, g.tuning.full_radius, f.time) // baked distant water (per-quad, real heights)
 		world.draw_water(&g.scene, &g.r, vp, f.camera.pos, f.time) // near animated per-cell water (bubble), over the distant
-		g.prof.water += time.duration_milliseconds(time.tick_since(t_water))
+		g.dev.prof.water += time.duration_milliseconds(time.tick_since(t_water))
 		t_effects := time.tick_now()
 		world.draw_effects(&g.scene, &g.r, vp, f.time) // additive FX (flowing water/fire/beams), over opaque (last)
-		g.prof.effects += time.duration_milliseconds(time.tick_since(t_effects))
+		g.dev.prof.effects += time.duration_milliseconds(time.tick_since(t_effects))
 		world.draw_highlight(&g.scene, &g.r, vp) // inspect-mode hover highlight
 	}
 	draw_actor_bodies(g, f, vp)
 	// Collision-hitbox wireframe (K): green outlines of EXACTLY what Jolt collides.
-	if g.show_hitboxes {
+	if g.dev.show_hitboxes {
 		world.build_collision_debug(drawn_scene(g), &g.db)
 		world.draw_collision_debug(drawn_scene(g), &g.r, vp)
 	}

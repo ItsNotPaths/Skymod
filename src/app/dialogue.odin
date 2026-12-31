@@ -140,29 +140,29 @@ view_talk :: proc(g: ^Game, s: ^Snapshot) {
 
 // dialogue_menu draws the conversation: the subtitle while a line plays, else the choices.
 dialogue_menu :: proc(g: ^Game) {
-	v := &g.snap.talk
-	imgui.TextUnformatted(fmt.ctprintf("%s", text(&g.snap, v.name)))
+	v := &g.bridge.snap.talk
+	imgui.TextUnformatted(fmt.ctprintf("%s", text(&g.bridge.snap, v.name)))
 	imgui.Separator()
 	if v.info != 0 {
-		imgui.TextWrapped(fmt.ctprintf("%s", text(&g.snap, v.line)))
-		if imgui.Button("Next") {handoff.push(&g.commands, Cmd_Talk_Next{v.info, v.response})}
+		imgui.TextWrapped(fmt.ctprintf("%s", text(&g.bridge.snap, v.line)))
+		if imgui.Button("Next") {handoff.push(&g.bridge.commands, Cmd_Talk_Next{v.info, v.response})}
 		return
 	}
 	for ch, i in v.choices {
-		if imgui.Button(fmt.ctprintf("%s##%d", text(&g.snap, ch.prompt), i)) {
-			handoff.push(&g.commands, Cmd_Talk_Choose{ch.choice})
+		if imgui.Button(fmt.ctprintf("%s##%d", text(&g.bridge.snap, ch.prompt), i)) {
+			handoff.push(&g.bridge.commands, Cmd_Talk_Choose{ch.choice})
 			return
 		}
 	}
-	if imgui.Button("(leave)") {handoff.push(&g.commands, Cmd_Talk_Leave{})}
+	if imgui.Button("(leave)") {handoff.push(&g.bridge.commands, Cmd_Talk_Leave{})}
 }
 
 // sync_dialogue_menu keeps the dialogue menu open exactly while the sim has a conversation.
 sync_dialogue_menu :: proc(g: ^Game) {
-	if g.snap.talk.speaker != 0 && g.menu == .None {
-		g.menu = .Dialogue
-	} else if g.snap.talk.speaker == 0 && g.menu == .Dialogue {
-		g.menu = .None
+	if g.bridge.snap.talk.speaker != 0 && g.menus.menu == .None {
+		g.menus.menu = .Dialogue
+	} else if g.bridge.snap.talk.speaker == 0 && g.menus.menu == .Dialogue {
+		g.menus.menu = .None
 	}
 }
 
@@ -282,11 +282,11 @@ view_subtitles :: proc(g: ^Game, s: ^Snapshot) {
 
 // frame_subtitles shows the snapshot's subtitle lines.
 frame_subtitles :: proc(g: ^Game) {
-	if len(g.snap.subtitles) == 0 {return}
+	if len(g.bridge.snap.subtitles) == 0 {return}
 	w, h := ui_screen_size()
 	imgui.SetNextWindowPos({w * 0.5, h - 40}, .Always, {0.5, 1})
 	if imgui.Begin("Subtitles (placeholder)", nil, {.NoTitleBar, .NoResize, .NoMove, .AlwaysAutoResize, .NoMouseInputs, .NoNavInputs, .NoFocusOnAppearing}) {
-		for l in g.snap.subtitles {imgui.TextUnformatted(fmt.ctprintf("%s", text(&g.snap, l)))}
+		for l in g.bridge.snap.subtitles {imgui.TextUnformatted(fmt.ctprintf("%s", text(&g.bridge.snap, l)))}
 	}
 	imgui.End()
 }

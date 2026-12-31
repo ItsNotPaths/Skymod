@@ -73,23 +73,23 @@ game_frame :: proc(g: ^Game) {
 	}
 
 	if input.fired(&g.imgr, "ToggleOverlay") {
-		g.show_overlay = !g.show_overlay
+		g.dev.show_overlay = !g.dev.show_overlay
 	}
 	if input.fired(&g.imgr, "ToggleProfiler") {
-		g.show_profiler = !g.show_profiler
+		g.dev.show_profiler = !g.dev.show_profiler
 	}
 	// Pointer lock during gameplay (mouse-look, no button needed). The tilde/backtick dev overlay is the
 	// cursor gate: overlay OPEN → cursor free to click its panels + console; overlay CLOSED → mouse locked
 	// for look. (The overlay is on by default, so a fresh session starts cursor-free until you un-tilde.)
 	// Applied on the next pump.
-	platform.set_mouse_capture(&g.p, !g.show_overlay && !in_menu(g))
+	platform.set_mouse_capture(&g.p, !g.dev.show_overlay && !in_menu(g))
 	g.fr.st = world.stream_stats(&g.streamer)
 
 	frame_diag(g)
-	if g.show_overlay {
+	if g.dev.show_overlay {
 		frame_overlay(g)
 	}
-	if g.show_profiler {
+	if g.dev.show_profiler {
 		frame_tick_graph(g)
 	}
 	frame_active_scene(g)
@@ -103,31 +103,31 @@ game_frame :: proc(g: ^Game) {
 	// The sim ticks on its own thread (sim_thread.odin): main hands it the controls and handles what
 	// it sent.
 	input := latch_input(g)
-	handoff.publish(&g.simt.inputs, &input)
+	handoff.publish(&g.bridge.simt.inputs, &input)
 	handle_events(g)
 	park_for_menu(g)
-	if g.parks > 0 {run_console(g)} // parked, main owns the VM: a pausing menu keeps the console live
-	handoff.take(&g.snaps, &g.snap)
-	g.fr.alpha = tick_alpha(g.snap.at)
+	if g.bridge.parks > 0 {run_console(g)} // parked, main owns the VM: a pausing menu keeps the console live
+	handoff.take(&g.bridge.snaps, &g.bridge.snap)
+	g.fr.alpha = tick_alpha(g.bridge.snap.at)
 	sync_dialogue_menu(g)
 	frame_active_scene(g) // a door in the last tick may have switched (or freed) the scene
-	for s in ([]^world.Scene{&g.scene, g.fr.active_scene}) {s.poses, s.alpha, s.pretty, s.time = &g.snap.bodies, g.fr.alpha, g.pretty, g.elapsed}
-	world.mark_posed(g.fr.active_scene, &g.snap.bodies) // the poses are the active space's
+	for s in ([]^world.Scene{&g.scene, g.fr.active_scene}) {s.poses, s.alpha, s.pretty, s.time = &g.bridge.snap.bodies, g.fr.alpha, g.dev.pretty, g.elapsed}
+	world.mark_posed(g.fr.active_scene, &g.bridge.snap.bodies) // the poses are the active space's
 
 	frame_camera(g)
 	frame_persistence(g)
 	frame_stream(g)
 	frame_inspect(g)
 	frame_actor_grab(g)
-	frame_hud(g) // publish g.snap.act to the prompt; draws into the UI drawlist end_frame composites
-	audio.update(&g.audio, g.cam.pos, camera_forward(g.cam), g.p.dt, emitters(g))
+	frame_hud(g) // publish g.bridge.snap.act to the prompt; draws into the UI drawlist end_frame composites
+	audio.update(&g.audio, g.view.cam.pos, camera_forward(g.view.cam), g.p.dt, emitters(g))
 	draw_actor_nametags(g)
 
 	g.elapsed += g.p.dt
 	frame_render(g)
 
-	g.prof.frame += time.duration_milliseconds(time.tick_since(frame_t0))
-	g.prof.frames += 1
+	g.dev.prof.frame += time.duration_milliseconds(time.tick_since(frame_t0))
+	g.dev.prof.frames += 1
 
 	// Slow-frame detector: attribute any hitch to its phase (which one's delta dominates points
 	// at the cause — physics, render/GPU-stall, or streaming). Fires on the H-shove freeze.
@@ -135,11 +135,11 @@ game_frame :: proc(g: ^Game) {
 		log.warnf(
 			"SLOW FRAME %.0fms — stream=%.1f render=%.1f (acquire=%.1f)",
 			fms,
-			g.prof.stream - g.slowsnap.stream,
-			g.prof.render - g.slowsnap.render, g.prof.acquire - g.slowsnap.acquire,
+			g.dev.prof.stream - g.dev.slowsnap.stream,
+			g.dev.prof.render - g.dev.slowsnap.render, g.dev.prof.acquire - g.dev.slowsnap.acquire,
 		)
 	}
-	g.slowsnap = {g.prof.stream, g.prof.render, g.prof.acquire}
+	g.dev.slowsnap = {g.dev.prof.stream, g.dev.prof.render, g.dev.prof.acquire}
 
 	// POLICY (mydocs/memory.md): anything on context.temp_allocator lives for
 	// exactly one frame — UI string formatting, draw lists, transient buffers.
@@ -156,7 +156,7 @@ game_tick :: proc(g: ^Game) {
 	defer worldstate.sim_leave()
 	context.temp_allocator = runtime.default_temp_allocator(&g.tick.temp)
 	defer free_all(context.temp_allocator)
-	handoff.take(&g.simt.inputs, &g.sim.input)
+	handoff.take(&g.bridge.simt.inputs, &g.sim.input)
 	t := time.tick_now()
 	apply_commands(g)
 	run_console(g)
@@ -251,18 +251,18 @@ prof_parts :: proc(parts: [$E]$T, min: f64) -> string {
 // the crash points elsewhere (e.g. a GPU hazard).
 @(private = "file")
 frame_diag :: proc(g: ^Game) {
-	g.diag_t += g.p.dt
-	if g.diag_t < 3 {
+	g.dev.diag_t += g.p.dt
+	if g.dev.diag_t < 3 {
 		return
 	}
-	g.diag_t = 0
+	g.dev.diag_t = 0
 	st := g.fr.st
-	cell := world.grid_of(g.snap.body.feet.to)
+	cell := world.grid_of(g.bridge.snap.body.feet.to)
 	mc, tc, mb, tb, cold, coldb, tcold, tcoldb := world.cache_counts(&g.scene)
 	lob, lor := world.lod_object_stats(&g.scene)
-	ps := g.snap.phys // the exterior — where the streaming-churn leak would be
-	tp := prof_since(g.snap.prof, g.tick_seen)
-	g.tick_seen = g.snap.prof
+	ps := g.bridge.snap.phys // the exterior — where the streaming-churn leak would be
+	tp := prof_since(g.bridge.snap.prof, g.dev.tick_seen)
+	g.dev.tick_seen = g.bridge.snap.prof
 	log.infof(
 		"diag: cell (%d,%d) chunks=%d cache models=%d (%dMB) tex=%d (%dMB) cold=%d (%dMB) texcold=%d (%dMB) lodobj=%d/%d rss=%dMB",
 		cell.x, cell.y, st.chunks, mc, mb / (1024 * 1024), tc, tb / (1024 * 1024), cold, coldb / (1024 * 1024),
@@ -270,20 +270,20 @@ frame_diag :: proc(g: ^Game) {
 	)
 	// Frame-time profile (avg ms over the window) — the phase whose avg climbs is the
 	// fps eater. n = frames sampled. inv := 1/n.
-	if g.prof.frames > 0 {
-		inv := 1.0 / f64(g.prof.frames)
+	if g.dev.prof.frames > 0 {
+		inv := 1.0 / f64(g.dev.prof.frames)
 		log.infof(
 			"prof: frame=%.2fms stream=%.2f render=%.2f (avg/%d frames, %d sim ticks)",
-			g.prof.frame * inv, g.prof.stream * inv, g.prof.render * inv,
-			g.prof.frames, tp.ticks,
+			g.dev.prof.frame * inv, g.dev.prof.stream * inv, g.dev.prof.render * inv,
+			g.dev.prof.frames, tp.ticks,
 		)
 		// Render breakdown (ms): acquire = GPU-bound stall; the rest are CPU draw-submission
 		// per pass. If acquire ≫ passes, we're GPU-bound (fix = fewer/cheaper draws + verts);
 		// if passes dominate, CPU-bound (fix = fewer draw calls / less iteration).
 		log.infof(
 			"prof.render: acquire=%.2f terrain=%.2f near=%.2f objdraw=%.2f grass=%.2f water=%.2f effects=%.2f",
-			g.prof.acquire * inv, g.prof.terrain * inv, g.prof.near * inv,
-			g.prof.objdraw * inv, g.prof.grass * inv, g.prof.water * inv, g.prof.effects * inv,
+			g.dev.prof.acquire * inv, g.dev.prof.terrain * inv, g.dev.prof.near * inv,
+			g.dev.prof.objdraw * inv, g.dev.prof.grass * inv, g.dev.prof.water * inv, g.dev.prof.effects * inv,
 		)
 	}
 	if tp.ticks > 0 {
@@ -304,16 +304,16 @@ frame_diag :: proc(g: ^Game) {
 			plugin.owner(&g.plugins, magic.SEAM),
 		)
 	}
-	g.prof = {}
+	g.dev.prof = {}
 	// Leak probe: bodies/instances should be FLAT when the player stands still. Δ is the
 	// change since the last window — a persistent + climb with no movement = a missing
 	// release path (chunks not freeing bodies, instances re-accumulating).
 	log.infof(
 		"leak: bodies=%d (Δ%+d) dyn=%d instances=%d built=%d chunks=%d",
-		ps.bodies, ps.bodies - g.prev_bodies, ps.dyn, ps.instances, ps.built, ps.chunks,
+		ps.bodies, ps.bodies - g.dev.prev_bodies, ps.dyn, ps.instances, ps.built, ps.chunks,
 	)
-	g.prev_bodies = ps.bodies
-	g.slowsnap = {} // prof was just reset above — zero the snapshot so this frame's delta is clean
+	g.dev.prev_bodies = ps.bodies
+	g.dev.slowsnap = {} // prof was just reset above — zero the snapshot so this frame's delta is clean
 
 	// D1 (dev builds): deterministically assert the model refcounts match the live holders every
 	// diag tick, so an acquire/release imbalance surfaces here rather than as a slow RSS creep once a
@@ -331,7 +331,7 @@ frame_diag :: proc(g: ^Game) {
 // frame_tick_graph draws the sim's last ticks, oldest first, as a stacked graph of their parts.
 @(private = "file")
 frame_tick_graph :: proc(g: ^Game) {
-	p := &g.snap.prof
+	p := &g.bridge.snap.prof
 	n := min(p.ticks, TICK_HISTORY)
 	ticks := make([]Tick_Sample, n, context.temp_allocator)
 	for &s, i in ticks {s = p.recent[(p.ticks - n + i) % TICK_HISTORY]}
@@ -343,22 +343,22 @@ frame_tick_graph :: proc(g: ^Game) {
 // game-logic keys (F, etc.) are independent of the panels and keep working in the helpers below.
 @(private = "file")
 frame_overlay :: proc(g: ^Game) {
-	if tools.debug_overlay(g.p.dt, g.logging.persisting, g.logging.persist_path, &g.pretty) {
+	if tools.debug_overlay(g.p.dt, g.logging.persisting, g.logging.persist_path, &g.dev.pretty) {
 		_ = slog.persist_run(g.logging)
 	}
 	st := g.fr.st
-	cell := world.grid_of(g.snap.body.feet.to)
+	cell := world.grid_of(g.bridge.snap.body.feet.to)
 	tools.stream_panel(cell.x, cell.y, st.chunks, st.inflight, st.reqs, st.ready)
 	if g.interiors_on {
-		is := world.interiors_stats(&g.interiors, g.cam.pos)
+		is := world.interiors_stats(&g.interiors, g.view.cam.pos)
 		act := tools.interiors_panel(
 			is.portals,
 			is.load_dist,
 			is.nearest_dist,
-			&g.portal_push,
-			&g.portal_yaw_off,
+			&g.tuning.portal_push,
+			&g.tuning.portal_yaw_off,
 			g.interiors.active,
-			g.entered,
+			g.view.entered,
 		)
 		if act == .Enter || act == .Exit {sim_drain(g)} // `entered` picks the sim's space (active_space)
 		defer if act == .Enter || act == .Exit {sim_resume(g)}
@@ -367,36 +367,36 @@ frame_overlay :: proc(g: ^Game) {
 			if g.interiors.active {
 				pp := g.interiors.active_portal
 				into := world.into_room_dir(pp)
-				g.cam.pos = pp.tp_pos + smath.Vec3{0, 0, INTERIOR_EYE}
-				g.cam.yaw = math.atan2(into.y, into.x)
-				g.cam.pitch = 0
-				g.entered = true
+				g.view.cam.pos = pp.tp_pos + smath.Vec3{0, 0, INTERIOR_EYE}
+				g.view.cam.yaw = math.atan2(into.y, into.x)
+				g.view.cam.pitch = 0
+				g.view.entered = true
 				log.infof("interiors: loaded INTO cell 0x%08X (debug walk-in)", pp.int_cell)
 			}
 		case .Exit:
 			pp := g.interiors.active_portal
-			g.cam.pos = pp.door_pos - smath.scale3(pp.ext_dir, 160) + smath.Vec3{0, 0, INTERIOR_EYE}
-			g.cam.yaw = math.atan2(pp.ext_dir.y, pp.ext_dir.x)
-			g.cam.pitch = -0.1
-			g.entered = false
+			g.view.cam.pos = pp.door_pos - smath.scale3(pp.ext_dir, 160) + smath.Vec3{0, 0, INTERIOR_EYE}
+			g.view.cam.yaw = math.atan2(pp.ext_dir.y, pp.ext_dir.x)
+			g.view.cam.pitch = -0.1
+			g.view.entered = false
 			log.info("interiors: exited to exterior")
 		}
 	}
-	g.fr.insp_action = tools.inspector_panel(&g.insp)
+	g.fr.insp_action = tools.inspector_panel(&g.dev.insp)
 	if g.fr.insp_action == .Cull_Tex && g.interiors_on {
-		world.interiors_add_cull_tex(&g.interiors, g.insp.sel_tex)
+		world.interiors_add_cull_tex(&g.interiors, g.dev.insp.sel_tex)
 	}
 
 	// Dev console: the submitted line goes to the sim, which evaluates it on the gameplay REPL
 	// (run_console); its output (results / print / errors) comes back and is echoed here.
-	if cmd := tools.console_panel(&g.console); cmd != "" {
-		tools.console_printf(&g.console, "> %s", cmd)
-		if g.repl_ok {handoff.push(&g.console_in, strings.clone(cmd))}
+	if cmd := tools.console_panel(&g.dev.console); cmd != "" {
+		tools.console_printf(&g.dev.console, "> %s", cmd)
+		if g.repl_ok {handoff.push(&g.bridge.console_in, strings.clone(cmd))}
 		log.infof("console: %q", cmd)
 	}
-	handoff.drain(&g.console_out, &g.console_out_buf)
-	for line in g.console_out_buf {
-		tools.console_print(&g.console, line)
+	handoff.drain(&g.bridge.console_out, &g.bridge.console_out_buf)
+	for line in g.bridge.console_out_buf {
+		tools.console_print(&g.dev.console, line)
 		delete(line)
 	}
 }
@@ -407,8 +407,8 @@ frame_active_scene :: proc(g: ^Game) {
 	// The experimental open-interiors path keeps its own debug walk-in (`entered`); the base
 	// path is driven by the Traversal door navigator.
 	if g.interiors_on {
-		g.fr.in_interior = g.entered
-		g.fr.active_scene = &g.interiors.interior_scene if g.entered else &g.scene
+		g.fr.in_interior = g.view.entered
+		g.fr.active_scene = &g.interiors.interior_scene if g.view.entered else &g.scene
 	} else {
 		g.fr.in_interior = g.shown.interior != 0
 		g.fr.active_scene = &g.interior if g.fr.in_interior else &g.scene
@@ -444,7 +444,7 @@ frame_scene_select :: proc(g: ^Game) {
 @(private = "file")
 frame_look :: proc(g: ^Game) {
 	g.fr.mouse_cap, g.fr.kb_cap = render.ui_capturing(&g.r)
-	if !g.fr.mouse_cap {camera_look(&g.cam, g.p.input.look)}
+	if !g.fr.mouse_cap {camera_look(&g.view.cam, g.p.input.look)}
 }
 
 // input_move is the player's controller, run each tick: camera-relative WASD at the current yaw,
@@ -471,30 +471,30 @@ input_move :: proc(g: ^Game) -> (vel: [2]f32, jump: bool) {
 // camera flown at render rate.
 @(private = "file")
 frame_camera :: proc(g: ^Game) {
-	if g.snap.walking {
-		head := blend(g.snap.follow, g.fr.alpha) + {0, 0, EYE_HEIGHT}
-		g.cam.pos = head - camera_forward(g.cam) * g.snap.boom
+	if g.bridge.snap.walking {
+		head := blend(g.bridge.snap.follow, g.fr.alpha) + {0, 0, EYE_HEIGHT}
+		g.view.cam.pos = head - camera_forward(g.view.cam) * g.bridge.snap.boom
 		return
 	}
 	move := g.p.input.move
 	if g.fr.kb_cap {move = {}}
-	camera_fly(&g.cam, move, g.p.input.fast, g.p.dt)
+	camera_fly(&g.view.cam, move, g.p.input.fast, g.p.dt)
 }
 
 // frame_debug_verbs handles the physics-verification keys: G drop-test ball, K hitbox
 // wireframe toggle, H clutter shove.
 @(private = "file")
 frame_debug_verbs :: proc(g: ^Game) {
-	if input.fired(&g.imgr, "NoClip") {handoff.push(&g.commands, Cmd_Noclip{})}
-	if input.fired(&g.imgr, "DevDrop") {handoff.push(&g.commands, Cmd_Drop{g.cam.pos})}
-	if input.fired(&g.imgr, "DevShove") {handoff.push(&g.commands, Cmd_Shove{g.cam.pos})}
+	if input.fired(&g.imgr, "NoClip") {handoff.push(&g.bridge.commands, Cmd_Noclip{})}
+	if input.fired(&g.imgr, "DevDrop") {handoff.push(&g.bridge.commands, Cmd_Drop{g.view.cam.pos})}
+	if input.fired(&g.imgr, "DevShove") {handoff.push(&g.bridge.commands, Cmd_Shove{g.view.cam.pos})}
 
 	// Collision-hitbox overlay toggle (K): show the green wireframe of what Jolt actually collides.
 	if input.fired(&g.imgr, "DevHitbox") {
-		g.show_hitboxes = !g.show_hitboxes
+		g.dev.show_hitboxes = !g.dev.show_hitboxes
 		world.clear_collision_debug(&g.scene) // rebuild fresh each enable (picks up late-loaded models)
 		if g.interiors_on {world.clear_collision_debug(&g.interiors.interior_scene)}
-		log.infof("collision hitboxes: %v", g.show_hitboxes)
+		log.infof("collision hitboxes: %v", g.dev.show_hitboxes)
 	}
 	if input.fired(&g.imgr, "DevMessageBox") {dev_message_box(g)}
 }
@@ -505,15 +505,15 @@ dev_message_box :: proc(g: ^Game) {
 	i := 0
 	for form, m in g.db.messages {
 		if !m.message_box {continue}
-		if i == g.dev_box {
-			g.dev_box += 1
+		if i == g.dev.dev_box {
+			g.dev.dev_box += 1
 			log.infof("dev box: MESG 0x%X", form)
 			message_box_open(g, m.body, m.buttons, proc(g: ^Game, pick: int) {log.infof("dev box: picked %d", pick)})
 			return
 		}
 		i += 1
 	}
-	g.dev_box = 0
+	g.dev.dev_box = 0
 }
 
 // drop_ball spawns a falling ball (physics verification). Exterior only: the markers read
@@ -600,15 +600,15 @@ frame_stream :: proc(g: ^Game) {
 	t_stream := time.tick_now()
 	world.stream_update(&g.streamer)
 	if !g.fr.in_interior {
-		world.update_terrain_field(&g.scene, g.cam.pos) // re-select CDLOD terrain LOD on move
-		if g.interiors_on && !g.entered {
+		world.update_terrain_field(&g.scene, g.view.cam.pos) // re-select CDLOD terrain LOD on move
+		if g.interiors_on && !g.view.entered {
 			// Open interiors (EXPERIMENTAL): keep the nearest in-range portal's interior
 			// loaded (GPU work, so outside begin_frame). Rendered through the doorway below. Not
 			// while entered: the sim then runs in that interior's space.
-			world.interiors_update(&g.interiors, g.cam.pos)
+			world.interiors_update(&g.interiors, g.view.cam.pos)
 		}
 	}
-	g.prof.stream += time.duration_milliseconds(time.tick_since(t_stream))
+	g.dev.prof.stream += time.duration_milliseconds(time.tick_since(t_stream))
 }
 
 // Placement is a cell and a position in it.
@@ -739,7 +739,7 @@ frame_traversal :: proc(g: ^Game) {
 // the capsule to frame_scene_select (which re-creates it in the new world at player_feet);
 // setting it here first is harmless there and is what carries the same-world case, a city gate.
 player_teleport :: proc(g: ^Game, feet: smath.Vec3, yaw, pitch: f32) {
-	g.cam.pos, g.cam.yaw, g.cam.pitch = feet + {0, 0, EYE_HEIGHT}, yaw, pitch
+	g.view.cam.pos, g.view.cam.yaw, g.view.cam.pitch = feet + {0, 0, EYE_HEIGHT}, yaw, pitch
 	g.sim.input.eye, g.sim.input.yaw = feet + {0, 0, EYE_HEIGHT}, yaw // the rest of this frame's ticks see the move
 	if b, ok := &g.sim.actor_bodies[g.sim.ws.player]; ok {
 		physics.character_set_position(&b.char, feet)
@@ -769,7 +769,7 @@ traversal_finish_load :: proc(g: ^Game, kind: Traversal_Kind) {
 
 // catch_up has main draw what the parked sim changed: the player's place, then its live cells.
 catch_up :: proc(g: ^Game) {
-	handoff.push(&g.events, Evt_Place{g.sim.trav.place})
+	handoff.push(&g.bridge.events, Evt_Place{g.sim.trav.place})
 	forward_ref_events(g)
 	handle_events(g)
 }
@@ -802,35 +802,35 @@ show_place :: proc(g: ^Game, p: Place) {
 frame_inspect :: proc(g: ^Game) {
 	active_scene := g.fr.active_scene
 	world.clear_hover(active_scene)
-	g.hover_actor = 0
+	g.view.hover_actor = 0
 	if g.p.input.hover && !g.fr.mouse_cap {
-		ro, rd := camera_ray(g.cam, render.aspect(&g.r), g.p.input.mouse_ndc)
+		ro, rd := camera_ray(g.view.cam, render.aspect(&g.r), g.p.input.mouse_ndc)
 		actor, adist, aok := pick_actor(g, ro, rd)
 		if _, idist, iok := world.probe_ray(active_scene, ro, rd); aok && (!iok || adist < idist) {
-			g.hover_actor = actor
+			g.view.hover_actor = actor
 			if g.p.input.select {select_actor(g, actor)}
 		} else if inst, shp, hok := world.hover_pick(active_scene, ro, rd); hok && g.p.input.select {
 			world.select_instance(active_scene)
-			g.insp.has_sel = true
+			g.dev.insp.has_sel = true
 			// Own the model-borrowed strings (path + texture): the selection can outlive the
 			// instance's chunk, and cache eviction (D1) frees the Model they'd point into.
 			tools.inspector_set_model_strings(
-				&g.insp,
+				&g.dev.insp,
 				models.path(inst.model_id),
 				inst.model.shapes[shp].diffuse_path if shp >= 0 && shp < len(inst.model.shapes) else "",
 			)
-			g.insp.sel_display = gamedb.name_of(&g.db, gamedb.Form_ID(inst.form_id)) // FULL name (ref → base)
-			g.insp.sel_base = inst.base
-			g.insp.sel_pos = inst.pos
-			g.insp.sel_rot = inst.rot
-			g.insp.sel_has_door = inst.has_tp
-			g.insp.sel_door_cell = ""
-			g.insp.sel_is_door = gamedb.is_door(&g.db, inst.base)
+			g.dev.insp.sel_display = gamedb.name_of(&g.db, gamedb.Form_ID(inst.form_id)) // FULL name (ref → base)
+			g.dev.insp.sel_base = inst.base
+			g.dev.insp.sel_pos = inst.pos
+			g.dev.insp.sel_rot = inst.rot
+			g.dev.insp.sel_has_door = inst.has_tp
+			g.dev.insp.sel_door_cell = ""
+			g.dev.insp.sel_is_door = gamedb.is_door(&g.db, inst.base)
 			// Track the picked REFR as the console's `sel`. DIAG: echo the form so we can see
 			// whether the instance actually carries a REFR id (vs 0 → sel becomes None).
 			if g.repl_ok {
-				handoff.push(&g.commands, Cmd_Select{inst.form_id})
-				tools.console_printf(&g.console, "[sel] 0x%08X (%s)", u64(inst.form_id), models.path(inst.model_id))
+				handoff.push(&g.bridge.commands, Cmd_Select{inst.form_id})
+				tools.console_printf(&g.dev.console, "[sel] 0x%08X (%s)", u64(inst.form_id), models.path(inst.model_id))
 			}
 		}
 	}
@@ -841,7 +841,7 @@ frame_inspect :: proc(g: ^Game) {
 	if input.fired(&g.imgr, "DevDisable") && active_scene.has_hover {
 		if chunk, ok := &active_scene.chunks[active_scene.hover_cell];
 		   ok && active_scene.hover_inst >= 0 && active_scene.hover_inst < len(chunk.instances) {
-			handoff.push(&g.commands, Cmd_Disable{chunk.instances[active_scene.hover_inst].form_id, active_scene.hover_cell})
+			handoff.push(&g.bridge.commands, Cmd_Disable{chunk.instances[active_scene.hover_inst].form_id, active_scene.hover_cell})
 		}
 	}
 
@@ -851,7 +851,7 @@ frame_inspect :: proc(g: ^Game) {
 	if input.fired(&g.imgr, "DevSpawn") && active_scene.has_hover {
 		if chunk, ok := &active_scene.chunks[active_scene.hover_cell];
 		   ok && active_scene.hover_inst >= 0 && active_scene.hover_inst < len(chunk.instances) {
-			handoff.push(&g.commands, Cmd_Spawn{chunk.instances[active_scene.hover_inst].base, active_scene.hover_cell, g.cam.pos})
+			handoff.push(&g.bridge.commands, Cmd_Spawn{chunk.instances[active_scene.hover_inst].base, active_scene.hover_cell, g.view.cam.pos})
 		}
 	}
 }
@@ -878,21 +878,21 @@ dev_spawn :: proc(g: ^Game, c: Cmd_Spawn) {
 @(private = "file")
 select_actor :: proc(g: ^Game, actor: Form_ID) {
 	g.fr.active_scene.has_sel = false
-	g.insp.has_sel = true
-	tools.inspector_set_model_strings(&g.insp, "", "")
-	for v in g.snap.actors {
+	g.dev.insp.has_sel = true
+	tools.inspector_set_model_strings(&g.dev.insp, "", "")
+	for v in g.bridge.snap.actors {
 		if v.form != actor {continue}
-		g.insp.sel_display = text(&g.snap, v.name)
-		g.insp.sel_base = v.base
-		g.insp.sel_pos = blend(v.feet, g.fr.alpha)
+		g.dev.insp.sel_display = text(&g.bridge.snap, v.name)
+		g.dev.insp.sel_base = v.base
+		g.dev.insp.sel_pos = blend(v.feet, g.fr.alpha)
 	}
-	g.insp.sel_rot = {}
-	g.insp.sel_has_door = false
-	g.insp.sel_door_cell = ""
-	g.insp.sel_is_door = false
+	g.dev.insp.sel_rot = {}
+	g.dev.insp.sel_has_door = false
+	g.dev.insp.sel_door_cell = ""
+	g.dev.insp.sel_is_door = false
 	if g.repl_ok {
-		handoff.push(&g.commands, Cmd_Select{actor})
-		tools.console_printf(&g.console, "[sel] 0x%08X (%s)", u64(actor), g.insp.sel_display)
+		handoff.push(&g.bridge.commands, Cmd_Select{actor})
+		tools.console_printf(&g.dev.console, "[sel] 0x%08X (%s)", u64(actor), g.dev.insp.sel_display)
 	}
 }
 
@@ -905,12 +905,12 @@ frame_render :: proc(g: ^Game) {
 	t_render := time.tick_now()
 	t_acq := time.tick_now()
 	acquired := render.frame_acquire(&g.r) // blocks here if the GPU is behind → GPU-bound shows up in `acquire`
-	g.prof.acquire += time.duration_milliseconds(time.tick_since(t_acq))
+	g.dev.prof.acquire += time.duration_milliseconds(time.tick_since(t_acq))
 	if acquired {
 		draw_graphics(g)
 		render.end_frame(&g.r)
 	}
-	g.prof.render += time.duration_milliseconds(time.tick_since(t_render))
+	g.dev.prof.render += time.duration_milliseconds(time.tick_since(t_render))
 }
 
 // proc_rss_mb reads this process's resident set size (MB) from /proc/self/statm (Linux) — the
@@ -937,11 +937,11 @@ proc_rss_mb :: proc() -> int {
 // emitters are where the snapshot's moving refs are this frame, for sounds that follow them.
 emitters :: proc(g: ^Game) -> map[Form_ID][3]f32 {
 	at := make(map[Form_ID][3]f32, allocator = context.temp_allocator)
-	at[g.snap.body.form] = blend(g.snap.body.feet, g.fr.alpha)
-	for v in g.snap.actors {at[v.form] = blend(v.feet, g.fr.alpha)}
-	for key in g.snap.bodies.at {
+	at[g.bridge.snap.body.form] = blend(g.bridge.snap.body.feet, g.fr.alpha)
+	for v in g.bridge.snap.actors {at[v.form] = blend(v.feet, g.fr.alpha)}
+	for key in g.bridge.snap.bodies.at {
 		if key.part != world.WHOLE {continue}
-		if m, ok := world.posed(&g.snap.bodies, key, g.fr.alpha); ok {at[key.form] = (m * [4]f32{0, 0, 0, 1}).xyz}
+		if m, ok := world.posed(&g.bridge.snap.bodies, key, g.fr.alpha); ok {at[key.form] = (m * [4]f32{0, 0, 0, 1}).xyz}
 	}
 	return at
 }
