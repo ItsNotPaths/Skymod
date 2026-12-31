@@ -20,6 +20,9 @@ SDL_LINK="$("$PROJECT_DIR/build/sdl-link.sh")"
 echo "==> compiling shaders"
 "$PROJECT_DIR/build/build_shaders.sh"
 
+echo "==> building inklib (C99 static archive)"
+"$PROJECT_DIR/src/inklib/build.sh"
+
 # The button-prompt glyph atlas is #load'd too (src/prompts/prompts.pak).
 echo "==> baking input prompts"
 "$PROJECT_DIR/build/bake_prompts.sh"

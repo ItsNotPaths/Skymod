@@ -12,6 +12,9 @@ cd "$ROOT"
 echo "==> compiling shaders (src/render #load's the .spv)"
 "$ROOT/build/build_shaders.sh"
 
+echo "==> building inklib (C99 static archive)"
+"$ROOT/src/inklib/build.sh"
+
 echo "==> baking input prompts (src/prompts #load's the pak; stub without vendored art)"
 "$ROOT/build/bake_prompts.sh"
 

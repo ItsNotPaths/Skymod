@@ -14,6 +14,9 @@ SDL_LINK="$("$PROJECT_DIR/build/sdl-link.sh")"
 echo "==> compiling shaders"
 "$PROJECT_DIR/build/build_shaders.sh"
 
+echo "==> building inklib (C99 static archive)"
+"$PROJECT_DIR/src/inklib/build.sh"
+
 echo "==> baking input prompts"
 "$PROJECT_DIR/build/bake_prompts.sh"
 
