@@ -2,34 +2,20 @@ package gamedb
 
 import "../formats/esm"
 
-@(private)
-index_projectile :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-
-	p, pok := esm.projectile(fl)
-	if !pok {return}
+projectile_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (p: esm.Projectile, ok: bool) {
+	p = esm.projectile(fl) or_return
 	p.explosion = esm.remap_form(fm, u32(p.explosion))
-	db.projectiles[rec.form_id] = p
+	return p, true
 }
 
 projectile_of :: proc(db: ^DB, form: Form_ID) -> (esm.Projectile, bool) {
 	return db.projectiles[form]
 }
 
-@(private)
-index_hazard :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-
-	h, hok := esm.hazard(fl)
-	if !hok {return}
+hazard_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (h: esm.Hazard, ok: bool) {
+	h = esm.hazard(fl) or_return
 	h.spell = esm.remap_form(fm, u32(h.spell))
-	db.hazards[rec.form_id] = h
+	return h, true
 }
 
 hazard_of :: proc(db: ^DB, form: Form_ID) -> (esm.Hazard, bool) {
@@ -63,14 +49,8 @@ index_placed_hazard :: proc(db: ^DB, rec: esm.Record, ctx: esm.Walk_Context) {
 	}
 }
 
-@(private)
-index_shout :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-
-	words := esm.shout_words(fl)
+shout_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (words: [3]esm.Shout_Word, ok: bool) {
+	words = esm.shout_words(fl)
 	for &w in words {w.word, w.spell = esm.remap_form(fm, u32(w.word)), esm.remap_form(fm, u32(w.spell))}
-	db.shouts[rec.form_id] = words
+	return words, true
 }

@@ -39,11 +39,11 @@ index_scripts :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	if !decoded {
 		return // no VMAD, or a malformed one — decode_vmad leaves nothing to free
 	}
-	if old, had := db.form_scripts[rec.form_id]; had {
-		esm.free_form_scripts(old, db.allocator)
-	}
-	db.form_scripts[rec.form_id] = fs
+	put(db, &db.form_scripts, rec.form_id, fs)
 }
+
+@(private)
+free_scripts :: proc(db: ^DB, fs: esm.Form_Scripts) {esm.free_form_scripts(fs, db.allocator)}
 
 // form_scripts returns the scripts attached to one form exactly as its own record declares them,
 // with no base-form inheritance applied. For a placed reference use effective_scripts instead.

@@ -1,20 +1,16 @@
 package gamedb
 
-// Game database (ROADMAP Phase 1b / Iteration 1, Milestone C): the parsed ESM
-// records held in memory and queryable — by FormID, by cell. Built in one walk of a
-// plugin's bytes (src/formats/esm) and consumed by src/world to build a scene.
-//
-// (hole records-world-cells :tags (arch records world) :sev struct) migrate WRLD, CELL, LCTN, ECZN, WTHR, CLMT, REGN and placed references (REFR, ACHR, PHZD) onto single-file inklib mods loaded once at boot (keeping LAND/NAVM as compact binary chunks), removing live ESM parsing from boot and streaming.
-//
-// Iteration-1 scope: index interior cells, their REFR placements, and the base-form
-// model paths those REFRs resolve to (the static-world subset). Multi-master: build_plugins
-// merges a resolved load order (loadorder.odin), remapping every plugin's local FormIDs into
-// global load-order space so a later plugin overrides an earlier one (last write wins).
+// Game database: the game's records in memory, by form and by cell. The game fills it from the merged
+// inklib records (load_all_records). build_plugins fills it from plugin bytes, for tests and tools.
+// Every form id is global: each plugin's local ids are remapped by load order (loadorder.odin), and a
+// later plugin overrides an earlier one.
 
+import "base:intrinsics"
 import "base:runtime"
 import "core:fmt"
 import "core:log"
 import "core:math"
+import "core:reflect"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -473,7 +469,7 @@ Magic_Effect_Ref :: struct {
 
 // Spell is a SPEL or SCRL baseline: its SPIT cast parameters plus the effects it applies. `scroll`
 // separates the two record types (identical SPIT layout, different Papyrus class). The form fields
-// inside `info` are the raw/local ones as authored — read the remapped handles beside it instead.
+// inside `info` are 0 — read the remapped handles beside it instead.
 Spell :: struct {
 	info:           esm.Spell_Info,
 	half_cost_perk: Form_ID, // SPIT half-cost perk, remapped
@@ -887,6 +883,9 @@ init_empty :: proc(allocator := context.allocator) -> DB {
 		world_location = make(map[Form_ID]Form_ID, 64, allocator),
 		cell_at_grid  = make(map[Grid_Key]Form_ID, 16384, allocator),
 		cell_heights  = make(map[Form_ID][]f32, 1024, allocator),
+		navmeshes     = make(map[Form_ID][dynamic]Navmesh, 1024, allocator),
+		navmesh_cell  = make(map[Form_ID]Form_ID, 1024, allocator),
+		nav_index     = make(map[Form_ID]Nav_Info, 1024, allocator),
 		cell_base_tex = make(map[Form_ID][4]Form_ID, 1024, allocator),
 		cell_dominant = make(map[Form_ID][]Form_ID, 1024, allocator),
 		ltex_txst     = make(map[Form_ID]Form_ID, 128, allocator),
@@ -906,9 +905,13 @@ init_empty :: proc(allocator := context.allocator) -> DB {
 		packages              = make(map[Form_ID]Package, 8192, allocator),
 		ingredients           = make(map[Form_ID][]Magic_Effect_Ref, 128, allocator),
 		projectiles           = make(map[Form_ID]esm.Projectile, 256, allocator),
+		hazards               = make(map[Form_ID]esm.Hazard, 64, allocator),
+		shouts                = make(map[Form_ID][3]esm.Shout_Word, 64, allocator),
+		placed_hazards        = make([dynamic]Form_ID, allocator),
 		load_slots            = make([dynamic]u32, allocator),
 		respawning_containers = make(map[Form_ID]bool, 512, allocator),
 		vendor_chests         = make(map[Form_ID]bool, 256, allocator),
+		form_scripts          = make(map[Form_ID]esm.Form_Scripts, 1024, allocator),
 		quest_baseline = make(map[Form_ID]Quest_Baseline, 512, allocator),
 		story_nodes   = make(map[Form_ID]Story_Node, 1024, allocator),
 		topics        = make(map[Form_ID]Topic, 16384, allocator),
@@ -923,6 +926,19 @@ init_empty :: proc(allocator := context.allocator) -> DB {
 	}
 }
 
+// open_plugins is a DB that knows its plugins' slots, and has no records yet (load_all_records).
+open_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator) -> DB {
+	db := init_empty(allocator)
+	for p in plugins {add_plugin(&db, p)}
+	return db
+}
+
+@(private = "file")
+add_plugin :: proc(db: ^DB, p: Loaded_Plugin) {
+	if p.name != "" {db.plugin_slots[strings.to_lower(p.name, db.allocator)] = p.self_slot}
+	append(&db.load_slots, p.self_slot)
+}
+
 // build_plugins merges a resolved load order into one DB, walking each plugin in order with
 // its Form_Map so every FormID lands in global space and a later plugin overrides an earlier
 // one (last write wins). `plugins` comes from resolve_load_order; the DB clones what it keeps
@@ -933,8 +949,7 @@ build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, 
 	db.actor_ref_index = make(map[Form_ID]Ref_Loc, 512, allocator)
 	done_bytes := 0
 	for &p in plugins {
-		if p.name != "" {db.plugin_slots[strings.to_lower(p.name, allocator)] = p.self_slot}
-		append(&db.load_slots, p.self_slot)
+		add_plugin(&db, p)
 		// A LOCALIZED plugin stores FULL/DESC as string ids; resolve names via its STRINGS
 		// table (loaded loose by the caller, attached to the input). Parse it once, expose it
 		// to the visitor as build scaffolding, walk, then free it — the names we keep are
@@ -1016,131 +1031,22 @@ destroy :: proc(db: ^DB) {
 	drop_actors_items(db)
 	drop_narrative_ai(db)
 	drop_world_cells(db)
-	for _, arr in db.base_lod {
-		for s in arr {
-			if s != "" {
-				delete(s, db.allocator)
-			}
-		}
-	}
-	delete(db.base_lod)
-	for _, m in db.base_models {
-		delete(m)
-	}
-	delete(db.base_models)
-	for _, n in db.names {
-		delete(n)
-	}
-	delete(db.names)
-	delete(db.base_box)
-	delete(db.base_value)
-	delete(db.base_weight)
-	delete(db.containers)
-	delete(db.form_lists)
-	delete(db.leveled_lists)
-	delete(db.global_values) // plain f32 values — no owned data
-	for k in db.global_by_edid {delete(k, db.allocator)}
-	delete(db.global_by_edid)
-	for k, v in db.settings {
-		delete(k, db.allocator)
-		if text, is_text := v.(string); is_text {
-			delete(text, db.allocator)
-		}
-	}
-	delete(db.settings)
-	delete(db.messages)
-	for _, p in db.perks {
-		free_perk(db, p)
-	}
-	delete(db.perks)
-	for _, nodes in db.perk_trees {
-		free_perk_tree(db, nodes)
-	}
-	delete(db.perk_trees)
-	delete(db.race_bounds)
-	delete(db.recipes)
-	delete(db.recipes_by_bench)
-	for s in db.load_tips {
-		delete(s, db.allocator)
-	}
+	drop_base_magic(db)
+	drop_assets_misc(db)
+	drop_all(db, &db.names)
+	drop_all(db, &db.keywords)
+	drop_all(db, &db.keyword_edid)
+	drop_all(db, &db.voice_edids)
+	for names in ([]^map[string]Form_ID{&db.form_by_edid, &db.keyword_by_edid, &db.global_by_edid}) {drop_names(db, names)}
+	for name in db.plugin_slots {delete(name, db.allocator)}
+	delete(db.load_slots)
 	delete(db.load_tips)
-	delete(db.actors)
-	delete(db.doors)
-	delete(db.movement)
-	delete(db.furniture)
-	delete(db.idle_markers)
-	delete(db.locks)
-	delete(db.patrol_idles)
-	delete(db.triggers)
-	delete(db.trees)
-	delete(db.books)
-	delete(db.produce)
-	delete(db.cells)
-	for k in db.form_by_edid {delete(k, db.allocator)}
-	delete(db.form_by_edid)
-	delete(db.cell_by_edid)
-	delete(db.cell_refs)
-	delete(db.actor_refs)
-	delete(db.ref_by_id)
-	delete(db.enable_parents)
-	delete(db.worlds)
-	delete(db.world_by_edid)
-	delete(db.world_cells)
-	delete(db.world_persist)
-	delete(db.world_water)
-	delete(db.world_location)
-	delete(db.cell_at_grid)
-	delete(db.cell_heights)
-	delete(db.cell_base_tex)
-	delete(db.cell_dominant)
-	delete(db.ltex_txst)
-	delete(db.txst_diffuse)
-	delete(db.ltex_grass)
-	delete(db.grasses)
-	delete(db.form_kinds)
-	for k in db.plugin_slots {delete(k, db.allocator)}
-	delete(db.plugin_slots)
-	delete(db.zones)
-	delete(db.equip_slots)
-	delete(db.projectiles)
-	delete(db.hazards)
-	delete(db.shouts)
 	delete(db.placed_hazards)
-	for _, d in db.destructibles {destroy_destructible(db, d)}
-	delete(db.destructibles)
-	delete(db.equip_types)
-	delete(db.ref_zones)
-	delete(db.level_mods)
-	delete(db.respawning_containers)
-	delete(db.vendor_chests)
-	for _, fs in db.form_scripts {
-		esm.free_form_scripts(fs, db.allocator)
+	for field in reflect.struct_fields_zipped(DB) { // the maps own nothing now
+		if info, is_map := field.type.variant.(runtime.Type_Info_Map); is_map {
+			_ = runtime.map_free_dynamic((^runtime.Raw_Map)(uintptr(db) + field.offset)^, info.map_info)
+		}
 	}
-	delete(db.form_scripts)
-	delete(db.quest_baseline)
-	delete(db.story_nodes)
-	delete(db.topics)
-	delete(db.branches)
-	delete(db.infos)
-	delete(db.scenes)
-	delete(db.packages)
-	delete(db.relationships)
-	delete(db.associations)
-	delete(db.unique_refs)
-	delete(db.alias_targets)
-	delete(db.navmeshes)
-	delete(db.navmesh_cell)
-	delete(db.nav_index)
-	delete(db.climates)
-	delete(db.region_weathers)
-	delete(db.world_climates)
-	delete(db.cell_regions)
-	free_form_indexes(db) // keywords, linked refs, factions, spells/enchantments/magic effects
-	free_query_indexes(db) // owners, activate parents, ingredients
-	free_actor_indexes(db) // races, classes, voice types, outfits, actor values
-	free_sound_indexes(db) // descriptors, markers, categories, DOBJ defaults
-	free_visual_indexes(db) // EFSH, ARTO, IPCT, IPDS, IMAD, RFCT
-	free_music_indexes(db)
 	db^ = {}
 }
 
@@ -1159,7 +1065,7 @@ drop :: proc(db: ^DB, m: ^map[Form_ID]$V, form: Form_ID) {
 }
 
 @(private)
-drop_all :: proc(db: ^DB, m: ^map[Form_ID]$V) {
+drop_all :: proc(db: ^DB, m: ^map[$K]$V) {
 	for _, v in m {release(db, v)}
 	clear(m)
 }
@@ -1190,13 +1096,38 @@ release :: proc {
 	free_navmeshes,
 	free_nav_info,
 	free_grass,
+	free_lod_models,
+	free_setting,
+	free_destructible,
+	free_scripts,
+	free_spell,
+	free_enchantment,
+	free_potion,
+	free_magic_effect,
+	free_effects,
+	free_perk,
+	free_perk_tree,
+	free_actor_value_info,
+	free_effect_shader,
+	free_art_object,
+	free_impact,
+	free_imod,
+	free_sound,
+	free_music_type,
+	free_music_track,
+	release_plain,
 }
+
+// release_plain is for a value that owns nothing.
+@(private)
+release_plain :: proc(db: ^DB, v: $T) where intrinsics.type_is_nearly_simple_compare(T) {}
 
 @(private)
 release_text :: proc(db: ^DB, s: string) {delete(s, db.allocator)}
 
+// release_list is for items that own nothing: the overload set does not prefer a list's own free proc.
 @(private)
-release_list :: proc(db: ^DB, list: []$T) {delete(list, db.allocator)}
+release_list :: proc(db: ^DB, list: []$T) where intrinsics.type_is_nearly_simple_compare(T) {delete(list, db.allocator)}
 
 @(private)
 release_forms :: proc(db: ^DB, list: [dynamic]Form_ID) {delete(list)}
@@ -1211,8 +1142,68 @@ append_to :: proc(db: ^DB, m: ^map[$K][dynamic]$T, key: K, item: T) {
 	append(&m[key], item)
 }
 
-// drop_actors_items empties the maps that load_actors_items fills. A spell's, a scroll's, a shout's and a
-// light's equip slots stay.
+@(private)
+drop_names :: proc(db: ^DB, names: ^map[string]Form_ID) {
+	for name in names {delete(name, db.allocator)}
+	clear(names)
+}
+
+// drop_base_magic empties the maps that fill_base_magic fills.
+@(private)
+drop_base_magic :: proc(db: ^DB) {
+	drop_all(db, &db.base_models)
+	drop_all(db, &db.base_lod)
+	drop_all(db, &db.destructibles)
+	drop_all(db, &db.spells)
+	drop_all(db, &db.enchantments)
+	drop_all(db, &db.potions)
+	drop_all(db, &db.ingredients)
+	drop_all(db, &db.magic_effects)
+	drop_all(db, &db.perks)
+	drop_all(db, &db.form_scripts)
+	for bases in ([]^map[Form_ID]bool{&db.doors, &db.trees, &db.furniture}) {clear(bases)}
+	clear(&db.base_box)
+	clear(&db.base_sounds)
+	clear(&db.idle_markers)
+	clear(&db.books)
+	clear(&db.produce)
+	clear(&db.shouts)
+	clear(&db.projectiles)
+	clear(&db.hazards)
+}
+
+// drop_assets_misc empties the maps that fill_assets_misc fills.
+@(private)
+drop_assets_misc :: proc(db: ^DB) {
+	drop_all(db, &db.effect_shaders)
+	drop_all(db, &db.art_objects)
+	drop_all(db, &db.impacts)
+	drop_all(db, &db.impact_sets)
+	drop_all(db, &db.imods)
+	drop_all(db, &db.sounds)
+	drop_names(db, &db.sound_by_edid)
+	drop_all(db, &db.music_types)
+	drop_all(db, &db.music_tracks)
+	drop_all(db, &db.actor_value_info)
+	drop_all(db, &db.perk_trees)
+	for name, value in db.settings {
+		free_setting(db, value)
+		delete(name, db.allocator)
+	}
+	clear(&db.settings)
+	for tip in db.load_tips {delete(tip, db.allocator)}
+	clear(&db.load_tips)
+	for links in ([]^map[Form_ID]Form_ID{&db.sound_markers, &db.acoustic_loops}) {clear(links)}
+	clear(&db.sound_categories)
+	clear(&db.sound_outputs)
+	clear(&db.visual_effects)
+	clear(&db.defaults)
+	clear(&db.actor_value_by_index)
+	clear(&db.relationships)
+	clear(&db.associations)
+}
+
+// drop_actors_items empties the maps that fill_actors_items fills, and every equip slot.
 @(private)
 drop_actors_items :: proc(db: ^DB) {
 	drop_all(db, &db.races)
@@ -1231,14 +1222,10 @@ drop_actors_items :: proc(db: ^DB) {
 	clear(&db.vendor_chests)
 	clear(&db.movement)
 	clear(&db.voice_types)
-	gear := make([dynamic]Form_ID, 0, len(db.equip_slots), context.temp_allocator)
-	for form, slot in db.equip_slots {
-		if slot.kind in EQUIP_GEAR {append(&gear, form)}
-	}
-	for form in gear {delete_key(&db.equip_slots, form)}
+	clear(&db.equip_slots)
 }
 
-// drop_narrative_ai empties the maps that load_narrative_ai fills.
+// drop_narrative_ai empties the maps that fill_narrative_ai fills.
 @(private)
 drop_narrative_ai :: proc(db: ^DB) {
 	drop_all(db, &db.quest_baseline)
@@ -1253,7 +1240,7 @@ drop_narrative_ai :: proc(db: ^DB) {
 	db.story_roots = nil
 }
 
-// drop_world_cells empties the maps that load_world_cells fills.
+// drop_world_cells empties the maps that fill_world_cells fills.
 @(private)
 drop_world_cells :: proc(db: ^DB) {
 	drop_ref_searches(db)
@@ -1274,10 +1261,8 @@ drop_world_cells :: proc(db: ^DB) {
 	drop_all(db, &db.cell_dominant)
 	drop_all(db, &db.navmeshes)
 	drop_all(db, &db.nav_index)
-	for names in ([]^map[string]Form_ID{&db.world_by_edid, &db.cell_by_edid}) {
-		for name in names {delete(name, db.allocator)}
-		clear(names)
-	}
+	drop_names(db, &db.world_by_edid)
+	drop_names(db, &db.cell_by_edid)
 	for links in ([]^map[Form_ID]Form_ID{&db.world_persist, &db.world_location, &db.world_music, &db.ref_zones, &db.owners, &db.navmesh_cell, &db.ltex_txst, &db.ltex_grass}) {
 		clear(links)
 	}
@@ -1683,7 +1668,7 @@ visit :: proc(rec: esm.Record, ctx: esm.Walk_Context, user: rawptr) -> bool {
 		index_equip(db, rec, kind, ctx.fm)
 	}
 	switch s {
-	case "ACTI", "FURN", "MSTT", "CONT", "DOOR": index_destructible(db, rec, ctx.fm)
+	case "ACTI", "FURN", "MSTT", "CONT", "DOOR": index_as(db, &db.destructibles, rec, ctx.fm, destructible_from)
 	}
 
 	switch {
@@ -1745,7 +1730,7 @@ visit :: proc(rec: esm.Record, ctx: esm.Walk_Context, user: rawptr) -> bool {
 	case s == "RELA":
 		index_relationship(db, rec, ctx.fm)
 	case s == "ASTP":
-		index_association(db, rec)
+		index_as(db, &db.associations, rec, ctx.fm, association_from)
 	case s == "CONT":
 		index_base(db, rec, ctx.fm) // container mesh + name (CONT is a base type)
 		index_container(db, rec, ctx.fm) // its CNTO baseline inventory
@@ -1771,17 +1756,17 @@ visit :: proc(rec: esm.Record, ctx: esm.Walk_Context, user: rawptr) -> bool {
 	case s == "MGEF":
 		index_magic_effect(db, rec, ctx.fm)
 	case s == "EFSH":
-		index_effect_shader(db, rec, ctx.fm)
+		index_as(db, &db.effect_shaders, rec, ctx.fm, effect_shader_from)
 	case s == "ARTO":
-		index_art_object(db, rec)
+		index_as(db, &db.art_objects, rec, ctx.fm, art_object_from)
 	case s == "IMAD":
-		index_imod(db, rec)
+		index_as(db, &db.imods, rec, ctx.fm, imod_from)
 	case s == "IPCT":
-		index_impact(db, rec, ctx.fm)
+		index_as(db, &db.impacts, rec, ctx.fm, impact_from)
 	case s == "IPDS":
-		index_impact_set(db, rec, ctx.fm)
+		index_as(db, &db.impact_sets, rec, ctx.fm, impact_set_from)
 	case s == "RFCT":
-		index_visual_effect(db, rec, ctx.fm)
+		index_as(db, &db.visual_effects, rec, ctx.fm, visual_effect_from)
 	case s == "LCTN":
 		index_location(db, rec, ctx.fm)
 	case s == "ECZN":
@@ -1803,17 +1788,17 @@ visit :: proc(rec: esm.Record, ctx: esm.Walk_Context, user: rawptr) -> bool {
 	case s == "SNDR":
 		index_sound_descriptor(db, rec, ctx.fm)
 	case s == "SOUN":
-		index_sound_marker(db, rec, ctx.fm)
+		index_as(db, &db.sound_markers, rec, ctx.fm, sound_marker_from)
 	case s == "SNCT":
-		index_sound_category(db, rec, ctx.fm)
+		index_as(db, &db.sound_categories, rec, ctx.fm, sound_category_from)
 	case s == "SOPM":
-		index_sound_output(db, rec)
+		index_as(db, &db.sound_outputs, rec, ctx.fm, sound_output_from)
 	case s == "ASPC":
-		index_acoustic_space(db, rec, ctx.fm)
+		index_as(db, &db.acoustic_loops, rec, ctx.fm, acoustic_loop_from)
 	case s == "MUSC":
-		index_music_type(db, rec, ctx.fm)
+		index_as(db, &db.music_types, rec, ctx.fm, music_type_from)
 	case s == "MUST":
-		index_music_track(db, rec, ctx.fm)
+		index_as(db, &db.music_tracks, rec, ctx.fm, music_track_from)
 	case s == "CLAS":
 		index_class(db, rec)
 	case s == "VTYP":
@@ -1845,18 +1830,65 @@ visit :: proc(rec: esm.Record, ctx: esm.Walk_Context, user: rawptr) -> bool {
 		index_ingredient(db, rec, ctx.fm)
 	case s == "PROJ":
 		index_base(db, rec, ctx.fm)
-		index_projectile(db, rec, ctx.fm)
+		index_as(db, &db.projectiles, rec, ctx.fm, projectile_from)
 	case s == "HAZD":
 		index_base(db, rec, ctx.fm)
-		index_hazard(db, rec, ctx.fm)
+		index_as(db, &db.hazards, rec, ctx.fm, hazard_from)
 	case s == "SHOU":
-		index_shout(db, rec, ctx.fm)
+		index_as(db, &db.shouts, rec, ctx.fm, shout_from)
 	case s == "PHZD":
 		if _, ok := db.cells[ctx.cell_form_id]; ok {index_placed_hazard(db, rec, ctx)}
 	case is_base_type(s):
 		index_base(db, rec, ctx.fm)
 	}
 	return true
+}
+
+// index_as stores what `decode` reads from a record, in place of what an earlier plugin's version gave.
+@(private)
+index_as :: proc(db: ^DB, m: ^map[Form_ID]$T, rec: esm.Record, fm: ^esm.Form_Map, decode: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (T, bool)) {
+	fl, backing, ok := esm.fields(rec)
+	if !ok {return}
+	defer delete(fl)
+	defer if backing != nil {delete(backing)}
+	if v, has := decode(fl, fm, db.allocator); has {put(db, m, rec.form_id, v)} else {drop(db, m, rec.form_id)}
+}
+
+@(private)
+index_relationship :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
+	fl, backing, ok := esm.fields(rec)
+	if !ok {return}
+	defer delete(fl)
+	defer if backing != nil {delete(backing)}
+	if r, has := relationship_from(fl, fm); has {put_relationship(db, r)}
+}
+
+@(private)
+index_sound_descriptor :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
+	index_as(db, &db.sounds, rec, fm, sound_from)
+	fl, backing, ok := esm.fields(rec)
+	if !ok {return}
+	defer delete(fl)
+	defer if backing != nil {delete(backing)}
+	put_edid(db, &db.sound_by_edid, rec.form_id, esm.editor_id(fl))
+}
+
+@(private)
+index_default_objects :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
+	fl, backing, ok := esm.fields(rec)
+	if !ok {return}
+	defer delete(fl)
+	defer if backing != nil {delete(backing)}
+	objects := default_objects_from(fl, fm)
+	defer delete(objects)
+	for o in objects {put_default_object(db, o)}
+}
+
+@(private)
+put_default_object :: proc(db: ^DB, o: Default_Object) {
+	key: [4]u8
+	copy(key[:], o.key)
+	db.defaults[key] = o.form
 }
 
 // index_edid names a form for the console and for formulas.
@@ -1879,6 +1911,7 @@ put_first_edid :: proc(db: ^DB, names: ^map[string]Form_ID, form: Form_ID, edid:
 
 // form_by_editor_id is the form an editor id names, case-insensitive.
 form_by_editor_id :: proc(db: ^DB, edid: string) -> (Form_ID, bool) {
+	if db == nil {return 0, false}
 	return db.form_by_edid[strings.to_lower(edid, context.temp_allocator)]
 }
 
@@ -2598,6 +2631,7 @@ index_glob :: proc(db: ^DB, rec: esm.Record) {
 
 // global_by_editor_id resolves a GLOB's editor id, any case.
 global_by_editor_id :: proc(db: ^DB, edid: string) -> (Form_ID, bool) {
+	if db == nil {return 0, false}
 	return db.global_by_edid[strings.to_lower(edid, context.temp_allocator)]
 }
 
@@ -2631,31 +2665,27 @@ index_gmst :: proc(db: ^DB, rec: esm.Record) {
 	}
 
 	value: Game_Setting
+	number, whole := esm.setting_number(data)
 	switch kind {
-	case 'f':
-		f, _ := esm.setting_number(data)
-		value = f
-	case 'i':
-		_, i := esm.setting_number(data)
-		value = i
-	case 'b':
-		_, i := esm.setting_number(data)
-		value = i != 0
-	case 's':
-		value = strings.clone(resolve_lstring(db, data, db.cur_strings), db.allocator)
-	case:
-		return // an unrecognized prefix declares no type — nothing to store
+	case 'f': value = number
+	case 'i': value = whole
+	case 'b': value = whole != 0
+	case 's': value = strings.clone(resolve_lstring(db, data, db.cur_strings), db.allocator)
+	case:     return // an unrecognized prefix declares no type — nothing to store
 	}
+	put_setting(db, name, value)
+}
 
+@(private)
+put_setting :: proc(db: ^DB, name: string, value: Game_Setting) {
 	key := strings.to_lower(name, context.temp_allocator)
-	if old, existed := db.settings[key]; existed {
-		if text, is_text := old.(string); is_text {
-			delete(text, db.allocator) // the override replaces the previous plugin's string
-		}
-		db.settings[key] = value
-		return
-	}
-	db.settings[strings.clone(key, db.allocator)] = value
+	if key not_in db.settings {key = strings.clone(key, db.allocator)}
+	put(db, &db.settings, key, value)
+}
+
+@(private)
+free_setting :: proc(db: ^DB, s: Game_Setting) {
+	if text, is_text := s.(string); is_text {delete(text, db.allocator)}
 }
 
 // Message is a MESG record — the text a `Message.Show` call puts on screen. Skyrim uses one record
@@ -3041,33 +3071,13 @@ index_base :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	defer delete(fl)
 	defer if backing != nil {delete(backing)}
 
-	model := esm.armor_ground_model(fl) if rec.type == "ARMO" else esm.model_path(fl)
-	if model != "" {
-		if old, had := db.base_models[rec.form_id]; had {
-			delete(old, db.allocator) // override: free the previous clone
-		}
-		db.base_models[rec.form_id] = strings.clone(model, db.allocator)
-	}
+	if model := base_model(rec.type, fl); model != "" {put(db, &db.base_models, rec.form_id, strings.clone(model, db.allocator))}
 	index_name(db, rec.form_id, fl) // FULL display name (localized id or inline)
 	index_keywords(db, rec.form_id, fl, fm) // KWDA tag set (VendorItem*, ArmorHeavy, …)
-	index_base_sounds(db, rec, fl, fm)
-	// Prebaked distant-LOD meshes (STAT MNAM): clone the populated slots so the LOD rings load
-	// Skyrim's own low-poly meshes instead of decimating at runtime.
+	put_base_sounds(db, rec.form_id, rec.type, base_sounds_from(rec.type, fl, fm))
 	if lods, n := esm.lod_model_paths(fl); n > 0 {
-		if old, had := db.base_lod[rec.form_id]; had {
-			for s in old {
-				if s != "" {
-					delete(s, db.allocator) // override: free the previous LOD clones
-				}
-			}
-		}
-		arr: [esm.LOD_MODELS]string
-		for i in 0 ..< esm.LOD_MODELS {
-			if lods[i] != "" {
-				arr[i] = strings.clone(lods[i], db.allocator)
-			}
-		}
-		db.base_lod[rec.form_id] = arr
+		for &path in lods {path = own(path, db.allocator)}
+		put(db, &db.base_lod, rec.form_id, lods)
 	}
 	if box, bok := esm.object_box(fl); bok {
 		db.base_box[rec.form_id] = box
@@ -3077,26 +3087,42 @@ index_base :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 		db.base_value[rec.form_id] = value
 		db.base_weight[rec.form_id] = weight
 	}
-	if rec.type == "DOOR" {
-		db.doors[rec.form_id] = true // door-panel base (open-interiors portal cull)
+	switch rec.type {
+	case "DOOR": db.doors[rec.form_id] = true
+	case "TREE": db.trees[rec.form_id] = true
+	case "FURN": db.furniture[rec.form_id] = furniture_is_bench(fl)
+	case "BOOK": if book, teaches := book_from(fl, fm); teaches {db.books[rec.form_id] = book}
 	}
-	if rec.type == "FURN" {
-		wbdt, has := esm.find_field(fl, "WBDT")
-		db.furniture[rec.form_id] = has && len(wbdt.data) > 0 && wbdt.data[0] != 0
+	if produce := produce_from(rec.type, fl, fm); produce != 0 {db.produce[rec.form_id] = produce}
+}
+
+// base_model is the mesh a base shows in the world.
+base_model :: proc(rec_type: string, fl: []esm.Field) -> string {
+	return esm.armor_ground_model(fl) if rec_type == "ARMO" else esm.model_path(fl)
+}
+
+furniture_is_bench :: proc(fl: []esm.Field) -> bool {
+	f, _ := esm.find_field(fl, "WBDT")
+	return len(f.data) > 0 && f.data[0] != 0
+}
+
+book_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map) -> (b: Book, ok: bool) {
+	flags, teaches := esm.book_teaches(fl) or_return
+	switch {
+	case flags & esm.BOOK_TEACHES_SKILL != 0: return {skill = i32(teaches)}, true
+	case flags & esm.BOOK_TEACHES_SPELL != 0: return {skill = -1, spell = esm.remap_form(fm, teaches)}, true
 	}
-	if rec.type == "TREE" {
-		db.trees[rec.form_id] = true // tree base → distant billboard (the _lod_flat.nif beside the mesh)
-	}
-	if rec.type == "BOOK" {
-		if flags, teaches, ok := esm.book_teaches(fl); ok && flags & esm.BOOK_TEACHES_SKILL != 0 {
-			db.books[rec.form_id] = Book{skill = i32(teaches)}
-		} else if ok && flags & esm.BOOK_TEACHES_SPELL != 0 {
-			db.books[rec.form_id] = Book{skill = -1, spell = esm.remap_form(fm, teaches)}
-		}
-	}
-	if rec.type == "FLOR" || rec.type == "TREE" {
-		if p, ok := esm.subrecord_formid(fl, "PFIG"); ok && p != 0 {db.produce[rec.form_id] = esm.remap_form(fm, p)}
-	}
+	return
+}
+
+// produce_from is what harvesting a FLOR or a TREE gives.
+produce_from :: proc(rec_type: string, fl: []esm.Field, fm: ^esm.Form_Map) -> Form_ID {
+	return field_form(fl, fm, "PFIG") if rec_type == "FLOR" || rec_type == "TREE" else 0
+}
+
+@(private)
+free_lod_models :: proc(db: ^DB, models: [esm.LOD_MODELS]string) {
+	for m in models {delete(m, db.allocator)}
 }
 
 // Book is what reading a book teaches: a skill (an actor value index), or a spell when skill < 0.

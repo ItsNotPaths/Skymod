@@ -117,11 +117,7 @@ load_effect :: proc(l: Loader, r: ^ink.Record) {
 		taper      = ink.as_number(ink.get(r, "taper_duration")),
 		level_cap  = ink.as_bool(ink.get(r, "level_cap")),
 		conditions = compile(l, r, ink.get(r, "conditions")),
-		scripts    = read_scripts(l, r),
 	}
-	state: ink.Field_State
-	ink.field(r, "scripts", state = &state)
-	d.has_scripts = state != .Unset
 	switch ink.as_text(ink.get(r, "stack")) {
 	case "add":  d.stack = .Add
 	case "keep": d.stack = .Keep
@@ -158,77 +154,6 @@ read_stat_mod :: proc(v: ^ink.Value) -> (m: Stat_Mod) {
 	case "capacity": m.knob = .Capacity
 	}
 	return
-}
-
-// ── scripts ──────────────────────────────────────────────────────────────────
-
-// read_scripts is a record's `scripts` as its plugin's VMAD had them: the importer's put_scripts, undone.
-@(private = "file")
-read_scripts :: proc(l: Loader, r: ^ink.Record) -> []esm.Script_Attach {
-	REMOVED :: 3 // esm.Script_Attach.status
-	list := ink.items(ink.get(r, "scripts"))
-	out := make([]esm.Script_Attach, len(list))
-	for v, i in list {
-		fields := ink.items(ink.get(v, "props"))
-		props := make([dynamic]esm.Script_Prop, 0, len(fields))
-		for f in fields {append(&props, read_script_prop(l, r, f) or_continue)}
-		out[i] = {
-			name   = strings.clone(ink.as_text(ink.get(v, "name"))),
-			status = REMOVED if ink.as_bool(ink.get(v, "removed")) else 0,
-			props  = props[:],
-		}
-	}
-	return out
-}
-
-// read_script_prop is false for a type that no property has.
-@(private = "file")
-read_script_prop :: proc(l: Loader, r: ^ink.Record, v: ^ink.Value) -> (p: esm.Script_Prop, ok: bool) {
-	name, type := ink.as_text(ink.get(v, "name")), ink.as_text(ink.get(v, "prop_type"))
-	p.kind, ok = enum_named(esm.Prop_Kind, type)
-	if !ok {
-		log.warnf("records: %s: script property %s: no type %q", ink.record_id(r), name, type)
-		return
-	}
-	p.name, p.status = strings.clone(name), 1
-	list := ink.items(ink.get(v, "val_list"))
-	switch p.kind {
-	case .Object: p.value = esm.Prop_Object{link(l, r, ink.get(v, "val_ref"), ""), i16(ink.as_int(ink.get(v, "val_int"), -1))}
-	case .String: p.value = strings.clone(ink.as_text(ink.get(v, "val_text")))
-	case .Int:    p.value = i32(ink.as_int(ink.get(v, "val_int")))
-	case .Float:  p.value = ink.as_number(ink.get(v, "val_float"))
-	case .Bool:   p.value = ink.as_bool(ink.get(v, "val_bool"))
-	case .Object_Array:
-		out := make([]esm.Prop_Object, len(list))
-		for item, i in list {out[i] = read_object_item(l, r, ink.as_text(item))}
-		p.value = out
-	case .String_Array:
-		out := make([]string, len(list))
-		for item, i in list {out[i] = strings.clone(ink.as_text(item))}
-		p.value = out
-	case .Int_Array:
-		out := make([]i32, len(list))
-		for item, i in list {out[i] = i32(strconv.parse_int(ink.as_text(item), 10) or_else 0)}
-		p.value = out
-	case .Float_Array:
-		out := make([]f32, len(list))
-		for item, i in list {out[i] = strconv.parse_f32(ink.as_text(item)) or_else 0}
-		p.value = out
-	case .Bool_Array:
-		out := make([]bool, len(list))
-		for item, i in list {out[i] = ink.as_text(item) == "true"}
-		p.value = out
-	}
-	return
-}
-
-// read_object_item reads an object in a list: an id, or "<quest>#<alias>".
-@(private = "file")
-read_object_item :: proc(l: Loader, r: ^ink.Record, text: string) -> esm.Prop_Object {
-	if at := strings.last_index_byte(text, '#'); at >= 0 {
-		if alias, ok := strconv.parse_int(text[at + 1:], 10); ok {return {link_name(l, r, text[:at]), i16(alias)}}
-	}
-	return {link_name(l, r, text), -1}
 }
 
 // ── what applies them ────────────────────────────────────────────────────────
@@ -349,6 +274,7 @@ load_shout :: proc(l: Loader, r: ^ink.Record) {
 	for v, i in ink.items(ink.get(r, "spells")) {
 		word := Power_Word{first = len(d.entries), cooldown = cooldown}
 		if i < len(recovery) {word.cooldown, clock = ink.as_number(recovery[i]), .Timer}
+		if ink.as_text(v) == gamedb.NO_FORM {break}
 		spell: ^ink.Record
 		if ink.find(l.ws.content.records, "spell", ink.as_text(v), &spell) != .Done || ink.record_status(spell) != .Present {
 			log.warnf("records: %s: no spell %q", ink.record_id(r), ink.as_text(v))
@@ -486,7 +412,7 @@ read_perk_entry :: proc(l: Loader, r: ^ink.Record) -> (e: Perk_Entry, ok: bool) 
 		spell    = link(l, r, ink.get(r, "spell"), "spell"),
 	}
 	answered := true
-	for tab, i in ([?]string{"tab_0", "tab_1", "tab_2"}) {
+	for tab, i in gamedb.PERK_TABS {
 		e.tabs[i] = compile(l, r, ink.get(r, tab))
 		answered &&= e.tabs[i] == nil || expr_api.answered(e.tabs[i])
 	}

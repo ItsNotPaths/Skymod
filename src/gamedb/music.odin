@@ -2,6 +2,7 @@ package gamedb
 
 // Music types (MUSC) and their tracks (MUST).
 
+import "base:runtime"
 import "../formats/esm"
 
 MUSIC_PLAYS_ONE :: 0x01 // FNAM: plays one track, then leaves
@@ -29,33 +30,19 @@ Music_Track :: struct {
 	conditions: []Condition, // CTDA, run on the player: it is picked only when all pass (owned)
 }
 
-@(private)
-index_music_type :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	if old, seen := db.music_types[rec.form_id]; seen {delete(old.tracks, db.allocator)}
-	t: Music_Type
+music_type_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (t: Music_Type, ok: bool) {
 	for f in fl {
 		switch f.type {
 		case "FNAM": t.flags, _ = esm.field_u32(f)
 		case "PNAM": if len(f.data) >= 2 {t.priority = u16((^u16le)(&f.data[0])^)}
 		case "WNAM": t.fade, _ = esm.field_f32(f)
-		case "TNAM": t.tracks = form_list(f, fm, db.allocator)
+		case "TNAM": t.tracks = form_list(f, fm, allocator)
 		}
 	}
-	db.music_types[rec.form_id] = t
+	return t, true
 }
 
-@(private)
-index_music_track :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	if old, seen := db.music_tracks[rec.form_id]; seen {free_music_track(db, old)}
-	t: Music_Track
+music_track_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (t: Music_Track, ok: bool) {
 	for f in fl {
 		switch f.type {
 		case "CNAM":
@@ -63,35 +50,29 @@ index_music_track :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 			case 0x23F678C3: t.kind = .Palette
 			case 0xA1A9C4D5: t.kind = .Silent
 			}
-		case "ANAM": t.file = asset_path(f, "music\\", db.allocator)
+		case "ANAM": t.file = asset_path(f, "music\\", allocator)
 		case "FLTV": t.duration, _ = esm.field_f32(f)
-		case "SNAM": t.children = form_list(f, fm, db.allocator)
+		case "SNAM": t.children = form_list(f, fm, allocator)
 		}
 	}
-	t.conditions = index_conditions(db, fl, fm)
-	db.music_tracks[rec.form_id] = t
+	t.conditions = conditions_from(fl, fm, allocator)
+	return t, true
 }
 
-// form_list reads a field that is an array of form ids, remapped.
+// form_list reads a field that is an array of form ids.
 @(private = "file")
-form_list :: proc(f: esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> []Form_ID {
+form_list :: proc(f: esm.Field, fm: ^esm.Form_Map, allocator: runtime.Allocator) -> []Form_ID {
 	out := make([]Form_ID, len(f.data) / 4, allocator)
-	for &o, i in out {o = esm.remap_form(fm, u32((^u32le)(&f.data[i * 4])^))}
+	for &o, i in out {o = data_form(fm, f.data, i * 4)}
 	return out
 }
+
+@(private)
+free_music_type :: proc(db: ^DB, t: Music_Type) {delete(t.tracks, db.allocator)}
 
 @(private)
 free_music_track :: proc(db: ^DB, t: Music_Track) {
 	delete(t.file, db.allocator)
 	delete(t.children, db.allocator)
 	free_conditions(db, t.conditions)
-}
-
-@(private)
-free_music_indexes :: proc(db: ^DB) {
-	for _, t in db.music_types {delete(t.tracks, db.allocator)}
-	delete(db.music_types)
-	for _, t in db.music_tracks {free_music_track(db, t)}
-	delete(db.music_tracks)
-	delete(db.world_music)
 }

@@ -165,21 +165,18 @@ index_actor_value :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	av.editor_id = strings.clone(edid, db.allocator)
 	av.description = index_description(db, fl)
 	av.skill, av.has_skill = esm.skill_xp(fl)
-	if rec.form_id >> 32 == 0 {
-		av.index, av.has_index = esm.actor_value_index(u32(rec.form_id))
-	}
 
-	if old, existed := db.actor_value_info[rec.form_id]; existed {
-		free_actor_value_info(db, old)
-	}
-	db.actor_value_info[rec.form_id] = av
-	if av.has_index {
-		db.actor_value_by_index[av.index] = rec.form_id
-	}
+	put_actor_value(db, rec.form_id, av, perk_tree_from(fl, fm, db.allocator))
+}
 
-	// The perk-tree nodes trail the identity in the same record. Only the 18 skills carry any, and
-	// the split lives in perks.odin — this hands over the fields it already parsed.
-	index_perk_tree(db, rec, fl, fm)
+// put_actor_value stores an AVIF and its perk tree. Its engine index comes from its form id.
+@(private)
+put_actor_value :: proc(db: ^DB, form: Form_ID, value: Actor_Value_Info, tree: []Perk_Node) {
+	av := value
+	if form >> 32 == 0 {av.index, av.has_index = esm.actor_value_index(u32(form))}
+	put(db, &db.actor_value_info, form, av)
+	if av.has_index {db.actor_value_by_index[av.index] = form}
+	if len(tree) > 0 {put(db, &db.perk_trees, form, tree)}
 }
 
 // index_description clones a record's DESC text, English-resolved. DESC is long-form text, so it
@@ -337,19 +334,3 @@ free_race :: proc(db: ^DB, r: Race) {
 
 @(private)
 free_class :: proc(db: ^DB, c: Class) {delete(c.description, db.allocator)}
-
-// free_actor_indexes releases everything this file's maps own. Called from destroy.
-@(private)
-free_actor_indexes :: proc(db: ^DB) {
-	delete(db.races)
-	delete(db.classes)
-	delete(db.voice_types)
-	for _, e in db.voice_edids {delete(e, db.allocator)}
-	delete(db.voice_edids)
-	delete(db.outfits)
-	for _, av in db.actor_value_info {
-		free_actor_value_info(db, av)
-	}
-	delete(db.actor_value_info)
-	delete(db.actor_value_by_index)
-}

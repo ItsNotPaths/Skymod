@@ -7,6 +7,7 @@ import "core:encoding/json"
 import "core:log"
 import "core:strconv"
 import "core:strings"
+import "core:sync"
 import "../formats/esm"
 import "../formid"
 import ink "../inklib/bindings"
@@ -16,7 +17,10 @@ import ink "../inklib/bindings"
 @(private = "file")
 LINK_KINDS := [?]string {
 	"weapon", "armor", "consumable", "other_form", "container", "leveled_list", "form_list", "outfit", "recipe",
-	"spell", "shout", "enchantment", "perk", "magic_effect",
+	"spell", "shout", "enchantment", "perk", "magic_effect", "projectile", "hazard",
+	"effect_shader", "art_object", "imod", "impact", "impact_set", "visual_effect",
+	"sound_descriptor", "sound_marker", "sound_category", "sound_output", "acoustic_space", "music_type", "music_track",
+	"actor_value_info", "game_setting", "load_screen", "default_objects", "relationship", "association",
 	"actor_base", "race", "class", "faction", "keyword", "global", "equip_type", "movement_type", "voice_type",
 	"quest", "dialogue_branch", "dialogue_topic", "dialogue_info", "scene", "story_node", "ai_package", "message",
 	"location", "worldspace", "cell", "placement",
@@ -36,25 +40,28 @@ Links :: struct {
 	state: ^ink.State,
 	forms: map[Link_Key]Form_ID,
 	slots: map[string]u32, // the slot of each imported mod's plugin
-	blobs_root: string, // ink_world_cells.odin
-	blob_maps:  map[string]esm.Form_Map, // by mod
+	blobs_roots: []string, // ink_world_cells.odin
+	blobs:       map[string]Blob_Mod,
 }
 
-// load_boot_records fills the DB with every kind that has a loader (load_records).
-load_boot_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) {
-	load_records(db, state, forms, fill_actors_items, fill_narrative_ai)
-}
+// RECORD_FILLS each fill a part of the DB. The world is last: its search indexes read the parts before it.
+@(rodata)
+RECORD_FILLS := [?]proc(l: ^Links){fill_actors_items, fill_base_magic, fill_scripts, fill_narrative_ai, fill_assets_misc, fill_world_cells}
 
-// load_records runs `fills` over `state`. `forms` names the plugin form ("File.esm:012FCD") behind each
-// imported id. A DB with no allocator is made here.
-@(private)
-load_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string, fills: ..proc(l: ^Links), blobs_root := "") {
+// load_all_records fills the DB from the merged records. `forms` names the plugin form ("File.esm:012FCD")
+// behind each imported id. `blobs_roots` are the records folders, which hold the terrain and the navmeshes.
+// `progress` counts the RECORD_FILLS done. A DB with no allocator is made here.
+load_all_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string, blobs_roots: []string, progress: ^int = nil) {
 	if db.allocator.procedure == nil {db^ = init_empty(context.allocator)}
 	if state == nil {return}
+	context.allocator = db.allocator
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	l := make_links(db, state, forms)
-	l.blobs_root = blobs_root
-	for fill in fills {fill(&l)}
+	l.blobs_roots = blobs_roots
+	for fill in RECORD_FILLS {
+		fill(&l)
+		if progress != nil {sync.atomic_add(progress, 1)}
+	}
 }
 
 // record_form is the plugin form a record was imported from (`forms`: id -> "File.esm:012FCD"), or the
@@ -141,8 +148,9 @@ recordless_form :: proc(l: ^Links, id: string) -> (form: Form_ID, ok: bool) {
 record_link :: proc(l: ^Links, r: ^ink.Record) -> Form_ID {return l.forms[{ink.record_kind(r), ink.record_id(r)}]}
 
 // link is the form that a symbol names, 0 for none. `kind` picks one of two records with the same id.
-link :: proc(l: ^Links, v: ^ink.Value, kind := "") -> Form_ID {
-	id := ink.as_text(v)
+link :: proc(l: ^Links, v: ^ink.Value, kind := "") -> Form_ID {return link_id(l, ink.as_text(v), kind)}
+
+link_id :: proc(l: ^Links, id: string, kind := "") -> Form_ID {
 	if id == "" || id == NO_FORM {return 0}
 	if form, ok := l.forms[{kind, id}]; ok {return form}
 	if form, ok := l.forms[{"", id}]; ok {return form}

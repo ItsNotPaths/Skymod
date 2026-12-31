@@ -108,10 +108,6 @@ Equip_Type :: struct {
 	use_all: bool,
 }
 
-// EQUIP_GEAR are the kinds that item records define.
-@(private)
-EQUIP_GEAR :: bit_set[Equip_Kind]{.Armor, .Weapon, .Ammo}
-
 @(private)
 equip_kind :: proc(s: string) -> (Equip_Kind, bool) {
 	switch s {

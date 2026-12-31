@@ -14,29 +14,29 @@ Relationship :: struct {
 // ASTP DATA flag.
 ASSOCIATION_FAMILY :: 0x1
 
-@(private)
-index_relationship :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	for f in fl {
-		if f.type != "DATA" || len(f.data) < 16 {continue}
-		a, b := esm.remap_form(fm, u32_le(f.data, 0)), esm.remap_form(fm, u32_le(f.data, 4))
-		rank := i32(u16(f.data[8]) | u16(f.data[9]) << 8) // 0 Lover .. 4 Acquaintance .. 8 Archnemesis
-		db.relationships[pair(a, b)] = {rank = 4 - rank, association = esm.remap_form(fm, u32_le(f.data, 12)), parent = a}
-	}
+// Relationship_Record is a RELA's DATA: `parent` is the NPC_ that it names first.
+Relationship_Record :: struct {
+	parent, child: Form_ID,
+	rank:          i32, // Relationship.rank
+	association:   Form_ID,
+}
+
+relationship_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (r: Relationship_Record, ok: bool) {
+	f := esm.find_field(fl, "DATA") or_return
+	if len(f.data) < 16 {return}
+	rank := i32(u16(f.data[8]) | u16(f.data[9]) << 8) // 0 Lover .. 4 Acquaintance .. 8 Archnemesis
+	return {data_form(fm, f.data, 0), data_form(fm, f.data, 4), 4 - rank, data_form(fm, f.data, 12)}, true
 }
 
 @(private)
-index_association :: proc(db: ^DB, rec: esm.Record) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	for f in fl {
-		if f.type == "DATA" && len(f.data) >= 1 {db.associations[rec.form_id] = u32(f.data[0])}
-	}
+put_relationship :: proc(db: ^DB, r: Relationship_Record) {
+	db.relationships[pair(r.parent, r.child)] = {rank = r.rank, association = r.association, parent = r.parent}
+}
+
+association_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (flags: u32, ok: bool) {
+	f := esm.find_field(fl, "DATA") or_return
+	if len(f.data) < 1 {return}
+	return u32(f.data[0]), true
 }
 
 // relationship is the authored tie between two NPC_s, either way round.
@@ -52,9 +52,4 @@ association_is_family :: proc(db: ^DB, association: Form_ID) -> bool {
 @(private = "file")
 pair :: proc(a, b: Form_ID) -> [2]Form_ID {
 	return {min(a, b), max(a, b)}
-}
-
-@(private = "file")
-u32_le :: proc(b: []u8, off: int) -> u32 {
-	return u32(b[off]) | u32(b[off + 1]) << 8 | u32(b[off + 2]) << 16 | u32(b[off + 3]) << 24
 }

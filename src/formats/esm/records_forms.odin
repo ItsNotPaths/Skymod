@@ -294,6 +294,24 @@ Delivery :: enum u32 {
 	Target_Location = 4,
 }
 
+// CAST_TYPE_NAMES and DELIVERY_NAMES are what the records call them.
+@(rodata)
+CAST_TYPE_NAMES := [Cast_Type]string {
+	.Constant_Effect = "constant",
+	.Fire_And_Forget = "fire_and_forget",
+	.Concentration   = "concentration",
+	.Scroll          = "scroll",
+}
+
+@(rodata)
+DELIVERY_NAMES := [Delivery]string {
+	.Self            = "self",
+	.Contact         = "contact",
+	.Aimed           = "aimed",
+	.Target_Actor    = "target_actor",
+	.Target_Location = "target_location",
+}
+
 // Spell_Type classifies a SPEL/SCRL — what slot the form occupies for the caster.
 Spell_Type :: enum u32 {
 	Spell        = 0,

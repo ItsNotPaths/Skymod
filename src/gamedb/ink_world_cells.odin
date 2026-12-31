@@ -32,14 +32,8 @@ LOADERS := [?]Kind_Loader {
 	{"grass", .Unknown, {}, load_grass},
 }
 
-// load_world_cells fills the DB from `state` (load_records). `blobs_root` is the records folder that the blob
-// paths start from; without it no cell has terrain or navmeshes. Call it after the actors, the leveled lists
-// and the quests are loaded: the search indexes read them.
-load_world_cells :: proc(db: ^DB, state: ^ink.State, forms: map[string]string, blobs_root := "") {
-	load_records(db, state, forms, fill_world_cells, blobs_root = blobs_root)
-}
-
-@(private = "file")
+// fill_world_cells runs after the actors, the leveled lists and the quests: the search indexes read them.
+@(private)
 fill_world_cells :: proc(l: ^Links) {
 	drop_world_cells(l.db)
 	open_blobs(l)
@@ -90,11 +84,13 @@ load_cell :: proc(l: ^Links, r: ^ink.Record, form: Form_ID) {
 	if regions := link_list(l, ink.get(r, "regions"), "region"); regions != nil {put(db, &db.cell_regions, form, regions)}
 	if cell.world_form_id != 0 {append_to(db, &db.world_cells, cell.world_form_id, form)}
 
-	if l.blobs_root == "" {return}
+	if len(l.blobs_roots) == 0 {return}
 	if fl, fm, ok := read_blob(l, ink.as_text(ink.get(r, "land_blob"))); ok {put_land(db, form, fl, fm)}
 	for v in ink.items(ink.get(r, "navm_blobs")) {
 		path := ink.as_text(v)
-		if fl, fm, ok := read_blob(l, path); ok {add_navmesh(db, blob_form(path, fm), form, fl, fm)}
+		if fl, fm, ok := read_blob(l, path); ok {
+			if nav := blob_form(path, fm); nav != 0 {add_navmesh(db, nav, form, fl, fm)}
+		}
 	}
 }
 
@@ -262,32 +258,43 @@ load_grass :: proc(l: ^Links, r: ^ink.Record, form: Form_ID) {
 
 // ── blobs ────────────────────────────────────────────────────────────────────
 
-// open_blobs reads each mod's BLOB_PLUGINS, and merges the navmesh indexes in load order.
+// Blob_Mod is where a mod's blobs are, and what the form ids in them mean.
+@(private)
+Blob_Mod :: struct {
+	root: string, // the records folder
+	fm:   esm.Form_Map,
+}
+
+// open_blobs finds each mod's BLOB_PLUGINS, and merges the navmesh indexes in load order.
 @(private = "file")
 open_blobs :: proc(l: ^Links) {
-	if l.blobs_root == "" {return}
-	l.blob_maps = make(map[string]esm.Form_Map, context.temp_allocator)
+	l.blobs = make(map[string]Blob_Mod, context.temp_allocator)
 	count: u32
 	ink.mod_count(l.state, &count)
 	for i in 0 ..< count {
 		mod: ^ink.Mod
 		if ink.mod_at(l.state, i, &mod) != .Done {continue}
 		name := ink.mod_name(mod)
-		dir, _ := filepath.join({l.blobs_root, BLOB_DIR, name}, context.temp_allocator)
-		plugins, _ := filepath.join({dir, BLOB_PLUGINS}, context.temp_allocator)
-		text, err := os.read_entire_file(plugins, context.temp_allocator)
-		if err != nil {continue} // a mod with no geometry
-		l.blob_maps[name] = blob_map(l.db, string(text))
-
-		index := strings.join({BLOB_DIR, name, BLOB_NAV_INDEX}, "/", context.temp_allocator)
-		if !os.exists(blob_file(l, index)) {continue}
-		if fl, fm, ok := read_blob(l, index); ok {merge_nav_index(l.db, fl, fm)}
+		for root in l.blobs_roots {
+			plugins, _ := filepath.join({root, BLOB_DIR, name, BLOB_PLUGINS}, context.temp_allocator)
+			if !os.exists(plugins) {continue} // a mod with no geometry here
+			text := os.read_entire_file(plugins, context.temp_allocator) or_continue
+			l.blobs[name] = {root, blob_map(l.db, string(text))}
+			index := strings.join({BLOB_DIR, name, BLOB_NAV_INDEX}, "/", context.temp_allocator)
+			if !os.exists(blob_file(root, index)) {break}
+			if fl, fm, ok := read_blob(l, index); ok {merge_nav_index(l.db, fl, fm)}
+			break
+		}
 	}
 }
 
 @(private = "file")
 blob_map :: proc(db: ^DB, plugins: string) -> (fm: esm.Form_Map) {
 	names := strings.split_lines(strings.trim_space(plugins), context.temp_allocator)
+	if len(names) == 0 {
+		for &slot in fm.slot {slot = esm.INVALID_SLOT}
+		return
+	}
 	for &slot, i in fm.slot { // past the masters, a high byte means the plugin itself
 		name := strings.to_lower(names[min(i, len(names) - 1)], context.temp_allocator)
 		slot = db.plugin_slots[name] or_else esm.INVALID_SLOT
@@ -303,8 +310,8 @@ blob_form :: proc(path: string, fm: ^esm.Form_Map) -> Form_ID {
 }
 
 @(private = "file")
-blob_file :: proc(l: ^Links, path: string) -> string {
-	file, _ := filepath.join({l.blobs_root, path}, context.temp_allocator)
+blob_file :: proc(root, path: string) -> string {
+	file, _ := filepath.join({root, path}, context.temp_allocator)
 	return file
 }
 
@@ -313,12 +320,14 @@ blob_file :: proc(l: ^Links, path: string) -> string {
 read_blob :: proc(l: ^Links, path: string) -> (fl: []esm.Field, fm: ^esm.Form_Map, ok: bool) {
 	if path == "" {return}
 	mod, _, _ := strings.partition(strings.trim_prefix(path, BLOB_DIR + "/"), "/")
-	fm, ok = &l.blob_maps[mod]
-	data, err := os.read_entire_file(blob_file(l, path), context.temp_allocator)
-	if !ok || err != nil {
+	blobs, known := &l.blobs[mod]
+	data: []u8
+	if known {data, _ = os.read_entire_file(blob_file(blobs.root, path), context.temp_allocator)}
+	if data == nil {
 		log.warnf("records: cannot read the blob %q", path)
-		return nil, nil, false
+		return
 	}
+	fm = &blobs.fm
 	fl, _, ok = esm.fields({data = data}, context.temp_allocator)
 	return
 }

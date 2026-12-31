@@ -67,10 +67,10 @@ sound_volume :: proc(db: ^DB, category: Form_ID) -> f32 {
 // An item also has sounds for going on and coming off (a weapon's, a potion's drink); a placed
 // activator or light, a loop that plays while it is in earshot.
 Base_Sounds :: struct {
-	use, done:     Form_ID,
-	defaults:      [2]string, // DOBJ keys ("PUSW", "PDSW"), literals
+	use, done:      Form_ID,
 	equip, unequip: Form_ID,
-	loop:          Form_ID,
+	loop:           Form_ID,
+	defaults:       [2]string, // DOBJ keys (default_sounds)
 }
 
 // base_sound is the sound a base plays when used, or with done when done with; 0 for none.
@@ -89,34 +89,40 @@ equip_sound :: proc(db: ^DB, base: Form_ID, on: bool) -> Form_ID {
 	return s if s != 0 else base_sound(db, base, done = !on)
 }
 
-// index_base_sounds reads the sounds of a DOOR, CONT, ACTI, FLOR or item base. An item's own
-// pickup and put-down (YNAM, ZNAM) fall back to its kind's DOBJ default.
+// default_sounds are the DOBJ keys of an item's pickup and put-down, "" for a base that is not an item.
 @(private)
-index_base_sounds :: proc(db: ^DB, rec: esm.Record, fl: []esm.Field, fm: ^esm.Form_Map) {
-	sound :: proc(fl: []esm.Field, fm: ^esm.Form_Map, tag: string) -> Form_ID {
-		v, ok := esm.subrecord_formid(fl, tag)
-		return esm.remap_form(fm, v) if ok else 0
+default_sounds :: proc(rec_type: string) -> [2]string {
+	switch rec_type {
+	case "WEAP": return {"PUSW", "PDSW"}
+	case "ARMO": return {"PUSA", "PDSA"}
+	case "BOOK": return {"PUSB", "PDSB"}
+	case "INGR": return {"PUSI", "PDSI"}
+	case "ALCH", "MISC", "KEYM", "AMMO", "SLGM", "SCRL": return {"PUSG", "PDSG"}
 	}
-	bs: Base_Sounds
-	switch rec.type {
-	case "DOOR": bs = {use = sound(fl, fm, "SNAM"), done = sound(fl, fm, "ANAM")}
-	case "CONT": bs = {use = sound(fl, fm, "SNAM"), done = sound(fl, fm, "QNAM")}
-	case "ACTI": bs = {use = sound(fl, fm, "VNAM"), loop = sound(fl, fm, "SNAM")}
-	case "LIGH": bs = {loop = sound(fl, fm, "SNAM")}
-	case "FLOR": bs = {use = sound(fl, fm, "SNAM")}
-	case "WEAP": bs = {defaults = {"PUSW", "PDSW"}, equip = sound(fl, fm, "NAM9"), unequip = sound(fl, fm, "NAM8")}
-	case "ARMO": bs = {defaults = {"PUSA", "PDSA"}}
-	case "BOOK": bs = {defaults = {"PUSB", "PDSB"}}
-	case "INGR": bs = {defaults = {"PUSI", "PDSI"}}
+	return {}
+}
+
+// base_sounds_from reads the sounds of a DOOR, CONT, ACTI, FLOR, LIGH or item base, without `defaults`.
+base_sounds_from :: proc(rec_type: string, fl: []esm.Field, fm: ^esm.Form_Map) -> (bs: Base_Sounds) {
+	switch rec_type {
+	case "DOOR": return {use = field_form(fl, fm, "SNAM"), done = field_form(fl, fm, "ANAM")}
+	case "CONT": return {use = field_form(fl, fm, "SNAM"), done = field_form(fl, fm, "QNAM")}
+	case "ACTI": return {use = field_form(fl, fm, "VNAM"), loop = field_form(fl, fm, "SNAM")}
+	case "LIGH": return {loop = field_form(fl, fm, "SNAM")}
+	case "FLOR": return {use = field_form(fl, fm, "SNAM")}
+	case "WEAP": bs = {equip = field_form(fl, fm, "NAM9"), unequip = field_form(fl, fm, "NAM8")}
 	case "ALCH":
-		bs = {defaults = {"PUSG", "PDSG"}}
-		if f, has := esm.find_field(fl, "ENIT"); has && len(f.data) >= 20 {bs.equip = esm.remap_form(fm, u32((^u32le)(&f.data[16])^))} // its drink
-	case "MISC", "KEYM", "AMMO", "SLGM", "SCRL": bs = {defaults = {"PUSG", "PDSG"}}
-	case: return
+		if f, has := esm.find_field(fl, "ENIT"); has {bs.equip = data_form(fm, f.data, 16)} // its drink
 	}
-	if bs.defaults[0] != "" {bs.use, bs.done = sound(fl, fm, "YNAM"), sound(fl, fm, "ZNAM")}
-	if bs == {} {return}
-	db.base_sounds[rec.form_id] = bs
+	if default_sounds(rec_type) != {} {bs.use, bs.done = field_form(fl, fm, "YNAM"), field_form(fl, fm, "ZNAM")}
+	return
+}
+
+@(private)
+put_base_sounds :: proc(db: ^DB, form: Form_ID, rec_type: string, sounds: Base_Sounds) {
+	bs := sounds
+	bs.defaults = default_sounds(rec_type)
+	if bs != {} {db.base_sounds[form] = bs}
 }
 
 // asset_path reads a record's file name as an archive path under folder: "\Data\Sound\FX\x.wav",
@@ -136,28 +142,12 @@ default_object :: proc(db: ^DB, key: string) -> Form_ID {
 	return db.defaults[k]
 }
 
-@(private)
-index_sound_descriptor :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	if old, seen := db.sounds[rec.form_id]; seen {free_sound(db, old)}
-	if edid := esm.editor_id(fl); edid != "" {
-		key := strings.to_lower(edid, context.temp_allocator)
-		if key not_in db.sound_by_edid {key = strings.clone(key, db.allocator)}
-		db.sound_by_edid[key] = rec.form_id
-	}
-	s: Sound_Descriptor
-	files := make([dynamic]string, db.allocator)
+sound_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (s: Sound_Descriptor, ok: bool) {
+	files := make([dynamic]string, allocator)
 	for f in fl {
 		switch f.type {
 		case "ANAM":
-			append(&files, asset_path(f, "sound\\", db.allocator))
-		case "GNAM":
-			if v, vok := esm.field_u32(f); vok {s.category = esm.remap_form(fm, v)}
-		case "ONAM":
-			if v, vok := esm.field_u32(f); vok {s.output = esm.remap_form(fm, v)}
+			append(&files, asset_path(f, "sound\\", allocator))
 		case "LNAM":
 			if len(f.data) >= 2 {
 				switch f.data[1] {
@@ -176,27 +166,12 @@ index_sound_descriptor :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 		}
 	}
 	s.files = files[:]
-	s.conditions = index_conditions(db, fl, fm)
-	db.sounds[rec.form_id] = s
+	s.category, s.output = field_form(fl, fm, "GNAM"), field_form(fl, fm, "ONAM")
+	s.conditions = conditions_from(fl, fm, allocator)
+	return s, true
 }
 
-// index_sound_marker records a SOUN's descriptor (SDSC).
-@(private)
-index_sound_marker :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	if v, vok := esm.subrecord_formid(fl, "SDSC"); vok {db.sound_markers[rec.form_id] = esm.remap_form(fm, v)}
-}
-
-@(private)
-index_sound_output :: proc(db: ^DB, rec: esm.Record) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	o: Sound_Output
+sound_output_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (o: Sound_Output, ok: bool) {
 	if f, has := esm.find_field(fl, "ANAM"); has && len(f.data) >= 17 {
 		o.min = f32((^f32le)(&f.data[4])^)
 		o.max = f32((^f32le)(&f.data[8])^)
@@ -204,46 +179,42 @@ index_sound_output :: proc(db: ^DB, rec: esm.Record) {
 	}
 	if f, has := esm.find_field(fl, "NAM1"); has && len(f.data) >= 1 {o.attenuates = f.data[0] & 1 != 0}
 	if f, has := esm.find_field(fl, "MNAM"); has && len(f.data) >= 1 {o.pans = f.data[0] == 0}
-	db.sound_outputs[rec.form_id] = o
+	return o, true
 }
 
-// index_acoustic_space records an ASPC's ambient loop (SNAM). Its reverb (RDAT) and region sound
-// (BNAM) are not read.
-@(private)
-index_acoustic_space :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	if v, vok := esm.subrecord_formid(fl, "SNAM"); vok {db.acoustic_loops[rec.form_id] = esm.remap_form(fm, v)}
+// sound_marker_from is a SOUN's descriptor.
+sound_marker_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (sound: Form_ID, ok: bool) {
+	raw := esm.subrecord_formid(fl, "SDSC") or_return
+	return esm.remap_form(fm, raw), true
 }
 
-@(private)
-index_sound_category :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	c := Sound_Category{volume = 1}
-	if v, vok := esm.subrecord_formid(fl, "PNAM"); vok {c.parent = esm.remap_form(fm, v)}
+// acoustic_loop_from is an ASPC's ambient loop. Its reverb (RDAT) and region sound (BNAM) are not read.
+acoustic_loop_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (loop: Form_ID, ok: bool) {
+	raw := esm.subrecord_formid(fl, "SNAM") or_return
+	return esm.remap_form(fm, raw), true
+}
+
+sound_category_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> (c: Sound_Category, ok: bool) {
+	c = {parent = field_form(fl, fm, "PNAM"), volume = 1}
 	if f, has := esm.find_field(fl, "VNAM"); has && len(f.data) >= 2 {c.volume = f32(u16((^u16le)(&f.data[0])^)) / 65535}
-	db.sound_categories[rec.form_id] = c
+	return c, true
 }
 
-// index_default_objects keeps every DOBJ pair (DNAM: 4-byte engine key, form).
-@(private)
-index_default_objects :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
-	fl, backing, ok := esm.fields(rec)
-	if !ok {return}
-	defer delete(fl)
-	defer if backing != nil {delete(backing)}
-	dnam, has := esm.find_field(fl, "DNAM")
-	if !has {return}
-	for i := 0; i + 8 <= len(dnam.data); i += 8 {
-		k: [4]u8
-		copy(k[:], dnam.data[i:i + 4])
-		db.defaults[k] = esm.remap_form(fm, u32((^u32le)(&dnam.data[i + 4])^))
+// Default_Object is one DOBJ pair: a 4-byte engine key (a view into the record) and the form it names.
+Default_Object :: struct {
+	key:  string,
+	form: Form_ID,
+}
+
+default_objects_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> []Default_Object {
+	f, _ := esm.find_field(fl, "DNAM")
+	out := make([dynamic]Default_Object, allocator)
+	for at := 0; at + 8 <= len(f.data); at += 8 {
+		key := string(f.data[at:][:4])
+		if key != "\x00\x00\x00\x00" {append(&out, Default_Object{key, data_form(fm, f.data, at + 4)})} // else an empty slot
 	}
+	shrink(&out)
+	return out[:]
 }
 
 @(private)
@@ -251,18 +222,4 @@ free_sound :: proc(db: ^DB, s: Sound_Descriptor) {
 	for f in s.files {delete(f, db.allocator)}
 	delete(s.files, db.allocator)
 	free_conditions(db, s.conditions)
-}
-
-@(private)
-free_sound_indexes :: proc(db: ^DB) {
-	for _, s in db.sounds {free_sound(db, s)}
-	delete(db.sounds)
-	for k in db.sound_by_edid {delete(k, db.allocator)}
-	delete(db.sound_by_edid)
-	delete(db.sound_markers)
-	delete(db.sound_categories)
-	delete(db.sound_outputs)
-	delete(db.acoustic_loops)
-	delete(db.base_sounds)
-	delete(db.defaults)
 }

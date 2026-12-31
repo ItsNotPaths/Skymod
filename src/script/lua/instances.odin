@@ -246,7 +246,7 @@ sync_refs :: proc(vm: ^VM) {
 // attach_effect gives an effect its scripts' instances (worldstate.effect_scripts).
 @(private)
 attach_effect :: proc(vm: ^VM, h: script.Form_ID) -> int {
-	return attach_known(vm, h, worldstate.effect_scripts(vm.ctx.ws, vm.ctx.db, vm.ctx.ws.effects[h].effect))
+	return attach_known(vm, h, worldstate.effect_scripts(vm.ctx.db, vm.ctx.ws.effects[h].effect))
 }
 
 // detach is rt.detach: the form's instances go. Reports whether it had any.

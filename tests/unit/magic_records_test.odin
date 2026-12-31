@@ -39,7 +39,10 @@ bench_init :: proc(t: ^testing.T, b: ^Bench, mods: ..string, loc := #caller_loca
 }
 
 @(private = "file")
-bench_destroy :: proc(b: ^Bench) {worldstate.destroy(&b.ws)}
+bench_destroy :: proc(b: ^Bench) {
+	worldstate.destroy(&b.ws)
+	if b.db.allocator.procedure != nil {gamedb.destroy(&b.db)}
+}
 
 @(private = "file")
 form :: proc(b: ^Bench, kind, id: string) -> gamedb.Form_ID {return form_of(&b.ws, &b.db, kind, id)}
@@ -356,18 +359,15 @@ SCRIPTED :: `
 		{"name": "Count", "prop_type": "int", "val_int": 3},
 		{"name": "Target", "prop_type": "object", "val_ref": "base/some_spell"}]}]}`
 
-// fx_scripts are the scripts of the effect "fx", whose plugin still has StaleScript on it.
+// fx_scripts are the scripts of the effect "fx", from a DB that holds the records.
 @(private = "file")
 fx_scripts :: proc(b: ^Bench) -> []esm.Script_Attach {
-	fx := form(b, "magic_effect", "fx")
-	b.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
-	stale := make([]esm.Script_Attach, 1, context.temp_allocator)
-	stale[0] = {name = "StaleScript"}
-	b.db.form_scripts[fx] = {scripts = stale}
-	return worldstate.effect_scripts(&b.ws, &b.db, fx)
+	b.db = {}
+	gamedb.load_all_records(&b.db, b.ws.content.records, nil, nil)
+	return worldstate.effect_scripts(&b.db, form(b, "magic_effect", "fx"))
 }
 
-// An effect runs the scripts its record names, as the last mod left them, and not its plugin's.
+// An effect runs the scripts its record names, as the last mod left them.
 @(test)
 test_effect_scripts :: proc(t: ^testing.T) {
 	{
@@ -381,8 +381,6 @@ test_effect_scripts :: proc(t: ^testing.T) {
 			testing.expect(t, count.name == "Count" && count.kind == .Int && count.value.(i32) == 3, "an int")
 			testing.expect_value(t, target.value.(esm.Prop_Object), esm.Prop_Object{form(&b, "spell", "base/some_spell"), -1})
 		}
-		without := worldstate.effect_scripts(nil, &b.db, form(&b, "magic_effect", "fx"))
-		testing.expect(t, len(without) == 1 && without[0].name == "StaleScript", "the plugin's, with no world")
 	}
 	{
 		b: Bench
@@ -398,13 +396,6 @@ test_effect_scripts :: proc(t: ^testing.T) {
 		bench_init(t, &b, SCRIPTED, fmt.tprintf(`{{"verb": "patch", "kind": "magic_effect", "id": "fx", %s}}`, patch))
 		defer bench_destroy(&b)
 		testing.expectf(t, len(fx_scripts(&b)) == 0, "%s leaves none", patch)
-	}
-	{
-		b: Bench
-		bench_init(t, &b, `{"verb": "define", "kind": "magic_effect", "id": "fx"}`)
-		defer bench_destroy(&b)
-		scripts := fx_scripts(&b)
-		testing.expect(t, len(scripts) == 1 && scripts[0].name == "StaleScript", "a record that says nothing of scripts keeps the plugin's")
 	}
 }
 

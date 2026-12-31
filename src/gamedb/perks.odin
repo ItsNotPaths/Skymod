@@ -9,6 +9,7 @@ package gamedb
 //
 // Its entries (what the perk does) are in perk_entries.odin.
 
+import "core:slice"
 import "core:strings"
 import "../formats/esm"
 
@@ -32,7 +33,7 @@ Perk :: struct {
 
 // Perk_Node is one star in a skill's constellation — a perk plus where it sits and what it links to.
 Perk_Node :: struct {
-	perk:        Form_ID, // PNAM, remapped. 0 marks the tree ROOT (see index_perk_tree).
+	perk:        Form_ID, // PNAM, remapped. 0 marks the tree ROOT (see perk_tree_from).
 	index:       u32,     // INAM — this node's id WITHIN its tree, which connections address.
 	grid:        [2]u32,  // XNAM/YNAM coarse grid cell.
 	pos:         [2]f32,  // HNAM/VNAM fine offset within the cell.
@@ -73,10 +74,6 @@ index_perk :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	if !hok {
 		return
 	}
-	if old, existed := db.perks[rec.form_id]; existed {
-		free_perk(db, old) // override: free the previous plugin's clone
-	}
-
 	p := Perk {
 		min_level = h.min_level,
 		num_ranks = h.num_ranks,
@@ -95,13 +92,11 @@ index_perk :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	}
 	p.take_conditions = index_conditions(db, fl, fm, "PRKE") // stop before the entries
 	p.entries = index_perk_entries(db, fl, fm)
-	db.perks[rec.form_id] = p
+	put(db, &db.perks, rec.form_id, p)
 }
 
-// index_perk_tree decodes the perk-tree nodes an AVIF carries and files them under that skill.
-// Called from index_actor_value, because the nodes trail the actor-value identity in the same
-// record. A non-skill AVIF has no nodes and stores nothing — 18 of the 149 records carry a tree,
-// one per skill, holding 198 nodes between them.
+// perk_tree_from decodes the perk-tree nodes that an AVIF carries after its identity. A non-skill AVIF
+// has none: 18 of the 149 records carry a tree, one per skill, holding 198 nodes between them.
 //
 // LAYOUT. Each node is the run `PNAM FNAM XNAM YNAM HNAM VNAM SNAM [CNAM...] INAM`, so PNAM opens a
 // node and the fields that follow belong to it until the next PNAM. CNAM is overloaded: the copy
@@ -115,75 +110,34 @@ index_perk :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 // uninitialized Creation Kit junk — AVConjuration's read as fragments of ASCII — so they are zeroed
 // here rather than passed on. FNAM is dropped: it reads 1 on all 180 real nodes and garbage on the
 // roots, so it carries nothing. SNAM is dropped too: every node points back at its own record.
-@(private)
-index_perk_tree :: proc(db: ^DB, rec: esm.Record, fl: []esm.Field, fm: ^esm.Form_Map) {
-	nodes := make([dynamic]Perk_Node, 0, 16, db.allocator)
-	conns := make([dynamic]u32, 0, 4, context.temp_allocator)
-
-	flush := proc(nodes: ^[dynamic]Perk_Node, conns: ^[dynamic]u32, allocator := context.allocator) {
-		if len(nodes) == 0 {
-			return
-		}
-		cur := &nodes[len(nodes) - 1]
-		cur.connections = make([]u32, len(conns), allocator)
-		copy(cur.connections, conns[:])
-		clear(conns)
-	}
-
-	open := false
+perk_tree_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> []Perk_Node {
+	nodes := make([dynamic]Perk_Node, allocator)
+	conns := make([dynamic]u32, allocator)
+	defer delete(conns)
+	node: ^Perk_Node // the open one
 	for f in fl {
+		if f.type == "PNAM" {
+			if node != nil {node.connections = slice.clone(conns[:], allocator)}
+			clear(&conns)
+			append(&nodes, Perk_Node{perk = data_form(fm, f.data, 0)}) // 0 stays 0: the root
+			node = &nodes[len(nodes) - 1]
+			continue
+		}
+		if node == nil {continue}
 		switch f.type {
-		case "PNAM":
-			flush(&nodes, &conns, db.allocator) // close the previous node
-			local, _ := esm.field_u32(f)
-			append(&nodes, Perk_Node{perk = esm.remap_form(fm, local)}) // 0 stays 0: the root
-
-			open = true
-		case "XNAM":
-			if open {
-				nodes[len(nodes) - 1].grid.x, _ = esm.field_u32(f)
-			}
-		case "YNAM":
-			if open {
-				nodes[len(nodes) - 1].grid.y, _ = esm.field_u32(f)
-			}
-		case "HNAM":
-			if open {
-				nodes[len(nodes) - 1].pos.x, _ = esm.field_f32(f)
-			}
-		case "VNAM":
-			if open {
-				nodes[len(nodes) - 1].pos.y, _ = esm.field_f32(f)
-			}
-		case "CNAM":
-			if open {
-				if v, vok := esm.field_u32(f); vok {
-					append(&conns, v)
-				}
-			}
-		case "INAM":
-			if open {
-				nodes[len(nodes) - 1].index, _ = esm.field_u32(f)
-			}
+		case "XNAM": node.grid.x, _ = esm.field_u32(f)
+		case "YNAM": node.grid.y, _ = esm.field_u32(f)
+		case "HNAM": node.pos.x, _ = esm.field_f32(f)
+		case "VNAM": node.pos.y, _ = esm.field_f32(f)
+		case "CNAM": if v, ok := esm.field_u32(f); ok {append(&conns, v)}
+		case "INAM": node.index, _ = esm.field_u32(f)
 		}
 	}
-	flush(&nodes, &conns, db.allocator) // close the last node
-
-	if len(nodes) == 0 {
-		delete(nodes)
-		return
-	}
-	// The root's placement fields are junk; only its connections mean anything.
+	if node != nil {node.connections = slice.clone(conns[:], allocator)}
 	for &n in nodes {
-		if n.perk == 0 {
-			n.grid = {}
-			n.pos = {}
-		}
+		if n.perk == 0 {n.grid, n.pos = {}, {}}
 	}
-	if old, existed := db.perk_trees[rec.form_id]; existed {
-		free_perk_tree(db, old)
-	}
-	db.perk_trees[rec.form_id] = nodes[:]
+	return nodes[:]
 }
 
 // --- queries ----------------------------------------------------------------------------

@@ -326,13 +326,17 @@ index_spell :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map, scroll: bool) {
 
 	sp := Spell{scroll = scroll}
 	sp.info, _ = esm.spell_info(fl)
-	sp.half_cost_perk = esm.remap_form(fm, sp.info.half_cost_perk)
+	sp.half_cost_perk = take_form(fm, &sp.info.half_cost_perk)
 	sp.effects = index_effects(db, fl, fm)
 
-	if old, existed := db.spells[rec.form_id]; existed {
-		free_effects(db, old.effects) // override: free the previous effect list
-	}
-	db.spells[rec.form_id] = sp
+	put(db, &db.spells, rec.form_id, sp)
+}
+
+// take_form moves a plugin's own form id out of a data block, as a global one.
+@(private = "file")
+take_form :: proc(fm: ^esm.Form_Map, local: ^u32) -> Form_ID {
+	defer local^ = 0
+	return esm.remap_form(fm, local^)
 }
 
 // index_enchantment decodes an ENCH into its ENIT parameters + the effects it grants.
@@ -350,14 +354,11 @@ index_enchantment :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 
 	e: Enchantment
 	e.info, _ = esm.enchant_info(fl)
-	e.base_enchantment = esm.remap_form(fm, e.info.base_enchantment)
-	e.worn_restrictions = esm.remap_form(fm, e.info.worn_restrictions)
+	e.base_enchantment = take_form(fm, &e.info.base_enchantment)
+	e.worn_restrictions = take_form(fm, &e.info.worn_restrictions)
 	e.effects = index_effects(db, fl, fm)
 
-	if old, existed := db.enchantments[rec.form_id]; existed {
-		free_effects(db, old.effects) // override: free the previous effect list
-	}
-	db.enchantments[rec.form_id] = e
+	put(db, &db.enchantments, rec.form_id, e)
 }
 
 // index_potion records an ALCH's effects (potions, poisons and food).
@@ -371,10 +372,7 @@ index_potion :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	defer if backing != nil {delete(backing)}
 
 	p := Potion{effects = index_effects(db, fl, fm), poison = esm.potion_is_poison(fl)}
-	if old, existed := db.potions[rec.form_id]; existed {
-		free_effects(db, old.effects) // override: free the previous effect list
-	}
-	db.potions[rec.form_id] = p
+	put(db, &db.potions, rec.form_id, p)
 }
 
 // potion_of returns an ALCH's baseline (ok=false when the form isn't an indexed potion).
@@ -406,18 +404,12 @@ index_magic_effect :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 
 	me: Magic_Effect
 	me.info, _ = esm.magic_effect_info(fl)
-	me.projectile = esm.remap_form(fm, me.info.projectile)
+	me.projectile = take_form(fm, &me.info.projectile)
 	// (hole hazards :tags (magic world unclaimed) :sev gap) hazards come only from PlaceAtMe, placed PHZD refs and Spawn Hazard effects: no impact data set places one where a spell lands (the walls; 240 MGEFs), no explosion does (4 EXPL), and no Lobber projectile sits as a rune (an rt.zone with no `every`). Their art is effect-fx.
-	me.explosion = esm.remap_form(fm, me.info.explosion)
-	me.related = esm.remap_form(fm, me.info.related)
-	for raw, slot in me.info.art {me.art[slot] = esm.remap_form(fm, raw)}
-	if f, has := esm.find_field(fl, "SNDD"); has {
-		for i := 0; i + 8 <= len(f.data); i += 8 {
-			if kind := u32((^u32le)(&f.data[i])^); kind <= u32(max(Effect_Sound)) {
-				me.sounds[Effect_Sound(kind)] = esm.remap_form(fm, u32((^u32le)(&f.data[i + 4])^))
-			}
-		}
-	}
+	me.explosion = take_form(fm, &me.info.explosion)
+	me.related = take_form(fm, &me.info.related)
+	for &raw, slot in me.info.art {me.art[slot] = take_form(fm, &raw)}
+	me.sounds = effect_sounds_from(fl, fm)
 	if f, has := esm.find_field(fl, "DNAM"); has {
 		if txt := resolve_lstring(db, f, db.cur_strings); txt != "" {
 			me.description = strings.clone(txt, db.allocator)
@@ -426,11 +418,16 @@ index_magic_effect :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 
 	me.conditions = index_conditions(db, fl, fm)
 
-	if old, existed := db.magic_effects[rec.form_id]; existed {
-		delete(old.description, db.allocator) // override: free the previous clone
-		free_conditions(db, old.conditions)
+	put(db, &db.magic_effects, rec.form_id, me)
+}
+
+// effect_sounds_from reads an MGEF's SNDD: pairs of a sound's use and its SNDR.
+effect_sounds_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map) -> (sounds: [Effect_Sound]Form_ID) {
+	f, _ := esm.find_field(fl, "SNDD")
+	for i := 0; i + 8 <= len(f.data); i += 8 {
+		if use := u32((^u32le)(&f.data[i])^); use <= u32(max(Effect_Sound)) {sounds[Effect_Sound(use)] = data_form(fm, f.data, i + 4)}
 	}
-	db.magic_effects[rec.form_id] = me
+	return
 }
 
 // index_effects decodes a record's EFID/EFIT effect list into DB-owned, remapped entries, each with
@@ -459,6 +456,21 @@ index_effects :: proc(db: ^DB, fl: []esm.Field, fm: ^esm.Form_Map) -> []Magic_Ef
 		}
 	}
 	return out
+}
+
+@(private)
+free_spell :: proc(db: ^DB, s: Spell) {free_effects(db, s.effects)}
+
+@(private)
+free_enchantment :: proc(db: ^DB, e: Enchantment) {free_effects(db, e.effects)}
+
+@(private)
+free_potion :: proc(db: ^DB, p: Potion) {free_effects(db, p.effects)}
+
+@(private)
+free_magic_effect :: proc(db: ^DB, m: Magic_Effect) {
+	delete(m.description, db.allocator)
+	free_conditions(db, m.conditions)
 }
 
 @(private)
@@ -939,44 +951,6 @@ free_faction :: proc(db: ^DB, f: Faction) {
 		delete(r.female_title, db.allocator)
 	}
 	delete(f.ranks, db.allocator)
-}
-
-// free_form_indexes releases everything this file's maps own. Called from destroy.
-@(private)
-free_form_indexes :: proc(db: ^DB) {
-	for _, k in db.keywords {
-		delete(k, db.allocator)
-	}
-	delete(db.keywords)
-	for _, e in db.keyword_edid {
-		delete(e, db.allocator)
-	}
-	delete(db.keyword_edid)
-	for k, _ in db.keyword_by_edid {
-		delete(k, db.allocator)
-	}
-	delete(db.keyword_by_edid)
-	delete(db.linked_refs)
-	delete(db.factions)
-	for _, s in db.spells {
-		free_effects(db, s.effects)
-	}
-	delete(db.spells)
-	for _, e in db.enchantments {
-		free_effects(db, e.effects)
-	}
-	delete(db.enchantments)
-	for _, p in db.potions {
-		free_effects(db, p.effects)
-	}
-	delete(db.potions)
-	for _, m in db.magic_effects {
-		delete(m.description, db.allocator)
-		free_conditions(db, m.conditions)
-	}
-	delete(db.magic_effects)
-	delete(db.locations) // names live in db.names
-	delete(db.weathers)
 }
 
 // index_encounter_zone records a zone's levels, flags and the location it names.

@@ -24,8 +24,6 @@ Effect_Def :: struct {
 	dispels:     []string, // owned: the tags it dispels as it lands
 	conditions:  Expr, // what lets it land: the subject is the one hit, the target its caster
 	behavior:    string, // owned: its Lua behavior module's ID; "" none
-	scripts:     []esm.Script_Attach, // owned: the Papyrus scripts on it
-	has_scripts: bool, // a mod set or cleared `scripts`, so the plugin's do not count
 	hooks:       Effect_Hooks, // the VM pins them from `behavior`; unpinned with the definition
 }
 
@@ -114,15 +112,11 @@ effect_resistance :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> 
 }
 
 // effect_scripts are the scripts an effect's instance runs: its own, and its archetype's class, with what
-// the archetype names as its property (the actor a summon places, the bound weapon, a cloak's spell). Its
-// own are its record's, else its plugin's. They belong to the definition or the DB.
-effect_scripts :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID, allocator := context.temp_allocator) -> []esm.Script_Attach {
-	own := gamedb.form_scripts(db, effect)
-	if ws != nil {
-		if d, defined := ws.content.effect_defs[effect]; defined && d.has_scripts {own = d.scripts}
-	}
+// the archetype names as its property (the actor a summon places, the bound weapon, a cloak's spell). They
+// belong to the DB.
+effect_scripts :: proc(db: ^gamedb.DB, effect: Form_ID, allocator := context.temp_allocator) -> []esm.Script_Attach {
 	scripts := make([dynamic]esm.Script_Attach, allocator)
-	append(&scripts, ..own)
+	append(&scripts, ..gamedb.form_scripts(db, effect))
 	mgef, _ := gamedb.magic_effect_of(db, effect)
 	class := gamedb.archetype_class(mgef.info.archetype)
 	if class == "" {return scripts[:]}
@@ -160,5 +154,4 @@ free_effect_def :: proc(hooks: ^Hooks, d: ^Effect_Def) {
 	free_tags(d.immune)
 	free_tags(d.dispels)
 	free_expr(d.conditions)
-	esm.free_form_scripts({scripts = d.scripts})
 }

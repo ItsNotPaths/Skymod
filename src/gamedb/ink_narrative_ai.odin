@@ -18,9 +18,6 @@ LOADERS := [?]Kind_Loader {
 	{"message", .Message, {}, load_message},
 }
 
-// load_narrative_ai fills the DB from `state` (load_records).
-load_narrative_ai :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) {load_records(db, state, forms, fill_narrative_ai)}
-
 @(private)
 fill_narrative_ai :: proc(l: ^Links) {
 	drop_narrative_ai(l.db)

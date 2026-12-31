@@ -30,9 +30,6 @@ LOADERS := [?]Kind_Loader {
 	{"recipe", .Unknown, {}, load_recipe},
 }
 
-// load_actors_items fills the DB from `state` (load_records).
-load_actors_items :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) {load_records(db, state, forms, fill_actors_items)}
-
 @(private)
 fill_actors_items :: proc(l: ^Links) {
 	drop_actors_items(l.db)

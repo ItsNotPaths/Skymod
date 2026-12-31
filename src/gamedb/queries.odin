@@ -40,17 +40,7 @@ index_ingredient :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	if !ok {return}
 	defer delete(fl)
 	defer if backing != nil {delete(backing)}
-	if old, existed := db.ingredients[rec.form_id]; existed {free_effects(db, old)}
-	db.ingredients[rec.form_id] = index_effects(db, fl, fm)
-}
-
-@(private)
-free_query_indexes :: proc(db: ^DB) {
-	delete(db.owners)
-	delete(db.activate_parents)
-	for _, e in db.ingredients {free_effects(db, e)}
-	delete(db.ingredients)
-	delete(db.load_slots)
+	put(db, &db.ingredients, rec.form_id, index_effects(db, fl, fm))
 }
 
 // owner_of is a ref's or a cell's authored owner; 0 when none.

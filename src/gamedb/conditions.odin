@@ -3,6 +3,7 @@ package gamedb
 // Condition storage. The decode is esm.conditions; this file remaps the parameters that are forms
 // into global space (esm.condition_param_is_form, from xEdit's function table) and owns the strings.
 
+import "base:runtime"
 import "core:strconv"
 import "core:strings"
 import "../formats/esm"
@@ -12,19 +13,19 @@ import "../formats/esm"
 // `stop_at` ends the scan at that tag — PERK passes "PRKE" to take only the conditions that gate
 // whether the perk can be taken.
 @(private)
-index_conditions :: proc(
-	db: ^DB,
-	fl: []esm.Field,
-	fm: ^esm.Form_Map,
-	stop_at := "",
-) -> []Condition {
+index_conditions :: proc(db: ^DB, fl: []esm.Field, fm: ^esm.Form_Map, stop_at := "") -> []Condition {
+	return conditions_from(fl, fm, db.allocator, stop_at)
+}
+
+@(private)
+conditions_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator: runtime.Allocator, stop_at := "") -> []Condition {
 	raw := esm.conditions(fl, context.allocator, stop_at) // walk has no temp reset — explicit free
 	if raw == nil {
 		return nil
 	}
 	defer delete(raw, context.allocator)
 
-	out := make([]Condition, len(raw), db.allocator)
+	out := make([]Condition, len(raw), allocator)
 	for c, i in raw {
 		out[i] = Condition {
 			function = c.function,
@@ -36,7 +37,7 @@ index_conditions :: proc(
 			param2   = param(c, 1, c.param2, fm),
 			run_on   = c.run_on,
 			param3   = c.param3,
-			text     = strings.clone(c.text, db.allocator) if c.text != "" else "",
+			text     = own(c.text, allocator),
 		}
 		if c.run_on == .Reference {
 			out[i].reference = esm.remap_form(fm, c.reference)
