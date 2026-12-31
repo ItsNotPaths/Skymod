@@ -16,8 +16,7 @@ import "../../worldstate"
 @(private = "file")
 Script_Fn :: worldstate.Script_Fn
 
-// Behavior_Hooks are a module's callbacks. Nothing calls the last four yet: they are for deliveries,
-// triggers and actor states.
+// Behavior_Hooks are a module's callbacks; on_cast and on_action are unused yet.
 Behavior_Hooks :: struct {
 	using effect:                          worldstate.Effect_Hooks,
 	on_cast, on_enter, on_leave, on_action: worldstate.Script_Fn,

@@ -213,7 +213,7 @@ test_actorstate_properties :: proc(t: ^testing.T) {
 	actorstate.init(&m)
 	defer actorstate.destroy(&m)
 	swing, dodge := define_swing(&m), define_dodge(&m)
-	carry := actorstate.define_state(&m, {name = "Carry", speed_mult = 0.5, blocks_actions = true})
+	carry := actorstate.define_state(&m, {name = "Carry", speed_mult = 0.5, blocks_layers = {.Action}})
 
 	actorstate.leave(&m, ACTOR, actorstate.SNEAK) // a standing actor has nothing to leave
 	testing.expect_value(t, actorstate.effective_speed_mult(&m, ACTOR), 1)

@@ -43,7 +43,6 @@ State_Def :: struct {
 	layer:           Layer,
 	speed_mult:      f32, // 0 = 1; blocks_movement stops the actor
 	blocks_movement: bool,
-	blocks_actions:  bool, // the same as .Action in blocks_layers
 	blocks_layers:   bit_set[Layer], // other layers it empties and keeps empty
 	can_interrupt:   Maybe(bool), // nil = true; false = only its end, leave or reset stops it
 	duration:        f32, // seconds; 0 = until left or replaced
@@ -176,8 +175,8 @@ request :: proc(m: ^Model, actor: Form_ID, id: State_ID) -> bool {
 	if !interruptible(m, slot.id) {return false}
 	for other, layer in layers {
 		if layer == def.layer {continue}
-		if def.layer in blocked_layers(m, other.id) {return false}
-		if layer in blocked_layers(m, id) && !interruptible(m, other.id) {return false}
+		if def.layer in get(m, other.id).blocks_layers {return false}
+		if layer in def.blocks_layers && !interruptible(m, other.id) {return false}
 	}
 	head_for(m, actor, def.layer, id)
 	return true
@@ -248,7 +247,7 @@ can_move :: proc(m: ^Model, actor: Form_ID) -> bool {
 can_act :: proc(m: ^Model, actor: Form_ID) -> bool {
 	layers := m.states[actor]
 	for slot in layers {
-		if .Action in blocked_layers(m, slot.id) {return false}
+		if .Action in get(m, slot.id).blocks_layers {return false}
 	}
 	return true
 }
@@ -303,12 +302,6 @@ interruptible :: proc(m: ^Model, id: State_ID) -> bool {
 }
 
 @(private = "file")
-blocked_layers :: proc(m: ^Model, id: State_ID) -> bit_set[Layer] {
-	def := get(m, id)
-	return def.blocks_layers + {.Action} if def.blocks_actions else def.blocks_layers
-}
-
-@(private = "file")
 over :: proc(m: ^Model, slot: Slot) -> bool {
 	duration := get(m, slot.id).duration
 	return duration > 0 && slot.elapsed >= duration
@@ -347,7 +340,7 @@ redirect :: proc(m: ^Model, actor: Form_ID, layer: Layer, target: State_ID) {
 // enter puts a state on a layer, empties the layers it blocks and records the changes.
 @(private = "file")
 enter :: proc(m: ^Model, actor: Form_ID, layer: Layer, id: State_ID, pending: Maybe(State_ID) = nil) {
-	for blocked in blocked_layers(m, id) - {layer} {enter(m, actor, blocked, STAND)}
+	for blocked in get(m, id).blocks_layers - {layer} {enter(m, actor, blocked, STAND)}
 	was := layer_state(m, actor, layer)
 	if was == STAND && id == STAND {return}
 	put(m, actor, layer, {id = id, pending = pending})
