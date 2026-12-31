@@ -9,6 +9,7 @@ import "core:encoding/json"
 import "core:log"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 
@@ -42,8 +43,10 @@ load_ids_text :: proc(reg: ^Registry, plugin_file: string, ids_text: string, res
 // load_ids_dir is load_ids_text for each <mod>.ids in `dir`. The <mod>.json beside it names the plugin.
 load_ids_dir :: proc(reg: ^Registry, dir: string, resolve: Id_Resolver, user: rawptr) -> (loaded: int) {
 	infos, _ := os.read_all_directory_by_path(dir, context.temp_allocator)
+	slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {return a.name < b.name})
 	for fi in infos {
 		if filepath.ext(fi.name) != ".ids" {continue}
+		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		text, err := os.read_entire_file(fi.fullpath, context.allocator)
 		if err != nil {
 			log.warnf("script: cannot read %s: %v", fi.fullpath, err)

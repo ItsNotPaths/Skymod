@@ -27,8 +27,7 @@ import script ".."
 // VM binds a Lua state to the registry and an engine call-context (self/ws/db).
 VM :: struct {
 	L:                 ^lua.State,
-	papyrus:           bool, // the compatibility layer is on
-	reg:               ^script.Registry, // nil without it
+	reg:               ^script.Registry, // non-nil when the Papyrus layer is on
 	ctx:               script.Call, // self/ws/db template; reg is filled by script.call()
 	host_context:      runtime.Context, // captured per run so the "c"-callconv bridge can log/alloc
 	warned:            map[string]bool, // what warn_once logged
@@ -56,7 +55,12 @@ upvalueindex :: #force_inline proc "contextless" (i: c.int) -> c.int {
 
 // init makes a VM with the Papyrus layer, over the natives of `reg`. False (and a log line) on failure.
 init :: proc(vm: ^VM, reg: ^script.Registry, ctx: script.Call) -> bool {
-	return init_behaviors(vm, ctx) && setup_papyrus(vm, reg)
+	if !init_behaviors(vm, ctx) {return false}
+	if !setup_papyrus(vm, reg) {
+		destroy(vm)
+		return false
+	}
+	return true
 }
 
 // init_behaviors makes a VM with the engine layer alone. It loads no legacy script and calls no native.

@@ -68,7 +68,7 @@ test_fence_no_papyrus_installed :: proc(t: ^testing.T) {
 	b: Bench
 	bench_init(t, &b)
 	defer bench_destroy(&b)
-	testing.expect(t, b.vm.reg == nil && !b.vm.papyrus, "no registry")
+	testing.expect(t, b.vm.reg == nil, "no registry")
 	run(t, &b, `for _, name in ipairs({ "skymod.rt", "skymod.params" }) do
 			assert(package.preload[name] == nil and not pcall(require, name), name)
 		end

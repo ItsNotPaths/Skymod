@@ -34,7 +34,8 @@ end
 
 @(private)
 setup_papyrus :: proc(vm: ^VM, reg: ^script.Registry) -> bool {
-	vm.papyrus, vm.reg = true, reg
+	if reg == nil {return false}
+	vm.reg = reg
 	L := vm.L
 	setup_none(vm)
 
@@ -77,10 +78,7 @@ dispatch :: proc "c" (L: ^lua.State) -> c.int {
 	return 1
 }
 
-// ref_index(self, key) → a bound method closure. The closure carries (^VM, key) and,
-// when called as `self:key(...)`, resolves the class chain and dispatches. Creating a
-// closure per method *access* is fine for the console/REPL; hot transpiled paths can
-// memoise later. Upvalue 1 = ^VM.
+// ref_index(self, key) returns a bound method closure carrying (^VM, key). Upvalue 1 = ^VM.
 @(private = "file")
 ref_index :: proc "c" (L: ^lua.State) -> c.int {
 	// arg 1 = self (ref), arg 2 = key. Carry ^VM + key into the method closure.
@@ -171,7 +169,6 @@ push_none :: proc "contextless" (L: ^lua.State) {
 	lua.getfield(L, lua.REGISTRYINDEX, NONE_VALUE_KEY)
 }
 
-// is_none reports whether the value at `idx` is the None sentinel.
 is_none :: proc "contextless" (L: ^lua.State, idx: c.int) -> bool {
 	return lua.L_testudata(L, idx, NONE_MT) != nil
 }

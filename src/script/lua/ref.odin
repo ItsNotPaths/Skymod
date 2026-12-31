@@ -93,15 +93,13 @@ ref_form :: proc "contextless" (L: ^lua.State, idx: c.int) -> (form: script.Form
 @(private)
 read_ref :: proc "contextless" (vm: ^VM, L: ^lua.State, idx: c.int) -> (form: script.Form_ID, ok: bool) {
 	form, ok = ref_form(L, idx)
-	if !ok && vm.papyrus {return papyrus_form(L, idx)}
+	if !ok && vm.reg != nil {return papyrus_form(L, idx)}
 	return
 }
 
 // ── metamethods ────────────────────────────────────────────────────────────────
 
-// ref_tostring → `[Class 0xFORMID "editorid"]`. The class is the ref-chain class the
-// gamedb record resolves to (naive: ObjectReference until records land a form→class);
-// the label is the editor id where the DB knows one, else omitted. Upvalue 1 = ^VM.
+// ref_tostring formats a ref as `[Class 0xFORMID "label"]` (label omitted when unknown). Upvalue 1 = ^VM.
 @(private)
 ref_tostring :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, upvalueindex(1))
@@ -165,9 +163,7 @@ ref_ctor :: proc "c" (L: ^lua.State) -> c.int {
 
 // ── host-side helpers (need the Odin `context`) ─────────────────────────────────
 
-// ref_label returns the DB's human label for a form (editor id) or "". gamedb only
-// indexes cell/world editor ids today; arbitrary base/ref labels arrive with the
-// record + STRINGS decoders. Until then most refs print id-only, which is fine.
+// ref_label is the form's display name, else its cell or worldspace editor id, else "".
 @(private)
 ref_label :: proc(vm: ^VM, form: script.Form_ID) -> string {
 	db := vm.ctx.db

@@ -524,7 +524,7 @@ call_rt :: proc(vm: ^VM, name: cstring, args: ..f64) -> int {
 // instance. The caller restores the stack.
 @(private)
 push_rt_fn :: proc(vm: ^VM, name: cstring) -> bool {
-	if !vm.papyrus {return false}
+	if vm.reg == nil {return false}
 	L := vm.L
 	lua.getglobal(L, "require")
 	lua.pushstring(L, "skymod.rt")

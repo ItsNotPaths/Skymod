@@ -76,6 +76,7 @@ push_globals :: proc(L: ^lua.State) {lua.getfield(L, lua.REGISTRYINDEX, GLOBALS_
 globals_index :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
+	if vm.ctx.ws == nil || vm.ctx.db == nil {return push_num(L, 0)}
 	g, ok := gamedb.global_by_editor_id(vm.ctx.db, to_string(L, 2))
 	return push_num(L, worldstate.global_value(vm.ctx.ws, vm.ctx.db, g) if ok else 0)
 }

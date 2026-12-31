@@ -65,17 +65,19 @@ count_instructions :: proc "c" (L: ^lua.State, ar: ^lua.Debug) {
 @(private)
 run_handler :: proc(vm: ^VM, L: ^lua.State, class, name: string, nargs, nresults: c.int) -> (ok: bool) {
 	h := &vm.handlers
-	spent, inner := h.spent, h.inner
-	start := now_ms() if h.profiling else 0
+	spent, inner, profiling := h.spent, h.inner, h.profiling
+	start := now_ms() if profiling else 0
 	h.spent, h.inner = 0, 0
 	h.depth += 1
 	ok = lua.pcall(L, nargs, nresults, 0) == 0
 	h.depth -= 1
 	h.spent = spent
-	if h.profiling {
+	if profiling {
 		took := now_ms() - start
-		add_time(h, class, name, took - h.inner)
+		add_time(h, class, name, max(took - h.inner, 0))
 		h.inner = inner + took
+	} else {
+		h.inner = inner
 	}
 	return
 }
@@ -85,6 +87,7 @@ run_handler :: proc(vm: ^VM, L: ^lua.State, class, name: string, nargs, nresults
 rt_run_handler :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
+	if lua.gettop(L) < 3 {return 0}
 	class, name := string(lua.tostring(L, 1)), string(lua.tostring(L, 2)) // on the stack until the end
 	ok := run_handler(vm, L, class, name, lua.gettop(L) - 3, lua.MULTRET)
 	lua.checkstack(L, 1)
@@ -109,7 +112,7 @@ set_profile :: proc(vm: ^VM, on: bool) {vm.handlers.profiling = on}
 // prof_report logs the `top` costliest script handlers over the last `ticks` ticks, and starts over.
 prof_report :: proc(vm: ^VM, ticks, top: int) {
 	h := &vm.handlers
-	if !h.profiling {return}
+	if !h.profiling || ticks <= 0 {return}
 	Entry :: struct {
 		key:        string,
 		using time: Handler_Time,
