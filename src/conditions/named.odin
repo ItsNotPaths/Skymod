@@ -1,0 +1,385 @@
+package conditions
+
+// Named conditions: a registry gives each predicate name a dense index, and a compiler turns CTDA
+// lists and record-store values into flat all/any/not trees. Names are read at load time only.
+
+import "base:runtime"
+import "core:fmt"
+import "core:log"
+import "core:mem"
+import "core:strings"
+import "core:sync"
+import "../formats/esm"
+import "../gamedb"
+import "../recordstore"
+
+// (hole condition-depth :tags (mods records) :sev gap) recordstore.MAX_DEPTH (4) stops a field at {"any":[leaf, leaf]}: a group in a group, or a not in a group, fails to parse as Too_Deep. compile_value takes any depth, so nested groups in a mod file need a higher limit there.
+
+// ── registry ────────────────────────────────────────────────────────────────────────────────────
+
+Pred_ID :: distinct u16 // index into Registry.preds; 0 = unknown
+
+NO_OPCODE :: max(u16)
+
+Predicate :: struct {
+	id:       Pred_ID,
+	opcode:   u16, // NO_OPCODE for a predicate that CTDA does not have
+	name:     string,
+	fn:       Eval, // nil when the engine has no body
+	lua_name: string, // set when Lua answers it; owned
+}
+
+Registry :: struct {
+	allocator: mem.Allocator,
+	preds:     [dynamic]Predicate, // by Pred_ID
+	by_name:   map[string]Pred_ID, // lower-case names; owned
+	by_opcode: [esm.CONDITION_FUNCTION_COUNT]Pred_ID,
+}
+
+make_registry :: proc(allocator := context.allocator) -> ^Registry {
+	reg := new(Registry, allocator)
+	reg.allocator = allocator
+	reg.preds = make([dynamic]Predicate, 0, esm.CONDITION_FUNCTION_COUNT, allocator)
+	reg.by_name = make(map[string]Pred_ID, allocator)
+	append(&reg.preds, Predicate{opcode = NO_OPCODE})
+	for f, i in esm.CONDITION_FUNCTIONS {
+		if f.name != "" {add_predicate(reg, builtin(u16(i)))}
+	}
+	return reg
+}
+
+destroy_registry :: proc(reg: ^Registry) {
+	for p in reg.preds {delete(p.lua_name, reg.allocator)}
+	for name in reg.by_name {delete(name, reg.allocator)}
+	delete(reg.preds)
+	delete(reg.by_name)
+	free(reg, reg.allocator)
+}
+
+@(private = "file")
+shared: struct {
+	once: sync.Once,
+	reg:  ^Registry,
+}
+
+// default_registry holds the built-in predicates for the whole process. It is shared between
+// threads, so register Lua predicates in a registry from make_registry.
+default_registry :: proc() -> ^Registry {
+	sync.once_do(&shared.once, proc() {shared.reg = make_registry(runtime.heap_allocator())})
+	return shared.reg
+}
+
+// register_lua_predicate lets Lua answer `name`. A built-in name keeps its ID, and its engine body
+// wins if it has one.
+register_lua_predicate :: proc(reg: ^Registry, name: string) -> Pred_ID {
+	id, known := pred_by_name(reg, name)
+	if known && (reg.preds[id].fn != nil || reg.preds[id].lua_name != "") {return id}
+	lua_name := strings.clone(name, reg.allocator)
+	if known {
+		reg.preds[id].lua_name = lua_name
+		return id
+	}
+	return add_predicate(reg, {opcode = NO_OPCODE, name = lua_name, lua_name = lua_name})
+}
+
+@(private = "file")
+add_predicate :: proc(reg: ^Registry, p: Predicate) -> Pred_ID {
+	p := p
+	p.id = Pred_ID(len(reg.preds))
+	append(&reg.preds, p)
+	reg.by_name[strings.to_lower(p.name, reg.allocator)] = p.id
+	if p.opcode != NO_OPCODE {reg.by_opcode[p.opcode] = p.id}
+	return p.id
+}
+
+// builtin is the engine's predicate for a CTDA function index.
+@(private)
+builtin :: proc(function: u16) -> Predicate {
+	fn, _ := lookup(function)
+	return {opcode = function, name = esm.condition_function(function).name, fn = fn}
+}
+
+// ── expressions ─────────────────────────────────────────────────────────────────────────────────
+
+Node_Kind :: enum u8 {
+	All, // true when empty
+	Any, // false when empty
+	Not, // one child
+	Leaf,
+}
+
+// Leaf is one condition. `function` is the opcode that plugins see: NO_OPCODE when it has none.
+Leaf :: struct {
+	pred:       Pred_ID,
+	using cond: gamedb.Condition,
+}
+
+Expr_Node :: struct {
+	kind:        Node_Kind,
+	first_child: u32, // the children are nodes[first_child:][:count]
+	count:       u32,
+	leaf:        Leaf,
+}
+
+// Compiled_Expr is a tree with its root at nodes[0]; no nodes means no conditions, which passes.
+// Leaf texts are borrowed: the conditions or the record store must outlive it.
+Compiled_Expr :: struct {
+	nodes: []Expr_Node,
+}
+
+destroy_compiled :: proc(expr: ^Compiled_Expr, allocator := context.allocator) {
+	delete(expr.nodes, allocator)
+	expr^ = {}
+}
+
+// eval_compiled needs the registry that compiled `expr`.
+eval_compiled :: proc(ctx: ^Context, reg: ^Registry, expr: Compiled_Expr) -> bool {
+	return len(expr.nodes) == 0 || eval_node(ctx, reg, expr.nodes, 0)
+}
+
+@(private = "file")
+eval_node :: proc(ctx: ^Context, reg: ^Registry, nodes: []Expr_Node, at: u32) -> bool {
+	n := &nodes[at]
+	switch n.kind {
+	case .All:
+		for i in 0 ..< n.count {eval_node(ctx, reg, nodes, n.first_child + i) or_return}
+		return true
+	case .Any:
+		for i in 0 ..< n.count {
+			if eval_node(ctx, reg, nodes, n.first_child + i) {return true}
+		}
+		return false
+	case .Not:
+		return !eval_node(ctx, reg, nodes, n.first_child)
+	case .Leaf:
+		return test_predicate(ctx, n.leaf.cond, reg.preds[n.leaf.pred])
+	}
+	return true
+}
+
+// put_group makes nodes[at] a group and returns the index of the first of its `count` new children.
+@(private = "file")
+put_group :: proc(nodes: ^[dynamic]Expr_Node, at: int, kind: Node_Kind, count: int) -> int {
+	first := len(nodes)
+	resize(nodes, first + count)
+	nodes[at] = {kind = kind, first_child = u32(first), count = u32(count)}
+	return first
+}
+
+@(private = "file")
+finish :: proc(nodes: ^[dynamic]Expr_Node) -> Compiled_Expr {
+	shrink(nodes)
+	return {nodes[:]}
+}
+
+// ── CTDA lists ──────────────────────────────────────────────────────────────────────────────────
+
+// compile_ctda turns a CTDA list into an `all` of its OR runs. A run of one is a plain leaf, and a
+// list of one run is that run.
+compile_ctda :: proc(reg: ^Registry, conds: []gamedb.Condition, allocator := context.allocator) -> Compiled_Expr {
+	if len(conds) == 0 {return {}}
+	runs := 0
+	for start := 0; start < len(conds); start = run_end(conds, start) {runs += 1}
+
+	nodes := make([dynamic]Expr_Node, 1, 1 + runs + len(conds), allocator)
+	at := 0
+	if runs > 1 {at = put_group(&nodes, 0, .All, runs)}
+	for start := 0; start < len(conds); at += 1 {
+		end := run_end(conds, start)
+		put_run(reg, &nodes, at, conds[start:end])
+		start = end
+	}
+	return finish(&nodes)
+}
+
+// run_end is the index after the OR run at `start`: the flagged conditions and the one that follows.
+@(private = "file")
+run_end :: proc(conds: []gamedb.Condition, start: int) -> int {
+	end := start
+	for end < len(conds) - 1 && (.Or in conds[end].flags) {end += 1}
+	return end + 1
+}
+
+@(private = "file")
+put_run :: proc(reg: ^Registry, nodes: ^[dynamic]Expr_Node, at: int, run: []gamedb.Condition) {
+	first := at if len(run) == 1 else put_group(nodes, at, .Any, len(run))
+	for c, i in run {
+		pred, _ := pred_by_opcode(reg, c.function)
+		leaf := Leaf{pred, c}
+		leaf.flags -= {.Or} // the tree holds the grouping
+		nodes[first + i] = {kind = .Leaf, leaf = leaf}
+	}
+}
+
+// ── record-store values ─────────────────────────────────────────────────────────────────────────
+
+// Form_Resolver turns a record ID in a "param1", "param2", "global" or "ref" string into a form.
+Form_Resolver :: struct {
+	data:    rawptr,
+	resolve: proc(data: rawptr, id: string) -> (Form_ID, bool),
+}
+
+@(private = "file", rodata)
+OP_NAMES := [esm.Condition_Op]string {
+	.Equal          = "==",
+	.NotEqual       = "!=",
+	.Greater        = ">",
+	.GreaterOrEqual = ">=",
+	.Less           = "<",
+	.LessOrEqual    = "<=",
+}
+
+@(private = "file", rodata)
+RUN_ON_NAMES := [esm.Condition_Run_On]string {
+	.Subject      = "subject",
+	.Target       = "target",
+	.Reference    = "reference",
+	.CombatTarget = "combat_target",
+	.LinkedRef    = "linked_ref",
+	.QuestAlias   = "quest_alias",
+	.PackageData  = "package_data",
+	.EventData    = "event_data",
+}
+
+@(private = "file")
+Compiler :: struct {
+	reg:      ^Registry,
+	resolver: Form_Resolver,
+	nodes:    [dynamic]Expr_Node,
+}
+
+// compile_value compiles {"all":[...]}, {"any":[...]}, {"not":x}, a leaf, or a list (an `all`).
+// A leaf needs "pred"; without "op" and "value" it tests `== 1`. An unknown predicate passes.
+// The error is "" on success, and otherwise lives in the temp allocator.
+compile_value :: proc(
+	reg: ^Registry,
+	val: recordstore.Value,
+	resolver: Form_Resolver = {},
+	allocator := context.allocator,
+) -> (
+	expr: Compiled_Expr,
+	err: string,
+) {
+	if val == nil {return} // the record has no such field
+	c := Compiler{reg, resolver, make([dynamic]Expr_Node, 1, allocator)}
+	err = put_value(&c, 0, val)
+	if err != "" {
+		delete(c.nodes)
+		return
+	}
+	return finish(&c.nodes), ""
+}
+
+@(private = "file")
+put_value :: proc(c: ^Compiler, at: int, val: recordstore.Value) -> (err: string) {
+	#partial switch v in val {
+	case []recordstore.Value:
+		return put_children(c, at, .All, v)
+	case []recordstore.KV:
+		if len(v) != 1 {return put_leaf(c, at, v)}
+		switch v[0].key {
+		case "all", "any":
+			items, ok := recordstore.as_array(v[0].val)
+			if !ok {return fmt.tprintf("%q needs a list", v[0].key)}
+			return put_children(c, at, .All if v[0].key == "all" else .Any, items)
+		case "not":
+			return put_children(c, at, .Not, {v[0].val})
+		}
+		return put_leaf(c, at, v)
+	}
+	return "a condition must be an object or a list"
+}
+
+@(private = "file")
+put_children :: proc(c: ^Compiler, at: int, kind: Node_Kind, items: []recordstore.Value) -> (err: string) {
+	first := put_group(&c.nodes, at, kind, len(items))
+	for item, i in items {
+		err = put_value(c, first + i, item)
+		if err != "" {return}
+	}
+	return
+}
+
+@(private = "file")
+put_leaf :: proc(c: ^Compiler, at: int, object: []recordstore.KV) -> (err: string) {
+	name: string
+	leaf := Leaf{cond = {function = NO_OPCODE, value = 1, param3 = -1}}
+	for pair in object {
+		ok: bool
+		switch pair.key {
+		case "pred":
+			name, ok = recordstore.as_string(pair.val)
+		case "op":
+			leaf.op, ok = read_enum(&OP_NAMES, pair.val)
+		case "value":
+			value: f64
+			value, ok = recordstore.as_float(pair.val)
+			leaf.value = f32(value)
+		case "global":
+			leaf.global, ok = read_form(c.resolver, pair.val)
+			leaf.flags += {.Use_Global}
+		case "run_on":
+			leaf.run_on, ok = read_enum(&RUN_ON_NAMES, pair.val)
+		case "ref":
+			leaf.reference, ok = read_form(c.resolver, pair.val)
+		case "param1":
+			leaf.param1, ok = read_form(c.resolver, pair.val)
+		case "param2":
+			leaf.param2, ok = read_form(c.resolver, pair.val)
+		case "param3":
+			param: i64
+			param, ok = recordstore.as_int(pair.val)
+			leaf.param3 = i32(param)
+		case "text":
+			leaf.text, ok = recordstore.as_string(pair.val)
+		case "swap":
+			ok = read_flag(&leaf.flags, .Swap, pair.val)
+		case "use_aliases":
+			ok = read_flag(&leaf.flags, .Use_Aliases, pair.val)
+		case "use_pack_data":
+			ok = read_flag(&leaf.flags, .Use_Pack_Data, pair.val)
+		case:
+			return fmt.tprintf("unknown condition key %q", pair.key)
+		}
+		if !ok {return fmt.tprintf("bad %q: %v", pair.key, pair.val)}
+	}
+	if name == "" {return `a condition needs a "pred"`}
+
+	known: bool
+	leaf.pred, known = pred_by_name(c.reg, name)
+	if known {
+		leaf.function = c.reg.preds[leaf.pred].opcode
+	} else {
+		log.warnf("condition: no predicate %q — treating it as true", name)
+	}
+	c.nodes[at] = {kind = .Leaf, leaf = leaf}
+	return
+}
+
+@(private = "file")
+read_enum :: proc(names: ^[$E]string, val: recordstore.Value) -> (e: E, ok: bool) {
+	text := recordstore.as_string(val) or_return
+	for name, member in names {
+		if name == text {return member, true}
+	}
+	return
+}
+
+@(private = "file")
+read_flag :: proc(flags: ^esm.Condition_Flags, flag: esm.Condition_Flag, val: recordstore.Value) -> bool {
+	on := recordstore.as_bool(val) or_return
+	if on {flags^ += {flag}}
+	return true
+}
+
+// read_form reads a number as it is, and a string as a record ID.
+@(private = "file")
+read_form :: proc(r: Form_Resolver, val: recordstore.Value) -> (form: Form_ID, ok: bool) {
+	#partial switch v in val {
+	case i64:
+		return Form_ID(v), true
+	case string:
+		if r.resolve != nil {return r.resolve(r.data, v)}
+	}
+	return
+}

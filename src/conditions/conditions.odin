@@ -32,6 +32,7 @@ Context :: struct {
 	pack:       Form_ID, // the package that owns the conditions: package data parameters read it
 	event:      ^worldstate.Story_Event, // the story event being run: run-on Event Data reads it
 	quest_vars: Quest_Vars,
+	lua_pred:   Lua_Pred_Hook,
 	// warned guards the log-once for unimplemented functions, exactly as the native registry does.
 	// Optional: nil simply means do not log. The caller owns it.
 	warned:     ^map[u16]bool,
@@ -44,8 +45,13 @@ Quest_Vars :: struct {
 	read: proc(data: rawptr, quest: Form_ID, name: string) -> (f32, bool),
 }
 
-// (hole named-conditions :tags (arch records query dialogue quest ai) :sev struct) replace numeric CTDA opcodes with named predicates in record-store, preserving all 8 run_on targets, alias/package/event parameters and real boolean grouping (all/any/not). Compile at load time to dense Odin function-pointer tables for hot dialogue and AI paths (83,759 Skyrim conditions), with optional Lua predicates and a name/id bridge for skymod_conditions (mydocs/engine-refactor.md).
-// (hole condition-groups :tags (mods quest) :sev wish :needs (named-conditions)) a mod can only write a condition list the CK way (OR runs bind tighter than AND, no parentheses), so (A AND B) OR (C AND D) must be expanded into AND-ed OR blocks; a mod-authored expression with real grouping could compile to this evaluator.
+// Lua_Pred_Hook answers the predicates that register_lua_predicate added; `eval` is nil where no Lua
+// VM runs.
+Lua_Pred_Hook :: struct {
+	data: rawptr,
+	eval: proc(data: rawptr, name: string, on: Form_ID, param1, param2: u64, param3: i32, text: string) -> (f32, bool),
+}
+
 // all evaluates a condition list the way the format defines it: an AND, with runs of OR.
 //
 // A condition whose Or flag is set is joined to the FOLLOWING one as an OR, so consecutive
@@ -67,10 +73,16 @@ all :: proc(ctx: ^Context, conds: []gamedb.Condition) -> bool {
 	return true
 }
 
-// test evaluates ONE condition: resolve which object it runs on, ask the function, compare.
+// test evaluates ONE condition.
 test :: proc(ctx: ^Context, c: gamedb.Condition) -> bool {
+	return test_predicate(ctx, c, builtin(c.function))
+}
+
+// test_predicate resolves which object the condition runs on, asks the predicate, and compares.
+@(private)
+test_predicate :: proc(ctx: ^Context, c: gamedb.Condition, p: Predicate) -> bool {
 	if ctx.ws == nil || ctx.db == nil {
-		warn_once(ctx, c.function)
+		warn_once(ctx, c.function, p)
 		return true // never hide content over a question we cannot answer
 	}
 	ctx.subject, ctx.target = worldstate.resolve(ctx.ws, ctx.subject), worldstate.resolve(ctx.ws, ctx.target)
@@ -79,9 +91,9 @@ test :: proc(ctx: ^Context, c: gamedb.Condition) -> bool {
 	if !known_on {
 		return true
 	}
-	got, answered := ask(ctx, c, on)
+	got, answered := ask(ctx, c, p, on)
 	if !answered {
-		warn_once(ctx, c.function)
+		warn_once(ctx, c.function, p)
 		return true
 	}
 	value := c.value
@@ -94,7 +106,7 @@ test :: proc(ctx: ^Context, c: gamedb.Condition) -> bool {
 // formula_call answers a condition function that an effect formula calls (worldstate.condition_call).
 formula_call :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, c: gamedb.Condition, subject, target: Form_ID) -> f32 {
 	ctx := Context{db = db, ws = ws, subject = worldstate.resolve(ws, subject), target = worldstate.resolve(ws, target)}
-	v, _ := ask(&ctx, c, ctx.subject)
+	v, _ := ask(&ctx, c, builtin(c.function), ctx.subject)
 	return v
 }
 
@@ -189,10 +201,12 @@ event_form :: proc(e: ^worldstate.Story_Event, member: i32) -> (Form_ID, bool) {
 }
 
 @(private)
-warn_once :: proc(ctx: ^Context, function: u16) {
-	if ctx.warned == nil || ctx.warned^[function] {
+warn_once :: proc(ctx: ^Context, function: u16, p: Predicate) {
+	// A predicate with no opcode counts down from the top, clear of the opcodes.
+	key := function if function != NO_OPCODE else NO_OPCODE - u16(p.id)
+	if ctx.warned == nil || ctx.warned^[key] {
 		return
 	}
-	ctx.warned^[function] = true
-	log.infof("condition: %s (%d) not implemented — treating it as true", esm.condition_function(function).name, function)
+	ctx.warned^[key] = true
+	log.infof("condition: %s (%d) not implemented — treating it as true", p.name, function)
 }
