@@ -102,11 +102,11 @@ set_spell_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Spell_Def_Src) -> (
 	set_tags(ws, form, src.tags)
 	db.form_kinds[form] = .Spell // Spell.Cast and `as Spell` reach it
 
-	if old, ok := &ws.spell_defs[form]; ok {
+	if old, ok := &ws.content.spell_defs[form]; ok {
 		free_spell_def(old)
 		old^ = d
 	} else {
-		ws.spell_defs[form] = d
+		ws.content.spell_defs[form] = d
 	}
 	return form, true
 }
@@ -169,15 +169,15 @@ Spell_View :: struct {
 }
 
 spell_view :: proc(ws: ^World_State, db: ^gamedb.DB, spell: Form_ID) -> (v: Spell_View, ok: bool) {
-	if d, has := ws.spell_defs[spell]; has {
+	if d, has := ws.content.spell_defs[spell]; has {
 		return {castable = true, self = d.self, cost = d.cost, entries = entry_refs(d.entries[:]), defined = true}, true
 	}
-	if d, has := ws.power_defs[spell]; has { // Spell.Cast: its first word, with no cooldown
+	if d, has := ws.content.power_defs[spell]; has { // Spell.Cast: its first word, with no cooldown
 		entries := entry_refs(d.words[0].entries[:]) if len(d.words) > 0 else nil
 		return {self = d.shape == "self", entries = entries, defined = true}, true
 	}
 	sp := gamedb.spell_of(db, spell) or_return
-	if _, effect := ws.effect_defs[spell]; effect && sp.info.type == .Ability { // a translated ability is one effect
+	if _, effect := ws.content.effect_defs[spell]; effect && sp.info.type == .Ability { // a translated ability is one effect
 		entries := make([]gamedb.Magic_Effect_Ref, 1, context.temp_allocator)
 		entries[0] = {effect = spell, magnitude = 1}
 		return {passive = true, self = true, entries = entries, defined = true}, true

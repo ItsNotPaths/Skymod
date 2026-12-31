@@ -30,7 +30,7 @@ FORMULAS := [Formula_Name]Formula_Def {
 
 // calc evaluates a named formula; `values` follow its variables.
 calc :: proc(ws: ^World_State, name: Formula_Name, values: ..f64) -> f64 {
-	return formula.eval(ws.formulas[name], values)
+	return formula.eval(ws.content.formulas[name], values)
 }
 
 // set_formula replaces a named formula; on a bad name or source it warns and keeps the old one.
@@ -40,16 +40,16 @@ set_formula :: proc(ws: ^World_State, name: Formula_Name, src: string) -> bool {
 		log.warnf("script: formula %v %q: %s (variables %v)", name, src, err, FORMULAS[name].vars)
 		return false
 	}
-	formula.destroy(&ws.formulas[name])
-	ws.formulas[name] = f
+	formula.destroy(&ws.content.formulas[name])
+	ws.content.formulas[name] = f
 	return true
 }
 
 @(private)
-init_formulas :: proc(o: ^Overlay) {
+init_formulas :: proc(c: ^Content_DB) {
 	for def, name in FORMULAS {
 		f, err := formula.compile(def.default, def.vars)
 		assert(err == "", "a default formula does not compile")
-		o.formulas[name] = f
+		c.formulas[name] = f
 	}
 }

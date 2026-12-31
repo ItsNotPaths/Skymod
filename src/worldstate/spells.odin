@@ -17,7 +17,7 @@ REMOVED :: -1
 spell_list :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID) -> []Form_ID {
 	seeded := make([dynamic]Form_ID, context.temp_allocator)
 	for src in gamedb.spell_sources(db, record_of(ws, actor), actor_pick(ws, db, actor)) {
-		edits, _ := ws.spell_seeds[src.owner]
+		edits, _ := ws.content.spell_seeds[src.owner]
 		append(&seeded, ..with_delta(rolled_spells(ws, db, actor, src.spells), edits))
 	}
 	for a in holder_aliases(ws, db, actor) {append(&seeded, ..a.spells)}
@@ -27,7 +27,7 @@ spell_list :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID) -> []Form_I
 
 // seed_spell is rt.seed_spell / rt.unseed_spell: GIVEN or REMOVED on a race's or an NPC_'s list.
 seed_spell :: proc(ws: ^World_State, owner, spell: Form_ID, change: i32) {
-	delta_upsert(&ws.spell_seeds, owner)[spell] = change
+	delta_upsert(&ws.content.spell_seeds, owner)[spell] = change
 }
 
 has_spell :: proc(ws: ^World_State, db: ^gamedb.DB, actor, spell: Form_ID) -> bool {

@@ -329,13 +329,19 @@ go_wide :: proc(ws: ^World_State, offender, faction: Form_ID, b: Bounty) {
 	for k in covered {delete_key(&ws.known_bounties, k)}
 }
 
+@(private)
+clear_crime_members :: proc(s: ^Sim_Session) {
+	for _, m in s.crime_members {delete(m)}
+	clear(&s.crime_members)
+	s.crime_members_built = 0
+}
+
 // crime_census counts the living members and guards of a crime faction. The member list is
 // built once from every placed and created actor and every actor a script gave a crime faction,
 // and again after a SetCrimeFaction.
 crime_census :: proc(ws: ^World_State, db: ^gamedb.DB, faction: Form_ID) -> (living, guards: int) {
 	if ws.crime_members_built != len(ws.created) + 1 {
-		for _, m in ws.crime_members {delete(m)}
-		clear(&ws.crime_members)
+		clear_crime_members(ws)
 		add :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID) {
 			f := ws.crime_factions[actor] or_else gamedb.actor_crime_faction(db, record_of(ws, actor)) // no leveled roll for a census
 			if f == 0 {return}

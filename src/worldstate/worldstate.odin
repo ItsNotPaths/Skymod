@@ -1,6 +1,6 @@
 package worldstate
 
-// World-state overlay (ROADMAP Phase 3c — the keystone; design in mydocs/saves.md §4.1). The
+// World-state overlay, Save_State (ROADMAP Phase 3c — the keystone; design in mydocs/saves.md §4.1). The
 // MUTABLE, authoritative in-RAM world-delta layer that sits BETWEEN the immutable `gamedb`
 // baseline and the transient `world.Scene`. `gamedb` says where the ESM placed every ref; the
 // overlay stores only DIVERGENCE from that baseline (sparse — a fresh game has zero deltas and a
@@ -11,31 +11,31 @@ package worldstate
 // As of Phase 4b the overlay carries every §4.1 category: the per-ref deltas (moved/scaled/
 // disabled/open/locked/dead/deleted), created refs, and the coarse stores (globals, quests,
 // inventories, actor values, factions, relationships, player). Inventory divergence lives in
-// its own `inventories` store rather than a Ref_Field — see World_State below.
+// its own `inventories` store rather than a Ref_Field — see Save_State below.
 //
 // Files: refs (per-ref deltas, created refs), quests, actors (inventory, AVs, factions,
-// relationships, perks), scripts (script-runtime state), save ((de)serialises the Overlay).
+// relationships, perks), scripts (script-runtime state), save ((de)serialises Save_State),
+// content_db (what mods define: the *_defs files, formulas, leveling, tags).
 
 import "core:fmt"
 import "../actorstate"
 import "../formid"
-import "../formula"
 import "../gamedb"
 
 // Form_ID is the global form handle (= gamedb.Form_ID = u64): (slot<<32)|local.
 Form_ID :: u64
 
-// World_State is the overlay a save holds plus the session state a load leaves alone.
-// (hole state-split :tags (arch save world threading) :sev struct) split World_State into three distinct stores: layered Content_DB (read/write in CK, read-only in game), pure sparse Save_State (only runtime divergence plus auto-saved script instance state), and transient Sim_Session (tick queues, resident chunks, live bodies, UI snapshots). Moves runtime content defs (effect_defs, spell_defs, power_defs, item_defs, mod_avs, formulas, level_choices) out of the save overlay (mydocs/engine-refactor.md).
+// World_State joins the three stores. `content` is not `using`, so each read of a definition says so.
 World_State :: struct {
-	using overlay: Overlay,
-	using runtime: Runtime,
+	content:    Content_DB,  // what the mods define (content_db.odin)
+	using save: Save_State,  // what diverges from a fresh game
+	using sim:  Sim_Session, // queues and caches of live play
 }
 
-// Overlay is what diverges from a fresh game (§4.1), and the indexes rebuilt from it: a sparse
+// Save_State is what a .skysave holds (§4.1), and the indexes rebuilt from it: a sparse
 // FormID→delta map + per-cell index (patches to EXISTING ESM refs), the created-ref space, the
 // coarse stores and the player. A new game is all zero; a load replaces it whole.
-Overlay :: struct {
+Save_State :: struct {
 	player:          Form_ID,                      // the actor the player controls: what formid.PLAYER (0x14) means
 	ref_deltas:      map[Form_ID]Ref_Delta,       // FormID -> delta (the ChangeForm-equivalent table)
 	by_cell:         map[Form_ID][dynamic]Form_ID,     // CellFormID -> FormIDs with deltas (patch index)
@@ -46,7 +46,6 @@ Overlay :: struct {
 	quests:          map[Form_ID]Quest_State,      // QUST FormID -> its runtime state (stages/objectives/run-state)
 	inventories:     Deltas,                       // owner FormID -> (item FormID -> count delta from baseline)
 	spells:          Deltas,                       // actor -> (spell or shout -> GIVEN / REMOVED against its records' list)
-	spell_seeds:     Deltas,                       // RACE or NPC_ -> (spell -> GIVEN / REMOVED): rt.seed_spell (not saved; OnGameLoaded rebuilds it)
 	rolled:          map[Form_ID][dynamic]gamedb.Content_Entry, // owner -> its starting contents with leveled entries rolled
 	zone_levels:     map[Form_ID]i32,              // ECZN -> the level it took on the first ask
 	actor_picks:     map[Form_ID]Form_ID,          // leveled actor ref -> the NPC_ its LVLN rolled (0 = none)
@@ -56,14 +55,10 @@ Overlay :: struct {
 	units_of:        map[Form_ID][dynamic]Form_ID, // holder -> the units it has (not saved; rebuilt)
 	equipment:       map[Form_ID]Equipment,        // actor -> what it wears and holds; absent = not read yet
 	zone_ranges:     map[Form_ID][2]i32,           // ECZN -> the min and max level a script set
-	formulas:        [Formula_Name]formula.Formula, // the named formulas, mods' replacements included (not saved)
-	stolen_marks:    map[Form_ID]bool,             // item -> whether a theft marks it, over the value rule: gold false, and mods' (ownership.odin; not saved)
-	level_choices:   map[string]Level_Choice,      // level-up choice name -> its changes (not saved; defaults + mods)
 	levels:          map[Form_ID]Level_State,      // actor -> its leveling: level, XP, perk points
 	level_listeners: map[Form_ID]bool,             // forms registered for OnLevelUp
 	zone_listeners:  map[Form_ID]bool,             // forms registered for OnZoneLevelSet
-	actor_values:    map[Form_ID]map[string]Actor_Value, // actor -> AV name -> its parts
-	mod_avs:         map[string]Mod_AV,            // lower-case name -> a mod AV this game created (not saved; OnGameLoaded rebuilds it)
+	actor_values:    map[Form_ID]map[string]Actor_Value, // actor -> AV name (owned) -> its parts
 	pending_avs:     [dynamic]Saved_AV,            // loaded values of names no mod has created yet (not saved)
 	factions:        map[Form_ID]map[Form_ID]i32,  // actor FormID -> (faction FormID -> rank); presence = membership
 	relationships:   map[Form_ID]map[Form_ID]i32,  // actor FormID -> (other actor FormID -> relationship rank)
@@ -89,11 +84,9 @@ Overlay :: struct {
 	clock:           Game_Clock,               // game time (clock.odin)
 	difficulty:      Difficulty,               // the game difficulty, saved with the game
 	weather:         Weather_State,            // the weather in force (weather.odin)
-	weathers_offered: [dynamic]Form_ID,        // what the player's place offers, regions first (FindWeather; not saved)
 	cells:           map[Form_ID]Cell_State,       // cell -> its reset clock (reset.odin); absent = no reset pending
 	cleared:         Form_Set,                     // locations cleared (Location.SetCleared)
 	books_read:      Form_Set,                     // skill books the player has read (each teaches once)
-	drops:           u32,                          // items dropped so far, which spreads them round the dropper (not saved)
 	words:           Deltas,                       // actor -> word of power -> WORD_TAUGHT | WORD_UNLOCKED
 	beast_form:      bool,                         // Game.SetBeastForm: the player is a werewolf or vampire lord now
 	camera:          Camera,                       // the player's point of view (camera.odin)
@@ -131,10 +124,6 @@ Overlay :: struct {
 	known_bounties:  map[[2]Form_ID]Known_Bounty,  // {knower, offender} -> a bounty only the knower holds (crime.odin)
 	victim_waits:    [dynamic]Victim_Wait,         // victims about to turn witness (crime.odin)
 	jailed:          map[Form_ID]Jailed,           // actors serving a sentence (crime.odin)
-	jail_orders:     [dynamic]Jail_Order,          // moves into and out of jail for the app; not saved
-	crime_members:   map[Form_ID][dynamic]Form_ID, // crime faction -> the actors in it; a cache, not saved (crime_census)
-	spread_in:       f32,                          // seconds to the next bounty spread; not saved
-	crime_members_built: int,                      // len(created) + 1 when crime_members was built; 0 = stale
 	unreported:      Form_Set,                     // offenders whose crimes nobody reports (SetPlayerReportCrime)
 	killers:         map[Form_ID]Form_ID,          // dead actor -> Actor.Kill's akKiller
 	display_names:   map[Form_ID]string,           // ref -> the name an alias gave it (owned)
@@ -144,8 +133,8 @@ Overlay :: struct {
 	awareness:       map[[2]Form_ID]Awareness,     // {viewer, target} -> what the viewer knows of it (awareness.odin)
 }
 
-// Runtime is per-session state: queues the tick drains and the attached cells. Never saved.
-Runtime :: struct {
+// Sim_Session is live play: queues the tick drains, caches and the attached cells. Never saved.
+Sim_Session :: struct {
 	next_visual:     u32, // the last visual handle; a load does not reset it, so a handle is never reused
 	// Deferred scene-apply queue (mydocs/script-runtime-decisions.md §3): writers that DON'T touch the
 	// live scene themselves (script natives) append the form they changed here; the app drains it at
@@ -199,26 +188,27 @@ Runtime :: struct {
 	notes:           [dynamic]Note,         // notifications, oldest first (hud.odin); not saved
 	foe:             Foe,                   // the actor the player last hit (hud.odin); not saved
 	noises:          [dynamic]Noise,        // sounds since detection last listened (awareness.odin); not saved
-	asks:            [dynamic]Ask,          // message boxes asked for, oldest first (asks.odin); not saved
-	answers:         map[Form_ID]i32,       // message -> the button picked on its last box; not saved
 	ai:              AI_Link,               // script asks of the AI, and what it publishes
 	regen:           Regen_Turns,           // whose turn it is to regenerate outside the loaded cells (av_regen)
-	in_triggers:     map[[2]Form_ID]bool,   // {trigger volume, actor inside it} (script tick_triggers)
-	zone_waits:      map[[2]Form_ID]f32,    // {zone, actor inside it} -> seconds until the zone casts on it again; not saved
-	effect_classes:  map[string]Effect_Class, // script class (lower case) -> its __effect formulas, compiled when it loads
-	effect_terms:    map[Form_ID][]Effect_Term, // MGEF -> its classes' terms, until a class loads (effects.odin)
-	effect_defs:     map[Form_ID]Effect_Def,   // form -> the effect content defined (effect_defs.odin)
 	hooks:           Hooks,                    // landing and cost hooks; the VM sets them
-	spell_defs:      map[Form_ID]Spell_Def,    // form -> the spell content defined (spell_defs.odin)
-	power_defs:      map[Form_ID]Power_Def,    // form -> the power or shout content defined (power_defs.odin)
-	item_defs:       map[Form_ID]Item_Def,     // item -> what content says using it does (item_defs.odin)
-	tags:            map[Form_ID][]string,     // form -> the tags content gave it (tags.odin)
 	summing:         [dynamic]AV_Sum,          // the actor values av_live is summing, innermost last
 	loop_warned:     map[string]bool,          // actor values whose read loop was warned about (av_live)
 	// The cells attached to the player's scene (the active scene's full-detail cells; the warm
 	// exterior kept behind an interior does not count), each with its scripted refs. The tick's
 	// transition step keeps it; Is3DLoaded reads it.
 	attached:        map[Form_ID][dynamic]Form_ID,
+
+	// True only of the loaded game: a load clears these (clear_sim_caches).
+	asks:            [dynamic]Ask,          // message boxes asked for, oldest first (asks.odin)
+	answers:         map[Form_ID]i32,       // message -> the button picked on its last box
+	in_triggers:     map[[2]Form_ID]bool,   // {trigger volume, actor inside it} (script tick_triggers)
+	zone_waits:      map[[2]Form_ID]f32,    // {zone, actor inside it} -> seconds until the zone casts on it again
+	weathers_offered: [dynamic]Form_ID,        // what the player's place offers, regions first (FindWeather)
+	drops:           u32,                          // items dropped so far, which spreads them round the dropper
+	jail_orders:     [dynamic]Jail_Order,          // moves into and out of jail for the app
+	crime_members:   map[Form_ID][dynamic]Form_ID, // crime faction -> the actors in it; a cache (crime_census)
+	spread_in:       f32,                          // seconds to the next bounty spread
+	crime_members_built: int,                      // len(created) + 1 when crime_members was built; 0 = stale
 }
 
 // sim_depth counts the sim contexts this thread is inside: the sim thread's life, a park, setup.
@@ -256,111 +246,121 @@ set_difficulty :: proc(ws: ^World_State, d: Difficulty) {
 }
 
 init :: proc(ws: ^World_State) {
-	init_overlay(&ws.overlay)
-	ws.scene_dirty = make([dynamic]Form_ID)
-	ws.activations = make([dynamic]Activation)
-	ws.fires = make([dynamic]Fire)
-	ws.swings = make([dynamic]Swing)
-	ws.launches = make([dynamic]Spell_Launch)
-	ws.critical = make(map[Form_ID]Critical)
-	ws.destruction_changes = make([dynamic]Destruction_Change)
-	ws.item_moves = make([dynamic]Item_Move)
-	ws.new_refs = make([dynamic]Form_ID)
-	ws.gone_refs = make([dynamic]Form_ID)
-	ws.refiles = make([dynamic]Refile)
-	ws.reset_refs = make([dynamic]Form_ID)
-	ws.reset_quests = make([dynamic]Form_ID)
-	ws.rebuild_cells = make([dynamic]Form_ID)
-	ws.new_effects = make([dynamic]Form_ID)
-	ws.ended_effects = make([dynamic]Form_ID)
-	ws.attached = make(map[Form_ID][dynamic]Form_ID)
-	ws.zone_level_sets = make([dynamic]Form_ID)
-	ws.equip_changes = make([dynamic]Equip_Change)
-	ws.level_ups = make([dynamic]Level_Up)
-	ws.deaths = make([dynamic]Death)
-	ws.hits = make([dynamic]Hit)
-	ws.casts = make([dynamic]Spell_Cast)
-	ws.struck = make(map[Form_ID]Form_ID)
-	ws.pushes = make(map[Form_ID][2]f32)
-	ws.alarmed = make(map[Form_ID]Form_ID)
-	ws.trespass_warnings = make(map[[2]Form_ID]Trespass_Warning)
-	ws.arresting = make(map[Form_ID]Form_ID)
-	ws.story_events = make([dynamic]Story_Event)
-	ws.barks = make([dynamic]Bark)
-	ws.noises = make([dynamic]Noise)
-	ws.story_quests = make([dynamic]Form_ID)
-	ws.quest_steps = make([dynamic]Quest_Step)
-	ws.info_runs = make([dynamic]Info_Run)
-	ws.effect_classes = make(map[string]Effect_Class)
-	ws.effect_terms = make(map[Form_ID][]Effect_Term)
+	init_content(&ws.content)
+	init_save(&ws.save)
+	init_sim(&ws.sim)
+}
+
+init_sim :: proc(s: ^Sim_Session) {
+	s.scene_dirty = make([dynamic]Form_ID)
+	s.activations = make([dynamic]Activation)
+	s.fires = make([dynamic]Fire)
+	s.swings = make([dynamic]Swing)
+	s.launches = make([dynamic]Spell_Launch)
+	s.critical = make(map[Form_ID]Critical)
+	s.destruction_changes = make([dynamic]Destruction_Change)
+	s.item_moves = make([dynamic]Item_Move)
+	s.new_refs = make([dynamic]Form_ID)
+	s.gone_refs = make([dynamic]Form_ID)
+	s.refiles = make([dynamic]Refile)
+	s.reset_refs = make([dynamic]Form_ID)
+	s.reset_quests = make([dynamic]Form_ID)
+	s.rebuild_cells = make([dynamic]Form_ID)
+	s.new_effects = make([dynamic]Form_ID)
+	s.ended_effects = make([dynamic]Form_ID)
+	s.attached = make(map[Form_ID][dynamic]Form_ID)
+	s.zone_level_sets = make([dynamic]Form_ID)
+	s.equip_changes = make([dynamic]Equip_Change)
+	s.level_ups = make([dynamic]Level_Up)
+	s.deaths = make([dynamic]Death)
+	s.hits = make([dynamic]Hit)
+	s.casts = make([dynamic]Spell_Cast)
+	s.struck = make(map[Form_ID]Form_ID)
+	s.pushes = make(map[Form_ID][2]f32)
+	s.alarmed = make(map[Form_ID]Form_ID)
+	s.trespass_warnings = make(map[[2]Form_ID]Trespass_Warning)
+	s.arresting = make(map[Form_ID]Form_ID)
+	s.story_events = make([dynamic]Story_Event)
+	s.barks = make([dynamic]Bark)
+	s.noises = make([dynamic]Noise)
+	s.story_quests = make([dynamic]Form_ID)
+	s.quest_steps = make([dynamic]Quest_Step)
+	s.info_runs = make([dynamic]Info_Run)
 }
 
 destroy :: proc(ws: ^World_State) {
-	destroy_overlay(&ws.overlay)
-	delete(ws.scene_dirty)
-	delete(ws.activations)
-	delete(ws.fires)
-	delete(ws.swings)
-	delete(ws.launches)
-	delete(ws.critical)
-	delete(ws.destruction_changes)
-	delete(ws.item_moves)
-	delete(ws.new_refs)
-	delete(ws.gone_refs)
-	delete(ws.refiles)
-	delete(ws.reset_refs)
-	delete(ws.reset_quests)
-	delete(ws.rebuild_cells)
-	delete(ws.new_effects)
-	delete(ws.ended_effects)
-	delete(ws.zone_level_sets)
-	delete(ws.equip_changes)
-	for l in ws.level_ups {delete(l.choice)}
-	delete(ws.level_ups)
-	delete(ws.deaths)
-	delete(ws.hits)
-	delete(ws.casts)
-	delete(ws.struck)
-	delete(ws.pushes)
-	delete(ws.alarmed)
-	delete(ws.trespass_warnings)
-	delete(ws.arresting)
-	delete(ws.in_triggers)
-	delete(ws.zone_waits)
-	delete(ws.story_events)
-	delete(ws.barks)
-	destroy_notes(ws)
-	delete(ws.noises)
-	delete(ws.asks)
-	delete(ws.answers)
-	destroy_ai_link(&ws.ai)
-	delete(ws.story_quests)
-	delete(ws.quest_steps)
-	delete(ws.info_runs)
-	for k, &c in ws.effect_classes {
-		delete(k)
-		free_effect_class(&c)
-	}
-	delete(ws.effect_classes)
-	forget_effect_terms(ws)
-	delete(ws.effect_terms)
-	delete(ws.summing)
-	delete(ws.loop_warned)
-	for _, d in ws.item_defs {delete(d.entries)}
-	delete(ws.item_defs)
-	for _, &d in ws.power_defs {free_power_def(&d)}
-	delete(ws.power_defs)
-	for _, &d in ws.spell_defs {free_spell_def(&d)}
-	delete(ws.spell_defs)
-	for _, &d in ws.effect_defs {free_effect_def(ws, &d)}
-	delete(ws.effect_defs)
-	for _, t in ws.tags {free_tags(t)}
-	delete(ws.tags)
-	for _, &refs in ws.attached {
+	destroy_content(&ws.content, &ws.hooks)
+	destroy_save(&ws.save)
+	destroy_sim(&ws.sim)
+}
+
+destroy_sim :: proc(s: ^Sim_Session) {
+	clear_sim_caches(s)
+	delete(s.asks)
+	delete(s.answers)
+	delete(s.in_triggers)
+	delete(s.zone_waits)
+	delete(s.weathers_offered)
+	delete(s.jail_orders)
+	delete(s.crime_members)
+	delete(s.scene_dirty)
+	delete(s.activations)
+	delete(s.fires)
+	delete(s.swings)
+	delete(s.launches)
+	delete(s.critical)
+	delete(s.destruction_changes)
+	delete(s.item_moves)
+	delete(s.new_refs)
+	delete(s.gone_refs)
+	delete(s.refiles)
+	delete(s.reset_refs)
+	delete(s.reset_quests)
+	delete(s.rebuild_cells)
+	delete(s.new_effects)
+	delete(s.ended_effects)
+	delete(s.zone_level_sets)
+	delete(s.equip_changes)
+	for l in s.level_ups {delete(l.choice)}
+	delete(s.level_ups)
+	delete(s.deaths)
+	delete(s.hits)
+	delete(s.casts)
+	delete(s.struck)
+	delete(s.pushes)
+	delete(s.alarmed)
+	delete(s.trespass_warnings)
+	delete(s.arresting)
+	delete(s.story_events)
+	delete(s.barks)
+	destroy_notes(s)
+	delete(s.noises)
+	destroy_ai_link(&s.ai)
+	delete(s.story_quests)
+	delete(s.quest_steps)
+	delete(s.info_runs)
+	delete(s.summing)
+	for av in s.loop_warned {delete(av)}
+	delete(s.loop_warned)
+	for _, &refs in s.attached {
 		delete(refs)
 	}
-	delete(ws.attached)
-	ws^ = {}
+	delete(s.attached)
+	s^ = {}
+}
+
+// clear_sim_caches drops what was true only of the game a load replaces. The VM's hooks stay, and
+// next_visual, so no visual handle repeats.
+clear_sim_caches :: proc(s: ^Sim_Session) {
+	clear(&s.asks)
+	clear(&s.answers)
+	clear(&s.in_triggers)
+	clear(&s.zone_waits)
+	clear(&s.weathers_offered)
+	clear(&s.jail_orders)
+	clear_crime_members(s)
+	s.spread_in = 0
+	s.drops = 0
 }
 
 // resolve turns PlayerRef (0x14) into the actor the player controls; every other form stays.
@@ -368,226 +368,210 @@ resolve :: proc(ws: ^World_State, form: Form_ID) -> Form_ID {
 	return ws.player if form == formid.PLAYER else form
 }
 
-init_overlay :: proc(o: ^Overlay) {
-	o.ref_deltas = make(map[Form_ID]Ref_Delta)
-	o.by_cell = make(map[Form_ID][dynamic]Form_ID)
-	o.created = make(map[Form_ID]Created_Ref)
-	o.created_by_cell = make(map[Form_ID][dynamic]Form_ID)
-	o.next_created = formid.CREATED_FORM_BASE
-	o.player = formid.START_CHARACTER
-	o.globals = make(map[Form_ID]f32)
-	o.quests = make(map[Form_ID]Quest_State)
-	o.inventories = make(Deltas)
-	o.spells = make(Deltas)
-	o.spell_seeds = make(Deltas)
-	o.rolled = make(map[Form_ID][dynamic]gamedb.Content_Entry)
-	o.zone_levels = make(map[Form_ID]i32)
-	o.actor_picks = make(map[Form_ID]Form_ID)
-	o.outfits = make(map[Form_ID]Form_ID)
-	o.sleep_outfits = make(map[Form_ID]Form_ID)
-	o.units = make(map[Form_ID]Unit)
-	o.units_of = make(map[Form_ID][dynamic]Form_ID)
-	init_formulas(o)
-	o.stolen_marks = make(map[Form_ID]bool)
-	o.stolen_marks[formid.GOLD] = false
-	init_level_choices(o)
-	o.levels = make(map[Form_ID]Level_State)
-	o.level_listeners = make(map[Form_ID]bool)
-	o.equipment = make(map[Form_ID]Equipment)
-	o.zone_ranges = make(map[Form_ID][2]i32)
-	o.zone_listeners = make(map[Form_ID]bool)
-	o.actor_values = make(map[Form_ID]map[string]Actor_Value)
-	o.mod_avs = make(map[string]Mod_AV)
-	o.pending_avs = make([dynamic]Saved_AV)
-	o.factions = make(map[Form_ID]map[Form_ID]i32)
-	o.relationships = make(map[Form_ID]map[Form_ID]i32)
-	o.perks = make(Deltas)
-	o.updates = make(map[Form_ID]Update_Timers)
-	o.game_updates = make(map[Form_ID]Update_Timers)
-	o.cells = make(map[Form_ID]Cell_State)
-	o.cleared = make(Form_Set)
-	o.books_read = make(Form_Set)
-	o.words = make(Deltas)
-	o.vampires = make(Form_Set)
-	o.werewolves = make(Form_Set)
-	o.restocks = make(map[Form_ID]f64)
-	o.quest_events = make(map[Form_ID]Story_Event)
-	o.story_starts = make(map[Form_ID]f64)
-	o.story_ran = make(map[[2]Form_ID]bool)
-	o.alias_rounds = make(map[[2]Form_ID]bool)
-	o.infos_said = make(map[Speaker_Info]f64)
-	o.random_said = make(map[Speaker_Info]bool)
-	o.exclusive = make(map[Form_ID]Form_ID)
-	o.talked_to_pc = make(Form_Set)
-	o.teammates = make(Form_Set)
-	o.no_pc_dialogue = make(Form_Set)
-	actorstate.init(&o.states)
-	o.plugin_blobs = make(map[string][]u8)
-	o.unreported = make(Form_Set)
-	o.grounded = make(Form_Set)
-	o.destruction = make(map[Form_ID]f32)
-	o.deferred_kills = make(Form_Set)
-	o.causes = make(map[Form_ID]Form_ID)
-	o.commanded = make(map[Form_ID]Commanded)
-	o.dont_move = make(Form_Set)
-	o.restrained = make(Form_Set)
-	o.actor_flags = make(map[Form_ID]Flag_Override)
-	o.owners = make(map[Form_ID]Form_ID)
-	o.crime_factions = make(map[Form_ID]Form_ID)
-	o.wanted = make(map[[2]Form_ID]Wanted)
-	o.jailed = make(map[Form_ID]Jailed)
-	o.faction_relations = make(map[[2]Form_ID]gamedb.Faction_Relation)
-	o.script_factions = make(map[Form_ID]Script_Faction)
-	o.crime_victims = make(map[[2]Form_ID]bool)
-	o.friend_hits = make(map[[2]Form_ID]i32)
-	o.days_jailed = make(map[Form_ID]i32)
-	o.known_bounties = make(map[[2]Form_ID]Known_Bounty)
-	o.killers = make(map[Form_ID]Form_ID)
-	o.display_names = make(map[Form_ID]string)
-	o.scenes = make(map[Form_ID]Scene_Run)
-	o.packages_done = make(map[[2]Form_ID]f64)
-	o.awareness = make(map[[2]Form_ID]Awareness)
-	o.item_filters = make(map[Form_ID][dynamic]Form_ID)
-	o.aliases = make(map[Form_ID]Form_ID)
-	o.alias_holders = make(map[Form_ID][dynamic]Form_ID)
-	o.script_state = make(map[Form_ID][dynamic]Script_Var)
-	o.list_adds = make(map[Form_ID][dynamic]Form_ID)
-	o.keyword_data = make(map[Keyword_Key]f32)
-	o.pending_moves = make(map[Form_ID]Pending_Move)
-	o.anim_regs = make(map[Form_ID][dynamic]Anim_Reg)
-	o.los_regs = make([dynamic]Los_Reg)
-	o.projectiles = make([dynamic]Flight)
-	o.zones = make(map[Form_ID]Zone)
-	o.effects = make(map[Form_ID]Active_Effect)
-	o.effect_states = make(map[Form_ID][dynamic]FX_Field)
-	o.effects_on = make(map[Form_ID][dynamic]Form_ID)
+init_save :: proc(s: ^Save_State) {
+	s.ref_deltas = make(map[Form_ID]Ref_Delta)
+	s.by_cell = make(map[Form_ID][dynamic]Form_ID)
+	s.created = make(map[Form_ID]Created_Ref)
+	s.created_by_cell = make(map[Form_ID][dynamic]Form_ID)
+	s.next_created = formid.CREATED_FORM_BASE
+	s.player = formid.START_CHARACTER
+	s.globals = make(map[Form_ID]f32)
+	s.quests = make(map[Form_ID]Quest_State)
+	s.inventories = make(Deltas)
+	s.spells = make(Deltas)
+	s.rolled = make(map[Form_ID][dynamic]gamedb.Content_Entry)
+	s.zone_levels = make(map[Form_ID]i32)
+	s.actor_picks = make(map[Form_ID]Form_ID)
+	s.outfits = make(map[Form_ID]Form_ID)
+	s.sleep_outfits = make(map[Form_ID]Form_ID)
+	s.units = make(map[Form_ID]Unit)
+	s.units_of = make(map[Form_ID][dynamic]Form_ID)
+	s.levels = make(map[Form_ID]Level_State)
+	s.level_listeners = make(map[Form_ID]bool)
+	s.equipment = make(map[Form_ID]Equipment)
+	s.zone_ranges = make(map[Form_ID][2]i32)
+	s.zone_listeners = make(map[Form_ID]bool)
+	s.actor_values = make(map[Form_ID]map[string]Actor_Value)
+	s.pending_avs = make([dynamic]Saved_AV)
+	s.factions = make(map[Form_ID]map[Form_ID]i32)
+	s.relationships = make(map[Form_ID]map[Form_ID]i32)
+	s.perks = make(Deltas)
+	s.updates = make(map[Form_ID]Update_Timers)
+	s.game_updates = make(map[Form_ID]Update_Timers)
+	s.cells = make(map[Form_ID]Cell_State)
+	s.cleared = make(Form_Set)
+	s.books_read = make(Form_Set)
+	s.words = make(Deltas)
+	s.vampires = make(Form_Set)
+	s.werewolves = make(Form_Set)
+	s.restocks = make(map[Form_ID]f64)
+	s.quest_events = make(map[Form_ID]Story_Event)
+	s.story_starts = make(map[Form_ID]f64)
+	s.story_ran = make(map[[2]Form_ID]bool)
+	s.alias_rounds = make(map[[2]Form_ID]bool)
+	s.infos_said = make(map[Speaker_Info]f64)
+	s.random_said = make(map[Speaker_Info]bool)
+	s.exclusive = make(map[Form_ID]Form_ID)
+	s.talked_to_pc = make(Form_Set)
+	s.teammates = make(Form_Set)
+	s.no_pc_dialogue = make(Form_Set)
+	actorstate.init(&s.states)
+	s.plugin_blobs = make(map[string][]u8)
+	s.unreported = make(Form_Set)
+	s.grounded = make(Form_Set)
+	s.destruction = make(map[Form_ID]f32)
+	s.deferred_kills = make(Form_Set)
+	s.causes = make(map[Form_ID]Form_ID)
+	s.commanded = make(map[Form_ID]Commanded)
+	s.dont_move = make(Form_Set)
+	s.restrained = make(Form_Set)
+	s.actor_flags = make(map[Form_ID]Flag_Override)
+	s.owners = make(map[Form_ID]Form_ID)
+	s.crime_factions = make(map[Form_ID]Form_ID)
+	s.wanted = make(map[[2]Form_ID]Wanted)
+	s.jailed = make(map[Form_ID]Jailed)
+	s.faction_relations = make(map[[2]Form_ID]gamedb.Faction_Relation)
+	s.script_factions = make(map[Form_ID]Script_Faction)
+	s.crime_victims = make(map[[2]Form_ID]bool)
+	s.friend_hits = make(map[[2]Form_ID]i32)
+	s.days_jailed = make(map[Form_ID]i32)
+	s.known_bounties = make(map[[2]Form_ID]Known_Bounty)
+	s.killers = make(map[Form_ID]Form_ID)
+	s.display_names = make(map[Form_ID]string)
+	s.scenes = make(map[Form_ID]Scene_Run)
+	s.packages_done = make(map[[2]Form_ID]f64)
+	s.awareness = make(map[[2]Form_ID]Awareness)
+	s.item_filters = make(map[Form_ID][dynamic]Form_ID)
+	s.aliases = make(map[Form_ID]Form_ID)
+	s.alias_holders = make(map[Form_ID][dynamic]Form_ID)
+	s.script_state = make(map[Form_ID][dynamic]Script_Var)
+	s.list_adds = make(map[Form_ID][dynamic]Form_ID)
+	s.keyword_data = make(map[Keyword_Key]f32)
+	s.pending_moves = make(map[Form_ID]Pending_Move)
+	s.anim_regs = make(map[Form_ID][dynamic]Anim_Reg)
+	s.los_regs = make([dynamic]Los_Reg)
+	s.projectiles = make([dynamic]Flight)
+	s.zones = make(map[Form_ID]Zone)
+	s.effects = make(map[Form_ID]Active_Effect)
+	s.effect_states = make(map[Form_ID][dynamic]FX_Field)
+	s.effects_on = make(map[Form_ID][dynamic]Form_ID)
 }
 
-// destroy_overlay frees every store with what it owns; init_overlay after it gives a fresh game.
-destroy_overlay :: proc(o: ^Overlay) {
-	for _, &list in o.by_cell {delete(list)}
-	for _, &list in o.created_by_cell {delete(list)}
-	for _, &q in o.quests {quest_free(&q)}
-	for _, &list in o.rolled {delete(list)}
-	for _, &inner in o.actor_values {delete(inner)}
-	for k, m in o.mod_avs {delete(k); delete(m.name)}
-	for a in o.pending_avs {delete(a.name)}
-	for _, &inner in o.factions {delete(inner)}
-	for _, &inner in o.relationships {delete(inner)}
-	for _, &list in o.item_filters {delete(list)}
-	for _, &list in o.alias_holders {delete(list)}
-	for _, vars in o.script_state {free_script_vars(vars)}
-	for _, &list in o.list_adds {delete(list)}
-	for _, &list in o.anim_regs {
+// destroy_save frees every store with what it owns; init_save after it gives a fresh game.
+destroy_save :: proc(s: ^Save_State) {
+	for _, &list in s.by_cell {delete(list)}
+	for _, &list in s.created_by_cell {delete(list)}
+	for _, &q in s.quests {quest_free(&q)}
+	for _, &list in s.rolled {delete(list)}
+	for _, vals in s.actor_values {free_actor_values(vals)}
+	for a in s.pending_avs {delete(a.name)}
+	for _, &inner in s.factions {delete(inner)}
+	for _, &inner in s.relationships {delete(inner)}
+	for _, &list in s.item_filters {delete(list)}
+	for _, &list in s.alias_holders {delete(list)}
+	for _, vars in s.script_state {free_script_vars(vars)}
+	for _, &list in s.list_adds {delete(list)}
+	for _, &list in s.anim_regs {
 		for r in list {delete(r.event)}
 		delete(list)
 	}
-	delete(o.ref_deltas)
-	delete(o.by_cell)
-	delete(o.created)
-	delete(o.created_by_cell)
-	delete(o.globals)
-	delete(o.quests)
-	free_deltas(&o.inventories)
-	delete(o.stolen_marks)
-	free_deltas(&o.spells)
-	free_deltas(&o.spell_seeds)
-	delete(o.rolled)
-	delete(o.zone_levels)
-	delete(o.actor_picks)
-	delete(o.outfits)
-	delete(o.sleep_outfits)
-	delete(o.units)
-	for _, l in o.units_of {delete(l)}
-	delete(o.units_of)
-	for &f in o.formulas {formula.destroy(&f)}
-	free_choices(&o.level_choices)
-	delete(o.levels)
-	delete(o.level_listeners)
-	for _, eq in o.equipment {delete(eq.worn)}
-	delete(o.equipment)
-	delete(o.zone_ranges)
-	delete(o.zone_listeners)
-	delete(o.actor_values)
-	delete(o.mod_avs)
-	delete(o.pending_avs)
-	delete(o.factions)
-	delete(o.relationships)
-	free_deltas(&o.perks)
-	delete(o.updates)
-	delete(o.game_updates)
-	delete(o.cells)
-	delete(o.cleared)
-	delete(o.books_read)
-	free_deltas(&o.words)
-	for _, v in o.visuals {delete(v.node)}
-	delete(o.visuals)
-	delete(o.vampires)
-	delete(o.werewolves)
-	delete(o.restocks)
-	delete(o.quest_events)
-	delete(o.story_starts)
-	delete(o.story_ran)
-	delete(o.alias_rounds)
-	delete(o.infos_said)
-	delete(o.random_said)
-	delete(o.exclusive)
-	delete(o.talked_to_pc)
-	delete(o.teammates)
-	delete(o.no_pc_dialogue)
-	actorstate.destroy(&o.states)
-	for id, data in o.plugin_blobs {delete(id);delete(data)}
-	delete(o.plugin_blobs)
-	delete(o.unreported)
-	delete(o.grounded)
-	delete(o.destruction)
-	delete(o.deferred_kills)
-	delete(o.causes)
-	delete(o.commanded)
-	delete(o.dont_move)
-	delete(o.restrained)
-	delete(o.actor_flags)
-	delete(o.owners)
-	delete(o.crime_factions)
-	delete(o.wanted)
-	delete(o.faction_relations)
-	for _, s in o.script_factions {delete(s.name);free_ranks(s.data.ranks)}
-	delete(o.script_factions)
-	delete(o.crime_victims)
-	delete(o.friend_hits)
-	delete(o.days_jailed)
-	delete(o.known_bounties)
-	delete(o.killers)
-	for _, n in o.display_names {delete(n)}
-	delete(o.display_names)
-	delete(o.courier_waits)
-	delete(o.victim_waits)
-	delete(o.jailed)
-	delete(o.jail_orders)
-	for _, m in o.crime_members {delete(m)}
-	delete(o.crime_members)
-	free_scene_runs(&o.scenes)
-	delete(o.scenes)
-	delete(o.packages_done)
-	delete(o.awareness)
-	delete(o.item_filters)
-	delete(o.aliases)
-	delete(o.alias_holders)
-	delete(o.script_state)
-	delete(o.list_adds)
-	delete(o.keyword_data)
-	delete(o.pending_moves)
-	delete(o.anim_regs)
-	delete(o.los_regs)
-	delete(o.weathers_offered)
-	delete(o.projectiles)
-	delete(o.zones)
-	delete(o.effects)
-	for _, fields in o.effect_states {free_fx_fields(fields)}
-	delete(o.effect_states)
-	for _, &list in o.effects_on {delete(list)}
-	delete(o.effects_on)
-	o^ = {}
+	delete(s.ref_deltas)
+	delete(s.by_cell)
+	delete(s.created)
+	delete(s.created_by_cell)
+	delete(s.globals)
+	delete(s.quests)
+	free_deltas(&s.inventories)
+	free_deltas(&s.spells)
+	delete(s.rolled)
+	delete(s.zone_levels)
+	delete(s.actor_picks)
+	delete(s.outfits)
+	delete(s.sleep_outfits)
+	delete(s.units)
+	for _, l in s.units_of {delete(l)}
+	delete(s.units_of)
+	delete(s.levels)
+	delete(s.level_listeners)
+	for _, eq in s.equipment {delete(eq.worn)}
+	delete(s.equipment)
+	delete(s.zone_ranges)
+	delete(s.zone_listeners)
+	delete(s.actor_values)
+	delete(s.pending_avs)
+	delete(s.factions)
+	delete(s.relationships)
+	free_deltas(&s.perks)
+	delete(s.updates)
+	delete(s.game_updates)
+	delete(s.cells)
+	delete(s.cleared)
+	delete(s.books_read)
+	free_deltas(&s.words)
+	for _, v in s.visuals {delete(v.node)}
+	delete(s.visuals)
+	delete(s.vampires)
+	delete(s.werewolves)
+	delete(s.restocks)
+	delete(s.quest_events)
+	delete(s.story_starts)
+	delete(s.story_ran)
+	delete(s.alias_rounds)
+	delete(s.infos_said)
+	delete(s.random_said)
+	delete(s.exclusive)
+	delete(s.talked_to_pc)
+	delete(s.teammates)
+	delete(s.no_pc_dialogue)
+	actorstate.destroy(&s.states)
+	for id, data in s.plugin_blobs {delete(id);delete(data)}
+	delete(s.plugin_blobs)
+	delete(s.unreported)
+	delete(s.grounded)
+	delete(s.destruction)
+	delete(s.deferred_kills)
+	delete(s.causes)
+	delete(s.commanded)
+	delete(s.dont_move)
+	delete(s.restrained)
+	delete(s.actor_flags)
+	delete(s.owners)
+	delete(s.crime_factions)
+	delete(s.wanted)
+	delete(s.faction_relations)
+	for _, f in s.script_factions {delete(f.name);free_ranks(f.data.ranks)}
+	delete(s.script_factions)
+	delete(s.crime_victims)
+	delete(s.friend_hits)
+	delete(s.days_jailed)
+	delete(s.known_bounties)
+	delete(s.killers)
+	for _, n in s.display_names {delete(n)}
+	delete(s.display_names)
+	delete(s.courier_waits)
+	delete(s.victim_waits)
+	delete(s.jailed)
+	free_scene_runs(&s.scenes)
+	delete(s.scenes)
+	delete(s.packages_done)
+	delete(s.awareness)
+	delete(s.item_filters)
+	delete(s.aliases)
+	delete(s.alias_holders)
+	delete(s.script_state)
+	delete(s.list_adds)
+	delete(s.keyword_data)
+	delete(s.pending_moves)
+	delete(s.anim_regs)
+	delete(s.los_regs)
+	delete(s.projectiles)
+	delete(s.zones)
+	delete(s.effects)
+	for _, fields in s.effect_states {free_fx_fields(fields)}
+	delete(s.effect_states)
+	for _, &list in s.effects_on {delete(list)}
+	delete(s.effects_on)
+	s^ = {}
 }
 
 // mark_scene_dirty enqueues `form_id` for deferred live-apply. Called by writers that only touch the

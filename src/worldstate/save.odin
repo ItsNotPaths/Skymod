@@ -741,9 +741,9 @@ read_manifest :: proc(path: string, allocator := context.allocator) -> (m: Save_
 	return m, true
 }
 
-// load_from_file replaces the overlay's contents with a `.skysave`'s body (and returns its
-// manifest). The existing overlay is cleared first — load is "become this save", not a merge.
-// ok=false on a missing/corrupt file (the overlay is left untouched in that case).
+// load_from_file replaces Save_State with a `.skysave`'s body (and returns its manifest): load is
+// "become this save", not a merge. The caches of the old game go; the content stays.
+// ok=false on a missing/corrupt file (nothing changes in that case).
 load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = nil) -> (m: Save_Manifest, ok: bool) {
 	data, rerr := os.read_entire_file(path, context.temp_allocator)
 	if rerr != nil {return {}, false}
@@ -790,10 +790,9 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	// Commit: wipe and repopulate (upsert rebuilds ref_deltas + the by_cell index; we restore the
 	// saved `live` set verbatim rather than going through the per-field verbs, since the file already
 	// records which fields diverge).
-	destroy_overlay(&ws.overlay)
-	clear(&ws.asks)
-	clear(&ws.answers)
-	init_overlay(&ws.overlay)
+	destroy_save(&ws.save)
+	init_save(&ws.save)
+	clear_sim_caches(&ws.sim)
 	for d in body.deltas {
 		fid, kok := rf(remap, have_remap, d.form_id)
 		if !kok {continue} // keyed on a missing mod → drop

@@ -302,7 +302,7 @@ world_start_effect :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 			if it.effect == e.effect {e.item = i; break}
 		}
 	}
-	def, defined := ws.effect_defs[e.effect]
+	def, defined := ws.content.effect_defs[e.effect]
 	mgef, _ := gamedb.magic_effect_of(db, e.effect)
 	if !e.lasts {e.taper = def.taper if defined else mgef.info.taper_duration}
 	if !defined {e.magnitude = worldstate.resisted(ws, db, e.spell, e.effect, e.target, e.magnitude)}

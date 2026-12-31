@@ -35,7 +35,7 @@ test_effect_reads :: proc(t: ^testing.T) {
 		{av = "Stamina", knob = .Capacity, src = "caster:HasPerk(\"NoSuchPerk\")"}, // dropped: unknown form
 		{av = "Stamina", knob = .Capacity, src = "target.Health"}, // dropped: not av.<Name>.<part>
 	}, true, true)
-	testing.expect_value(t, len(ws.effect_classes["archetypevaluemodifier"].terms), 3)
+	testing.expect_value(t, len(ws.content.effect_classes["archetypevaluemodifier"].terms), 3)
 
 	worldstate.av_set_base(&ws, TARGET, "Health", 100)
 	worldstate.av_set_base(&ws, CASTER, "Stamina", 50)

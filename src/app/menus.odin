@@ -370,7 +370,7 @@ skills_menu :: proc(g: ^Game) {
 	if s.xp >= cost {
 		imgui.TextUnformatted("Level up: choose")
 		choices := make([dynamic]string, context.temp_allocator)
-		for name in ws.level_choices {append(&choices, name)}
+		for name in ws.content.level_choices {append(&choices, name)}
 		slice.sort(choices[:])
 		for name in choices {
 			imgui.SameLine()

@@ -10,10 +10,10 @@ import "../magic"
 // set_tags gives `form` its authored tags, replacing any it had. Not saved: content sets them as
 // it loads.
 set_tags :: proc(ws: ^World_State, form: Form_ID, tags: []string) {
-	if old, ok := ws.tags[form]; ok {free_tags(old)}
+	if old, ok := ws.content.tags[form]; ok {free_tags(old)}
 	own := make([]string, len(tags))
 	for t, i in tags {own[i] = strings.clone(t)}
-	ws.tags[form] = own
+	ws.content.tags[form] = own
 }
 
 // has_tag reports whether a tag of `form`, of a ref's base, or of any effect of a spell matches
@@ -35,7 +35,7 @@ own_tag :: proc(ws: ^World_State, db: ^gamedb.DB, form: Form_ID, pattern: string
 		return ok && has_keyword(ws, db, form, kw)
 	}
 	for f in ([]Form_ID{form, ref_base(ws, db, form)}) {
-		for t in ws.tags[f] {
+		for t in ws.content.tags[f] {
 			if magic.matches(t, pattern) {return true}
 		}
 	}

@@ -55,11 +55,11 @@ set_item_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Item_Def_Src) -> (Fo
 	}
 	if d.use == .Hand && d.casts == 0 {log.warnf("rt.item %s: held in a hand, it casts nothing", src.name)}
 	set_tags(ws, form, src.tags)
-	if old, has := &ws.item_defs[form]; has {
+	if old, has := &ws.content.item_defs[form]; has {
 		delete(old.entries)
 		old^ = d
 	} else {
-		ws.item_defs[form] = d
+		ws.content.item_defs[form] = d
 	}
 	return form, true
 }
@@ -74,7 +74,7 @@ Item_View :: struct {
 
 // item_view: ok=false for an item with no use (a sword, a plain mug).
 item_view :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> (v: Item_View, ok: bool) {
-	if d, has := ws.item_defs[item]; has {
+	if d, has := ws.content.item_defs[item]; has {
 		return {d.use, has_tag(ws, db, item, "poison"), d.casts, entry_refs(d.entries[:])}, true
 	}
 	if p, potion := gamedb.potion_of(db, item); potion {return {.Inventory, p.poison, 0, p.effects}, true}
@@ -85,7 +85,7 @@ item_view :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> (v: Item_V
 // item_slots is the engine slots an item fills: both hands, either one, for an item used in a
 // hand; none for one used from the inventory; else its record's.
 item_slots :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> (slots: gamedb.Slots, either: bool) {
-	if d, has := ws.item_defs[item]; has {
+	if d, has := ws.content.item_defs[item]; has {
 		if d.use == .Hand {return {.LeftHand, .RightHand}, true}
 		return
 	}

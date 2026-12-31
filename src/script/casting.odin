@@ -55,7 +55,7 @@ cast_hand :: proc(c: ^Call, caster: Form_ID, hand: gamedb.Slot, target: Form_ID)
 // (hole power-bodies :tags (magic unclaimed) :sev gap :needs (world-bodies)) a power or shout lands on its target at once: it does not go through world-bodies, so a shout has no cone.
 use_power :: proc(c: ^Call, caster, power: Form_ID, words: int, target: Form_ID) -> bool {
 	entries := worldstate.power_word(c.ws, c.db, caster, power, words) or_return
-	hit := caster if c.ws.power_defs[power].shape == "self" else target
+	hit := caster if c.ws.content.power_defs[power].shape == "self" else target
 	start_effects(c, power, entries, false, hit, caster)
 	append(&c.ws.casts, worldstate.Spell_Cast{caster, power})
 	worldstate.make_noise(c.ws, c.db, caster, caster, worldstate.sound_level(c.db, .Normal))
@@ -82,9 +82,9 @@ cast_sounds :: proc(c: ^Call, spell: Form_ID, sp: gamedb.Spell, caster, hit: For
 // else its costliest effect's magic skill. A cast gives that skill XP equal to the spell's cost
 // (UESP Skyrim:Leveling).
 spell_school :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, spell: Form_ID) -> (skill: string, ok: bool) {
-	if d, defined := ws.spell_defs[spell]; defined {
+	if d, defined := ws.content.spell_defs[spell]; defined {
 		for e in d.entries {
-			for t in ws.tags[e.effect] {
+			for t in ws.content.tags[e.effect] {
 				if strings.has_prefix(t, "school.") {return gamedb.actor_value_name(t[len("school."):])}
 			}
 		}

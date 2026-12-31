@@ -15,13 +15,13 @@ import "../gamedb"
 // stack_effect applies the rules before `e` starts, against the effects already running (a cast's
 // own effects start after all of them are checked); false when `e` loses and must not start.
 stack_effect :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect) -> bool {
-	d, defined := ws.effect_defs[e.effect]
+	d, defined := ws.content.effect_defs[e.effect]
 	if !defined {return stack_record(ws, db, e)}
 	for h in effects_on(ws, e.target) {
 		old := ws.effects[h]
 		if old.ended {continue}
 		if d.nostack != "" {
-			if od, ok := ws.effect_defs[old.effect]; ok && strings.equal_fold(od.nostack, d.nostack) {
+			if od, ok := ws.content.effect_defs[old.effect]; ok && strings.equal_fold(od.nostack, d.nostack) {
 				if old.magnitude > e.magnitude {return false}
 				end_effect(ws, h)
 				continue

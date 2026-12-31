@@ -1086,7 +1086,7 @@ test_effect_lifecycle :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(f.ws.effects), 0)
 	testing.expect(t, slua.do_string(&f.vm, `local got = table.concat(__fx, ","); assert(got == "apply,start:true,finish,tick", got)`), "apply, start, finish, one tick, gone")
 
-	terms := f.ws.effect_classes["glow"].terms
+	terms := f.ws.content.effect_classes["glow"].terms
 	testing.expect_value(t, len(terms), 1) // a bad formula and an unknown knob drop their terms
 	testing.expect(t, terms[0].av == "Health" && terms[0].knob == .Capacity, "__effect read when the class loads")
 	testing.expect_value(t, formula.eval(terms[0].f, {1, 10, 2, 0, 1, 0, 0, 0, 0}), 5)
@@ -1296,7 +1296,7 @@ return C
 	testing.expect_value(t, worldstate.av_max(&f.ws, &f.db, TARGET, "Health"), 150)
 	run(&f, fort, 2)
 	testing.expect_value(t, worldstate.av_max(&f.ws, &f.db, TARGET, "Health"), 100)
-	testing.expect(t, f.ws.effect_classes["archetypepeakvaluemodifier"].pure, "an archetype class is pure")
+	testing.expect(t, f.ws.content.effect_classes["archetypepeakvaluemodifier"].pure, "an archetype class is pure")
 
 	fire := start(&f, {effect = FIRE, target = TARGET, caster = CASTER, taper = 1, magnitude = 30})
 	run(&f, fire, 2)
@@ -1772,7 +1772,7 @@ return rt.effect {
 	f.db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
 	slua.set_script_dirs(&f.vm, {f.dir})
 	testing.expect(t, slua.do_string(&f.vm, `require('skymod.rt').load_effects()`), "load_effects")
-	d, ok := f.ws.effect_defs[0x012F03]
+	d, ok := f.ws.content.effect_defs[0x012F03]
 	testing.expect(t, ok, "defined at its record's form")
 	testing.expect_value(t, d.taper, 1.5)
 	testing.expect_value(t, len(d.scripts), 2)
@@ -1867,8 +1867,8 @@ test_rt_spell :: proc(t: ^testing.T) {
 
 	TARGET, CASTER :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
 	SPELL := formid.lua_form("spell", "Nightfire")
-	testing.expect_value(t, len(f.ws.spell_defs[SPELL].entries), 2)
-	shape := f.ws.spell_defs[SPELL].shape
+	testing.expect_value(t, len(f.ws.content.spell_defs[SPELL].entries), 2)
+	shape := f.ws.content.spell_defs[SPELL].shape
 	testing.expect(t, shape.kind == .Projectile && shape.speed == 2500 && !shape.held, "a projectile shape at speed 2500")
 	testing.expect_value(t, f.db.form_kinds[SPELL], gamedb.Form_Kind.Spell)
 	worldstate.av_set_base(&f.ws, TARGET, "Health", 100)

@@ -129,7 +129,7 @@ test_behaviors_lifecycle :: proc(t: ^testing.T) {
 	testing.expect(t, ok && hooks.on_land > 0 && hooks.on_start > 0 && hooks.on_tick > 0 && hooks.on_finish > 0, "each callback is pinned")
 	testing.expect(t, hooks.on_hit == 0 && hooks.on_cast == 0, "an absent callback is unset")
 	run(t, &b, `rt.load_effects()`)
-	def := b.ws.effect_defs[formid.lua_form("effect", "burn")]
+	def := b.ws.content.effect_defs[formid.lua_form("effect", "burn")]
 	testing.expect(t, def.hooks.on_tick > 0 && def.behavior == "Test/Burn", "the callbacks sit on the definition")
 
 	run(t, &b, `assert(world.start_effect("burn", target, caster, { magnitude = 101, duration = 9 }) == nil, "on_land blocks it")`)

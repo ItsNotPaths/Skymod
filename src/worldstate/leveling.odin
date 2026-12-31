@@ -181,7 +181,7 @@ level_up :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID, choice: strin
 // set_level_choice adds or replaces a level-up choice (rt.level_up_choice): `changes` maps actor
 // value names to formulas of `level`. On a bad formula it warns and keeps the old choice.
 set_level_choice :: proc(ws: ^World_State, name: string, changes: map[string]string) -> bool {
-	return put_level_choice(&ws.level_choices, name, changes)
+	return put_level_choice(&ws.content.level_choices, name, changes)
 }
 
 @(private)
@@ -207,7 +207,7 @@ put_level_choice :: proc(choices: ^map[string]Level_Choice, name: string, change
 
 @(private)
 level_choice :: proc(ws: ^World_State, name: string) -> (key: string, c: Level_Choice, ok: bool) {
-	for k, v in ws.level_choices {
+	for k, v in ws.content.level_choices {
 		if strings.equal_fold(k, name) {return k, v, true}
 	}
 	return
@@ -240,8 +240,8 @@ free_choice :: proc(c: ^Level_Choice) {
 // Vanilla's choices (UESP Skyrim:Leveling): +10 to one attribute; Stamina also gives
 // fLevelUpCarryWeightMod (5) carry weight.
 @(private)
-init_level_choices :: proc(o: ^Overlay) {
-	o.level_choices = make(map[string]Level_Choice)
+init_level_choices :: proc(c: ^Content_DB) {
+	c.level_choices = make(map[string]Level_Choice)
 	defaults := [?]struct {
 		name:    string,
 		changes: [2][2]string,
@@ -251,7 +251,7 @@ init_level_choices :: proc(o: ^Overlay) {
 		for ch in d.changes {
 			if ch[0] != "" {changes[ch[0]] = ch[1]}
 		}
-		put_level_choice(&o.level_choices, d.name, changes)
+		put_level_choice(&c.level_choices, d.name, changes)
 	}
 }
 

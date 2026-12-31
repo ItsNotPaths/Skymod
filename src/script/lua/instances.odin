@@ -250,7 +250,7 @@ attach_effect :: proc(vm: ^VM, h: script.Form_ID) -> int {
 	scripts := make([dynamic]esm.Script_Attach, context.temp_allocator)
 	for name in worldstate.effect_classes(ws, db, ws.effects[h].effect) {
 		load_class(vm, name)
-		if c, ok := ws.effect_classes[name]; ok && c.pure {continue}
+		if c, ok := ws.content.effect_classes[name]; ok && c.pure {continue}
 		attach := esm.Script_Attach{name = name}
 		for s in own {
 			if strings.equal_fold(s.name, name) {attach = s}

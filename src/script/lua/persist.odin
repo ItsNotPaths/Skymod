@@ -163,9 +163,20 @@ reload_scripts :: proc(vm: ^VM, db: ^gamedb.DB) -> int {
 	clear(&vm.ctx.ws.gone_refs)
 	clear(&vm.ctx.ws.refiles)
 	clear(&vm.ctx.ws.reset_quests)
+	reset_definitions(vm.ctx.ws)
 	made := start_game(vm, db)
 	for cell in vm.ctx.ws.attached {made += attach_cell(vm, db, cell)}
 	return made
+}
+
+// reset_definitions drops what the mods defined, so OnGameLoaded defines it again. The compiled
+// __effect classes stay: the VM runs each class file once and would not hand them over again.
+@(private = "file")
+reset_definitions :: proc(ws: ^worldstate.World_State) {
+	classes := ws.content.effect_classes
+	ws.content.effect_classes = nil
+	worldstate.reset_content(&ws.content, &ws.hooks)
+	ws.content.effect_classes = classes
 }
 
 // quest_var reads a quest script member for GetVMQuestVariable (conditions.Quest_Vars); `data` is

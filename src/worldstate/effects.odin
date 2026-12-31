@@ -121,7 +121,7 @@ av_live :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID, av: string) ->
 	key := AV_Sum{actor, av}
 	if slice.count(ws.summing[:], key) >= int(gamedb.setting_int(db, "iEffectRecursionDepth", 1)) {
 		if !ws.loop_warned[av] {
-			ws.loop_warned[av] = true
+			ws.loop_warned[strings.clone(av)] = true
 			log.warnf("effect formula: %s reads itself through the effects %X; the read stops at iEffectRecursionDepth", av, effect_forms(ws, actor))
 		}
 		return 0
@@ -204,7 +204,7 @@ term_av :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect, term: Effect
 // MGEF's scripts, then its archetype's class unless one of them claims the effect (defines __effect).
 effect_classes :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> []string {
 	out := make([dynamic]string, context.temp_allocator)
-	if d, ok := ws.effect_defs[effect]; ok { // a definition has no archetype
+	if d, ok := ws.content.effect_defs[effect]; ok { // a definition has no archetype
 		for s in d.scripts {append(&out, strings.to_lower(s.name, context.temp_allocator))}
 		return out[:]
 	}
@@ -212,7 +212,7 @@ effect_classes :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> []s
 	for s in gamedb.form_scripts(db, effect) {
 		name := strings.to_lower(s.name, context.temp_allocator)
 		append(&out, name)
-		if c, ok := ws.effect_classes[name]; ok && c.claims {claimed = true}
+		if c, ok := ws.content.effect_classes[name]; ok && c.claims {claimed = true}
 	}
 	mgef, _ := gamedb.magic_effect_of(db, effect)
 	if arch := gamedb.archetype_class(mgef.info.archetype); arch != "" && !claimed {append(&out, arch)}
@@ -224,21 +224,26 @@ effect_classes :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> []s
 // their classes' formulas.
 @(private)
 effect_terms_of :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect) -> []Effect_Term {
-	if d, ok := ws.effect_defs[e.effect]; ok {return d.terms[:]}
-	if terms, ok := ws.effect_terms[e.effect]; ok {return terms}
+	if d, ok := ws.content.effect_defs[e.effect]; ok {return d.terms[:]}
+	if terms, ok := ws.content.effect_terms[e.effect]; ok {return terms}
 	out := make([dynamic]Effect_Term)
 	for name in effect_classes(ws, db, e.effect) {
-		if c, ok := ws.effect_classes[name]; ok {append(&out, ..c.terms[:])}
+		if c, ok := ws.content.effect_classes[name]; ok {append(&out, ..c.terms[:])}
 	}
-	ws.effect_terms[e.effect] = out[:]
+	ws.content.effect_terms[e.effect] = out[:]
 	return out[:]
 }
 
 @(private)
 forget_effect_terms :: proc(ws: ^World_State) {
-	for _, terms in ws.effect_terms {delete(terms)}
-	clear(&ws.effect_terms)
+	clear_effect_terms(&ws.content)
 	for _, &e in ws.effects {e.motion = .Unknown}
+}
+
+@(private)
+clear_effect_terms :: proc(c: ^Content_DB) {
+	for _, terms in c.effect_terms {delete(terms)}
+	clear(&c.effect_terms)
 }
 
 // remove_effect drops an ended effect whose instance has stopped ticking.
@@ -284,9 +289,9 @@ has_effect_keyword :: proc(ws: ^World_State, db: ^gamedb.DB, target, keyword: Fo
 // effect_has_keyword: a defined effect has the keywords its tags name (kw.<editor id>), a record
 // its KWDA.
 effect_has_keyword :: proc(ws: ^World_State, db: ^gamedb.DB, effect, keyword: Form_ID) -> bool {
-	if _, ok := ws.effect_defs[effect]; !ok {return gamedb.has_keyword(db, effect, keyword)}
+	if _, ok := ws.content.effect_defs[effect]; !ok {return gamedb.has_keyword(db, effect, keyword)}
 	edid := gamedb.keyword_editor_id(db, keyword)
-	for t in ws.tags[effect] {
+	for t in ws.content.tags[effect] {
 		if strings.has_prefix(t, "kw.") && strings.equal_fold(t[3:], edid) {return true}
 	}
 	return false
@@ -342,12 +347,12 @@ set_effect_class :: proc(ws: ^World_State, db: ^gamedb.DB, class: string, srcs: 
 		}
 		append(&c.terms, Effect_Term{av = strings.clone(s.av), knob = s.knob, f = f, on_caster = s.on_caster})
 	}
-	if old, ok := &ws.effect_classes[class]; ok {
+	if old, ok := &ws.content.effect_classes[class]; ok {
 		free_effect_class(old)
 		old^ = c
 		return
 	}
-	ws.effect_classes[strings.clone(class)] = c
+	ws.content.effect_classes[strings.clone(class)] = c
 }
 
 @(private)

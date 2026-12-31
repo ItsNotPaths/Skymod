@@ -715,7 +715,7 @@ rt_effect_def :: proc "c" (L: ^lua.State) -> c.int {
 	form, ok := worldstate.set_effect_def(vm.ctx.ws, vm.ctx.db, src)
 	if !ok {return 0}
 	hooks := pin_effect_hooks(vm, src.name, src.behavior, 2)
-	def := &vm.ctx.ws.effect_defs[form]
+	def := &vm.ctx.ws.content.effect_defs[form]
 	def.hooks = hooks
 	return 0
 }

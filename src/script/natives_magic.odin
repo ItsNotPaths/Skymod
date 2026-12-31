@@ -198,7 +198,7 @@ n_dispel_all_spells :: proc(c: ^Call, args: []Value) -> Value {
 // effect's scripts switch it instead (SetActive).
 recheck_effect :: proc(c: ^Call, h: Form_ID) {
 	e := &c.ws.effects[h]
-	if e.effect in c.ws.effect_defs {return}
+	if e.effect in c.ws.content.effect_defs {return}
 	items := gamedb.effect_items_of(c.db, e.spell)
 	if e.ended || e.item >= len(items) {return}
 	ctx := condition_context(c, e.target, e.caster)
@@ -331,7 +331,7 @@ start_effects :: proc(c: ^Call, source: Form_ID, effects: []gamedb.Magic_Effect_
 	starting := make([dynamic]worldstate.Active_Effect, context.temp_allocator)
 	for e, i in effects {
 		mgef, _ := gamedb.magic_effect_of(c.db, e.effect)
-		def, defined := c.ws.effect_defs[e.effect] // its land stands in for the MGEF's conditions
+		def, defined := c.ws.content.effect_defs[e.effect] // its land stands in for the MGEF's conditions
 		if !defined && !conditions.all(&ctx, mgef.conditions) {continue}
 		taper := 0 if lasts else def.taper if defined else mgef.info.taper_duration
 		duration := f32(e.duration)

@@ -138,7 +138,7 @@ actor_chest :: proc(ws: ^World_State, db: ^gamedb.DB, ref: Form_ID) -> [3]f32 {
 // ── actor values (actor -> AV name -> its parts) ──────────────────────────────────────────────
 // Skyrim's model (CK wiki, Actor Value): current = base + permanent + damage, max = base +
 // permanent. The temporary modifier arrives with effect magnitudes. `av` is always a canonical name
-// (av_name): an AV_NAMES entry or a mod AV's name, which mod_avs owns.
+// (av_name): an AV_NAMES entry or a mod AV's name.
 
 Actor_Value :: struct {
 	base:      Maybe(f32), // SetActorValue's base; none = the records' base
@@ -155,8 +155,14 @@ av_upsert :: proc(ws: ^World_State, actor: Form_ID, av: string) -> ^Actor_Value 
 		ws.actor_values[actor] = make(map[string]Actor_Value)
 	}
 	inner := &ws.actor_values[actor]
-	if av not_in inner {inner[av] = {}}
+	if av not_in inner {inner[strings.clone(av)] = {}}
 	return &inner[av]
+}
+
+@(private)
+free_actor_values :: proc(vals: map[string]Actor_Value) {
+	for av in vals {delete(av)}
+	delete(vals)
 }
 
 @(private)
@@ -388,7 +394,7 @@ av_name :: proc(ws: ^World_State, name: string) -> (string, bool) {
 mod_av :: proc(ws: ^World_State, name: string) -> (m: Mod_AV, ok: bool) {
 	buf: [gamedb.AV_NAME_MAX]u8
 	key := gamedb.av_key(name, buf[:]) or_return
-	return ws.mod_avs[key]
+	return ws.content.mod_avs[key]
 }
 
 // av_create gets or creates a mod actor value and binds the loaded values saved under its name.
@@ -397,18 +403,19 @@ av_create :: proc(ws: ^World_State, name: string, default: f32, kind: gamedb.AV_
 		log.warnf("script: %q is an engine actor value, not a mod one", name)
 		return
 	}
-	if m, ok := mod_av(ws, name); ok {
-		if m.default != default || m.kind != kind {log.warnf("script: actor value %q keeps its first definition (default %v, %v)", m.name, m.default, m.kind)}
-		return
+	m, exists := mod_av(ws, name)
+	if !exists {
+		buf: [gamedb.AV_NAME_MAX]u8
+		key, ok := gamedb.av_key(name, buf[:])
+		if !ok {
+			log.warnf("script: actor value name %q is longer than %d", name, gamedb.AV_NAME_MAX)
+			return
+		}
+		m = {strings.clone(name), default, kind}
+		ws.content.mod_avs[strings.clone(key)] = m
+	} else if m.default != default || m.kind != kind {
+		log.warnf("script: actor value %q keeps its first definition (default %v, %v)", m.name, m.default, m.kind)
 	}
-	buf: [gamedb.AV_NAME_MAX]u8
-	key, ok := gamedb.av_key(name, buf[:])
-	if !ok {
-		log.warnf("script: actor value name %q is longer than %d", name, gamedb.AV_NAME_MAX)
-		return
-	}
-	m := Mod_AV{strings.clone(name), default, kind}
-	ws.mod_avs[strings.clone(key)] = m
 	#reverse for a, i in ws.pending_avs {
 		if !strings.equal_fold(a.name, name) {continue}
 		av_bind(ws, a.actor, m.name, a)

@@ -35,7 +35,7 @@ reset_ref_state :: proc(ws: ^World_State, db: ^gamedb.DB, form: Form_ID, invento
 	delete_key(&ws.killers, form)
 	if inventory {
 		drop_inventory(ws, db, form)
-		if inner, ok := ws.actor_values[form]; ok {delete(inner)}
+		if vals, ok := ws.actor_values[form]; ok {free_actor_values(vals)}
 		delete_key(&ws.actor_values, form)
 		drop_deltas(&ws.spells, form)
 		delete_key(&ws.actor_picks, form)

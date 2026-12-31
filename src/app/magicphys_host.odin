@@ -130,7 +130,7 @@ apply_bodies :: proc(b: ^Spell_Bodies, puts: []magicphys.Body, removes: []magicp
 magicphys_def :: proc "c" (data: rawptr, spell: Form_ID) -> magicphys.Def {
 	h := (^Magicphys_Host)(data)
 	context = h.ctx
-	d, ok := h.ws.spell_defs[spell]
+	d, ok := h.ws.content.spell_defs[spell]
 	if !ok {return {}}
 	return {d.shape, strings.clone_to_cstring(d.anchor, context.temp_allocator)}
 }

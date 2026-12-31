@@ -96,7 +96,7 @@ set_effect_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Effect_Def_Src) ->
 		}
 		form = f
 	}
-	if old, ok := &ws.effect_defs[form]; ok && !strings.equal_fold(old.name, src.name) {
+	if old, ok := &ws.content.effect_defs[form]; ok && !strings.equal_fold(old.name, src.name) {
 		log.warnf("rt.effect %s: its form is %s's too; %s wins", src.name, old.name, src.name)
 	}
 	forget_effect_terms(ws)
@@ -127,11 +127,11 @@ set_effect_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Effect_Def_Src) ->
 	set_tags(ws, form, src.tags)
 	if db.form_kinds[form] == .Unknown {db.form_kinds[form] = .MagicEffect} // `as MagicEffect`; an ability stays a Spell
 
-	if old, ok := &ws.effect_defs[form]; ok {
-		free_effect_def(ws, old)
+	if old, ok := &ws.content.effect_defs[form]; ok {
+		free_effect_def(&ws.hooks, old)
 		old^ = d
 	} else {
-		ws.effect_defs[form] = d
+		ws.content.effect_defs[form] = d
 	}
 	return form, true
 }
@@ -139,7 +139,7 @@ set_effect_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Effect_Def_Src) ->
 // land_effect sets a defined effect's tunables to their defaults, then runs the landing hooks and
 // its land. False, and the effect does not start.
 land_effect :: proc(ws: ^World_State, db: ^gamedb.DB, e: ^Active_Effect) -> bool {
-	d, defined := &ws.effect_defs[e.effect]
+	d, defined := &ws.content.effect_defs[e.effect]
 	if defined {
 		for t, i in d.tunables {e.tunables[i] = t.default}
 	} else {
@@ -156,7 +156,7 @@ land_effect :: proc(ws: ^World_State, db: ^gamedb.DB, e: ^Active_Effect) -> bool
 
 // effect_resistance is the AV that resists `effect`: its definition's, else its record's; "" none.
 effect_resistance :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> string {
-	if d, ok := ws.effect_defs[effect]; ok {return d.resist}
+	if d, ok := ws.content.effect_defs[effect]; ok {return d.resist}
 	mgef, _ := gamedb.magic_effect_of(db, effect)
 	i := mgef.info.resist_av
 	return esm.AV_NAMES[i] if i >= 0 && int(i) < len(esm.AV_NAMES) else ""
@@ -165,7 +165,7 @@ effect_resistance :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> 
 // effect_by_name is the effect a name means: a defined one, else a record's by editor id or as
 // "File.esm:012FCD".
 effect_by_name :: proc(ws: ^World_State, db: ^gamedb.DB, name: string) -> (Form_ID, bool) {
-	if f, ok := defined_by_name(ws.effect_defs, "effect", name); ok {return f, true}
+	if f, ok := defined_by_name(ws.content.effect_defs, "effect", name); ok {return f, true}
 	if strings.contains(name, ":") {return form_by_name(ws, db, name)}
 	return gamedb.form_by_editor_id(db, name)
 }
@@ -182,7 +182,7 @@ add_tunable :: proc(d: ^Effect_Def, name: string, default: f32) -> (int, bool) {
 
 // effect_scripts are the scripts an effect's instance runs: its definition's, else its record's.
 effect_scripts :: proc(ws: ^World_State, db: ^gamedb.DB, effect: Form_ID) -> []esm.Script_Attach {
-	if d, ok := ws.effect_defs[effect]; ok {return d.scripts}
+	if d, ok := ws.content.effect_defs[effect]; ok {return d.scripts}
 	return gamedb.form_scripts(db, effect)
 }
 
@@ -222,18 +222,18 @@ clone_scripts :: proc(src: []esm.Script_Attach) -> []esm.Script_Attach {
 }
 
 // unpin_effect_hooks releases a definition's callbacks.
-unpin_effect_hooks :: proc(ws: ^World_State, d: ^Effect_Def) {
-	if ws.hooks.unpin != nil {
+unpin_effect_hooks :: proc(hooks: ^Hooks, d: ^Effect_Def) {
+	if hooks != nil && hooks.unpin != nil {
 		for fn in transmute([size_of(Effect_Hooks) / size_of(Script_Fn)]Script_Fn)d.hooks {
-			if fn != 0 {ws.hooks.unpin(ws.hooks.data, fn)}
+			if fn != 0 {hooks.unpin(hooks.data, fn)}
 		}
 	}
 	d.hooks = {}
 }
 
 @(private)
-free_effect_def :: proc(ws: ^World_State, d: ^Effect_Def) {
-	unpin_effect_hooks(ws, d)
+free_effect_def :: proc(hooks: ^Hooks, d: ^Effect_Def) {
+	unpin_effect_hooks(hooks, d)
 	delete(d.behavior)
 	delete(d.name)
 	delete(d.resist)

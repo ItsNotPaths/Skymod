@@ -27,7 +27,7 @@ notify :: proc(ws: ^World_State, text: string) {
 	append(&ws.notes, Note{strings.clone(text), ws.clock.played})
 }
 
-destroy_notes :: proc(ws: ^World_State) {
-	for n in ws.notes {delete(n.text)}
-	delete(ws.notes)
+destroy_notes :: proc(s: ^Sim_Session) {
+	for n in s.notes {delete(n.text)}
+	delete(s.notes)
 }

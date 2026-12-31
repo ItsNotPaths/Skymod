@@ -76,11 +76,11 @@ set_power_def :: proc(ws: ^World_State, db: ^gamedb.DB, src: Power_Def_Src) -> (
 	}
 	db.form_kinds[form] = .Spell // `as Spell`; Spell.Cast casts its first word with no cooldown
 
-	if old, ok := &ws.power_defs[form]; ok {
+	if old, ok := &ws.content.power_defs[form]; ok {
 		free_power_def(old)
 		old^ = d
 	} else {
-		ws.power_defs[form] = d
+		ws.content.power_defs[form] = d
 	}
 	return form, true
 }
@@ -96,7 +96,7 @@ parse_cooldown :: proc(s: string) -> (v: f32, game, ok: bool) {
 
 // power_ready is how long `actor` still waits to use `power`: 0 when it may.
 power_ready :: proc(ws: ^World_State, db: ^gamedb.DB, actor, power: Form_ID) -> f32 {
-	d, ok := ws.power_defs[power]
+	d, ok := ws.content.power_defs[power]
 	if !ok || d.cooldown == "" {return 0}
 	return max(av_current(ws, db, actor, d.cooldown), 0)
 }
@@ -104,7 +104,7 @@ power_ready :: proc(ws: ^World_State, db: ^gamedb.DB, actor, power: Form_ID) -> 
 // power_word picks the word used with `words` words (1 = the first), within the ones it has, and
 // starts its cooldown on `actor`. False while it cools down.
 power_word :: proc(ws: ^World_State, db: ^gamedb.DB, actor, power: Form_ID, words: int) -> (entries: []gamedb.Magic_Effect_Ref, ok: bool) {
-	d := ws.power_defs[power] or_return
+	d := ws.content.power_defs[power] or_return
 	if len(d.words) == 0 || power_ready(ws, db, actor, power) > 0 {return}
 	w := d.words[clamp(words, 1, len(d.words)) - 1]
 	if d.cooldown != "" {

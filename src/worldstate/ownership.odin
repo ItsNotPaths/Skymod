@@ -37,7 +37,7 @@ owns :: proc(ws: ^World_State, db: ^gamedb.DB, actor, owner: Form_ID) -> bool {
 // plugin's GMST can change it) could be anyone's, so it stays clean: cups, pots, lockpicks, and gold,
 // whose 500 coins are 500 units of 1. A mod's rt.stolen_mark overrides the rule for an item.
 takes_mark :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> bool {
-	if marks, set := ws.stolen_marks[item]; set {return marks}
+	if marks, set := ws.content.stolen_marks[item]; set {return marks}
 	value, _ := gamedb.value_of(db, item)
 	return value > gamedb.setting_int(db, "iStolenMarkMaxValue", 5)
 }
@@ -45,5 +45,5 @@ takes_mark :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> bool {
 // set_stolen_mark is rt.stolen_mark: whether a theft marks `item`, whatever it is worth. Gold never
 // is (the engine's rule; no record says so).
 set_stolen_mark :: proc(ws: ^World_State, item: Form_ID, marks: bool) {
-	ws.stolen_marks[item] = marks
+	ws.content.stolen_marks[item] = marks
 }

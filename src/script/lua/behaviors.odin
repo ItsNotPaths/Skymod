@@ -107,7 +107,7 @@ behavior_key :: proc(id: string) -> string {
 @(private)
 destroy_behaviors :: proc(vm: ^VM) {
 	if ws := vm.ctx.ws; ws != nil && ws.hooks.data == vm {
-		for _, &d in ws.effect_defs {worldstate.unpin_effect_hooks(ws, &d)}
+		for _, &d in ws.content.effect_defs {worldstate.unpin_effect_hooks(&ws.hooks, &d)}
 		ws.hooks = {}
 	}
 	clear_hooks(vm)
@@ -428,7 +428,7 @@ behaving :: proc(vm: ^VM) -> []script.Form_ID {
 	ws := vm.ctx.ws
 	out := make([dynamic]script.Form_ID, context.temp_allocator)
 	for h, e in ws.effects {
-		d, _ := ws.effect_defs[e.effect]
+		d, _ := ws.content.effect_defs[e.effect]
 		if d.hooks.on_start != 0 || d.hooks.on_tick != 0 || d.hooks.on_finish != 0 {append(&out, h)}
 	}
 	slice.sort(out[:])
@@ -442,7 +442,7 @@ start_behaviors :: proc(vm: ^VM, handles: []script.Form_ID) {
 		e := &vm.ctx.ws.effects[h]
 		if e.phase != .Landed {continue}
 		e.phase = .Started
-		run_effect_fn(vm, h, "on_start", vm.ctx.ws.effect_defs[e.effect].hooks.on_start)
+		run_effect_fn(vm, h, "on_start", vm.ctx.ws.content.effect_defs[e.effect].hooks.on_start)
 	}
 }
 
@@ -452,7 +452,7 @@ start_behaviors :: proc(vm: ^VM, handles: []script.Form_ID) {
 tick_behaviors :: proc(vm: ^VM, handles: []script.Form_ID, dt: f32) {
 	for h in handles {
 		e := &vm.ctx.ws.effects[h]
-		hooks := vm.ctx.ws.effect_defs[e.effect].hooks
+		hooks := vm.ctx.ws.content.effect_defs[e.effect].hooks
 		switch {
 		case e.ended && e.phase != .Finished:
 			e.phase = .Finished
@@ -498,7 +498,7 @@ run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, name: string, fn: Script_Fn, a
 
 @(private)
 effect_label :: proc(vm: ^VM, effect: script.Form_ID, callback: string) -> string {
-	d, _ := vm.ctx.ws.effect_defs[effect]
+	d, _ := vm.ctx.ws.content.effect_defs[effect]
 	return strings.concatenate({"effect ", d.name, " ", callback}, context.temp_allocator)
 }
 
