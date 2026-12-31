@@ -219,7 +219,8 @@ static ink_result read_mod(inki_source *source, ink_str text)
     char *copy = inki_copy_text(state, text);
     if (!copy) return inki_no_room(source, 0);
 
-    ink_result result = inki_tokenize(source, copy, text.len, 0, &tokens);
+    inki_stream records = { .key = keys[RECORDS].name, .read = read_record, .source = *source };
+    ink_result  result = inki_tokenize(source, copy, text.len, 0, &records, &tokens);
     if (result == INK_DONE) result = inki_read_object(source, tokens, 0, "a mod", keys, KEYS, found, NULL);
     if (result == INK_DONE) result = read_masters(source, tokens, found[MASTERS]);
     if (result != INK_DONE) return result;
@@ -230,11 +231,8 @@ static ink_result read_mod(inki_source *source, ink_str text)
         memcpy(copy + start, text.data + start, about->len);
         source->mod->about = inki_token_text(about);
     }
-    INKI_EACH_ITEM(tokens, found[RECORDS], at) {
-        result = read_record(source, tokens, at);
-        if (result != INK_DONE) return result;
-    }
-    return INK_DONE;
+    if (records.result != INK_DONE) *source = records.source;
+    return records.result;
 }
 
 static ink_result start_mod(ink_state *state, ink_str name, ink_mod **mod)

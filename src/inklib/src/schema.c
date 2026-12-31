@@ -674,7 +674,7 @@ static ink_result read_schema(inki_source *source, ink_str text)
     char *copy = inki_copy_text(state, text);
     if (!copy) return inki_no_room(source, 0);
 
-    ink_result result = inki_tokenize(source, copy, text.len, 0, &tokens);
+    ink_result result = inki_tokenize(source, copy, text.len, 0, NULL, &tokens);
     if (result == INK_DONE) result = inki_read_object(source, tokens, 0, "the schema", keys, KEYS, found, NULL);
     if (result == INK_DONE) result = add_shapes(source, tokens, found[STRUCTS], false);
     if (result != INK_DONE) return result;

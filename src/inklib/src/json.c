@@ -190,6 +190,8 @@ typedef struct {
     uint32_t     count, room;
     uint32_t     open;  /* innermost open container, or INKI_NONE */
     uint32_t     line;
+    inki_stream *stream;    /* or NULL */
+    uint32_t     streamed;  /* the open list whose items go to `stream`, or INKI_NONE */
 } reader;
 
 static ink_result malformed(reader *r, const char *what)
@@ -419,19 +421,82 @@ static ink_result close_container(reader *r)
     return object ? check_keys(r, index) : INK_DONE;
 }
 
-static ink_result read_document(reader *r, uint32_t nesting)
+/* The tokens grow in the free area. */
+static reader start_reader(inki_source *source, char *at, char *end, uint32_t line, inki_stream *stream)
+{
+    const ink_state *state = source->state;
+    size_t           room = (state->high - state->low) / sizeof(inki_token);
+    if (state->config.token_cap && room > state->config.token_cap) room = state->config.token_cap;
+    if (room > INKI_NONE - 1) room = INKI_NONE - 1;
+    return (reader){ source, at, end, (void *)(state->arena + state->low), 0, (uint32_t)room, INKI_NONE, line, stream,
+                     INKI_NONE };
+}
+
+/* Moves the tokens to the top of the free area, so that the values can grow under them. */
+static void lift_tokens(reader *r)
+{
+    ink_state *state = r->source->state;
+    size_t     size = r->count * sizeof(inki_token);
+    state->high -= size;
+    r->tokens = memmove(state->arena + state->high, r->tokens, size);
+}
+
+/* Undoes lift_tokens, above the values made since. */
+static void lower_tokens(reader *r)
+{
+    ink_state *state = r->source->state;
+    size_t     size = r->count * sizeof(inki_token);
+    state->high += size;
+    reader low = start_reader(r->source, r->at, r->end, r->line, r->stream);
+    r->tokens = memmove(low.tokens, r->tokens, size);
+    r->room = low.room;
+}
+
+static bool opens_stream(const reader *r)
+{
+    return r->stream && r->open == 0 && r->tokens[0].type == INKI_TOKEN_OBJECT && *r->at == '[' &&
+           inki_same(inki_token_text(&r->tokens[r->count - 1]), r->stream->key);
+}
+
+static ink_result read_value(reader *r, uint32_t nesting);
+
+/* After a failed item the rest is only checked: bad JSON anywhere in the file is reported first. */
+static ink_result stream_item(reader *r, uint32_t nesting)
+{
+    ink_state   *state = r->source->state;
+    inki_stream *stream = r->stream;
+    size_t       high = state->high;
+    reader       item = start_reader(r->source, r->at, r->end, r->line, NULL);
+    ink_result   result = read_value(&item, nesting);
+    r->at = item.at;
+    r->line = item.line;
+    if (result != INK_DONE) return result;
+    if (stream->result == INK_DONE) {
+        lift_tokens(&item);
+        stream->result = stream->read(&stream->source, item.tokens, 0);
+    }
+    state->high = high;
+    return INK_DONE;
+}
+
+/* Stops right after the value. */
+static ink_result read_value(reader *r, uint32_t nesting)
 {
     enum { VALUE, FIRST_ITEM, KEY, FIRST_KEY, NEXT, FINISH } want = VALUE;
     uint32_t   deepest = r->source->state->config.depth_cap;
     ink_result result = INK_DONE;
-    while (result == INK_DONE) {
+    while (result == INK_DONE && want != FINISH) {
         skip_space(r);
-        if (r->at == r->end) return want == FINISH ? INK_DONE : malformed(r, "the text ends too early");
-        if (want == FINISH) return malformed(r, "extra text after the JSON value");
+        if (r->at == r->end) return malformed(r, "the text ends too early");
 
         char c = *r->at;
         if ((c == ']' || c == '}') && (want == NEXT || want == FIRST_ITEM || want == FIRST_KEY)) {
+            bool was_streamed = r->open == r->streamed;
             result = close_container(r);
+            if (was_streamed) {
+                lower_tokens(r);
+                r->streamed = INKI_NONE;
+            }
             nesting--;
             want = r->open == INKI_NONE ? FINISH : NEXT;
         } else if (want == NEXT) {
@@ -449,9 +514,13 @@ static ink_result read_document(reader *r, uint32_t nesting)
             want = VALUE;
         } else {
             if (r->open != INKI_NONE && r->tokens[r->open].type == INKI_TOKEN_ARRAY) r->tokens[r->open].count++;
-            if (c == '{' || c == '[') {
+            if (r->open != INKI_NONE && r->open == r->streamed) {
+                result = stream_item(r, nesting);
+                want = NEXT;
+            } else if (c == '{' || c == '[') {
                 if (nesting >= deepest)
                     return inki_fail(r->source, r->line, INK_FULL, "nested deeper than %u levels", (unsigned)deepest);
+                bool streams = opens_stream(r);
                 result = add_token(r, c == '{' ? INKI_TOKEN_OBJECT : INKI_TOKEN_ARRAY, (ink_str){ r->at, 1 }, r->line);
                 if (result != INK_DONE) return result;
                 r->at++;
@@ -459,6 +528,10 @@ static ink_result read_document(reader *r, uint32_t nesting)
                 r->tokens[r->count - 1].end = r->open;
                 r->open = r->count - 1;
                 want = c == '{' ? FIRST_KEY : FIRST_ITEM;
+                if (streams) {
+                    lift_tokens(r);
+                    r->streamed = r->open;
+                }
             } else {
                 result = read_scalar(r);
                 want = r->open == INKI_NONE ? FINISH : NEXT;
@@ -468,22 +541,16 @@ static ink_result read_document(reader *r, uint32_t nesting)
     return result;
 }
 
-ink_result inki_tokenize(inki_source *source, char *text, size_t length, uint32_t outer_depth, inki_token **tokens)
+ink_result inki_tokenize(inki_source *source, char *text, size_t length, uint32_t outer_depth, inki_stream *stream,
+                         inki_token **tokens)
 {
-    ink_state *state = source->state;
-    void      *scratch = state->arena + state->low;
-    size_t     room = (state->high - state->low) / sizeof(inki_token);
-    if (state->config.token_cap && room > state->config.token_cap) room = state->config.token_cap;
-    if (room > INKI_NONE - 1) room = INKI_NONE - 1;
-
-    reader r = { source, text, text + length, scratch, 0, (uint32_t)room, INKI_NONE, source->from_file };
-    ink_result result = read_document(&r, outer_depth);
+    reader     r = start_reader(source, text, text + length, source->from_file, stream);
+    ink_result result = read_value(&r, outer_depth);
     if (result != INK_DONE) return result;
-
-    /* Move the tokens up, so that the values can grow under them. */
-    state->high -= r.count * sizeof(inki_token);
-    *tokens = (void *)(state->arena + state->high);
-    memmove(*tokens, scratch, r.count * sizeof(inki_token));
+    skip_space(&r);
+    if (r.at != r.end) return malformed(&r, "extra text after the JSON value");
+    lift_tokens(&r);
+    *tokens = r.tokens;
     return INK_DONE;
 }
 

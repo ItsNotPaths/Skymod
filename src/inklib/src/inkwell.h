@@ -51,7 +51,7 @@ typedef struct {
     uint32_t depth_cap;   /* 32: JSON nesting */
     uint32_t id_length;   /* 128: bytes in an id; a longer id is INK_MALFORMED */
     uint32_t problem_cap; /* 1024: problems kept; the rest are only counted */
-    uint32_t token_cap;   /* 0: JSON tokens per file, limited only by free memory */
+    uint32_t token_cap;   /* 0: JSON tokens held at once (a mod without its records, or one record); 0 is limited only by free memory */
 } ink_config;
 
 typedef struct {

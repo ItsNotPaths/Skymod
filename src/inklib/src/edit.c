@@ -86,7 +86,7 @@ static ink_result read_json(inki_source *source, ink_str json, uint32_t outer_de
 {
     if (json.len > source->state->config.mod_bytes || json.len >= INKI_NONE) return INK_FULL;
     *copy = inki_copy_text(source->state, json);
-    return *copy ? inki_tokenize(source, *copy, json.len, outer_depth, tokens) : INK_FULL;
+    return *copy ? inki_tokenize(source, *copy, json.len, outer_depth, NULL, tokens) : INK_FULL;
 }
 
 ink_result ink_set(ink_state *state, ink_mod *mod, ink_str kind, ink_str id, ink_str field, ink_str json)

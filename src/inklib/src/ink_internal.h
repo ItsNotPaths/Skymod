@@ -255,9 +255,19 @@ bool       inki_valid_id(ink_str id, uint32_t longest);
 bool       inki_parse_integer(ink_str text, int64_t *number);
 bool       inki_parse_decimal(ink_str text, double *number);
 
+/* A top-level list that is read one item at a time, so that a long list needs little room. The list has
+   no items in the tokens that inki_tokenize gives. */
+typedef struct {
+    ink_str     key;
+    ink_result (*read)(inki_source *source, const inki_token *tokens, uint32_t at);
+    inki_source source;  /* for `read` */
+    ink_result  result;  /* the first failure of `read`, which ends the reading */
+} inki_stream;
+
 /* Decodes strings inside text, which must have a NUL at text[length]. The tokens sit on top of the
-   free area: the caller saves state->high before and restores it after. */
-ink_result inki_tokenize(inki_source *source, char *text, size_t length, uint32_t outer_depth, inki_token **tokens);
+   free area: the caller saves state->high before and restores it after. `stream` may be NULL. */
+ink_result inki_tokenize(inki_source *source, char *text, size_t length, uint32_t outer_depth, inki_stream *stream,
+                         inki_token **tokens);
 /* Sets found[i] to the value of keys[i], or 0. With others == NULL an unknown key is an error. */
 ink_result inki_read_object(inki_source *source, const inki_token *tokens, uint32_t object, const char *what,
                             const inki_key *keys, uint32_t key_count, uint32_t *found, uint32_t *others);
