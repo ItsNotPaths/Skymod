@@ -169,6 +169,7 @@ load :: proc(t: ^testing.T, fx: ^Fixture, mods: ..string, loc := #caller_locatio
 		p: ^ink.Problem
 		if ink.problem_at(fx.state, i, &p) == .Done {log.errorf("%s %s: %s", p.kind, p.id, p.message, location = loc)}
 	}
+	testing.expect_value(t, problems, 0, loc)
 	testing.expect_value(t, conflicts, 0, loc)
 }
 

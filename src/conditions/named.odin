@@ -217,28 +217,6 @@ Form_Resolver :: struct {
 	resolve: proc(data: rawptr, id: string) -> (Form_ID, bool),
 }
 
-@(private = "file", rodata)
-OP_NAMES := [esm.Condition_Op]string {
-	.Equal          = "==",
-	.NotEqual       = "!=",
-	.Greater        = ">",
-	.GreaterOrEqual = ">=",
-	.Less           = "<",
-	.LessOrEqual    = "<=",
-}
-
-@(private = "file", rodata)
-RUN_ON_NAMES := [esm.Condition_Run_On]string {
-	.Subject      = "subject",
-	.Target       = "target",
-	.Reference    = "reference",
-	.CombatTarget = "combat_target",
-	.LinkedRef    = "linked_ref",
-	.QuestAlias   = "quest_alias",
-	.PackageData  = "package_data",
-	.EventData    = "event_data",
-}
-
 @(private = "file")
 Compiler :: struct {
 	reg:      ^Registry,
@@ -290,22 +268,25 @@ put_struct :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
 		if ink.boolean(flag, &negate) != .Done {return `bad "negate"`}
 		if negate {at = put_group(&c.nodes, at, .Not, 1)}
 	}
-	shapes := 0
+	shape_key: string
+	shape_val: ^ink.Value
 	for key in ([]string{"groups", "items", "all", "any", "not", "pred"}) {
-		if field_of(val, key) != nil {shapes += 1}
+		field := field_of(val, key)
+		if field == nil {continue}
+		if shape_val != nil {return "a condition object must have only one of groups, items, all, any, not, or pred"}
+		shape_key, shape_val = key, field
 	}
-	if shapes > 1 {return "a condition object must have only one of groups, items, all, any, not, or pred"}
-	for key in ([]string{"groups", "items"}) {
-		list := field_of(val, key)
-		if list == nil {continue}
+	switch shape_key {
+	case "groups", "items":
 		mode, ok := read_mode(val)
 		if !ok {return `"mode" must be "all" or "any"`}
-		return put_children(c, at, mode, list)
-	}
-	if list := field_of(val, "all"); list != nil {return put_children(c, at, .All, list)}
-	if list := field_of(val, "any"); list != nil {return put_children(c, at, .Any, list)}
-	if child := field_of(val, "not"); child != nil {
-		return put_value(c, put_group(&c.nodes, at, .Not, 1), child)
+		return put_children(c, at, mode, shape_val)
+	case "all":
+		return put_children(c, at, .All, shape_val)
+	case "any":
+		return put_children(c, at, .Any, shape_val)
+	case "not":
+		return put_value(c, put_group(&c.nodes, at, .Not, 1), shape_val)
 	}
 	return put_leaf(c, at, val)
 }
@@ -342,14 +323,14 @@ put_leaf :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
 		case "pred":
 			ok = ink.text(field, &name) == .Done
 		case "op":
-			leaf.op, ok = read_enum(&OP_NAMES, field)
+			leaf.op, ok = read_enum(&esm.CONDITION_OP_NAMES, field)
 		case "value":
 			leaf.value, ok = read_number(field)
 		case "global":
 			leaf.global, ok = read_form(c.resolver, field)
 			leaf.flags += {.Use_Global}
 		case "run_on":
-			leaf.run_on, ok = read_enum(&RUN_ON_NAMES, field)
+			leaf.run_on, ok = read_enum(&esm.CONDITION_RUN_ON_NAMES, field)
 		case "ref":
 			leaf.reference, ok = read_form(c.resolver, field)
 		case "param1":

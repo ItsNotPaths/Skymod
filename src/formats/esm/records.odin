@@ -318,6 +318,16 @@ Condition_Op :: enum u8 {
 	LessOrEqual        = 5,
 }
 
+@(rodata)
+CONDITION_OP_NAMES := [Condition_Op]string {
+	.Equal          = "==",
+	.NotEqual       = "!=",
+	.Greater        = ">",
+	.GreaterOrEqual = ">=",
+	.Less           = "<",
+	.LessOrEqual    = "<=",
+}
+
 // Condition_Run_On names WHICH object the function is asked about. Subject is 92% of the base game.
 Condition_Run_On :: enum u32 {
 	Subject      = 0,
@@ -328,6 +338,18 @@ Condition_Run_On :: enum u32 {
 	QuestAlias   = 5, // the alias in param3
 	PackageData  = 6,
 	EventData    = 7, // the story event member in param3 (R1, L1, V1...)
+}
+
+@(rodata)
+CONDITION_RUN_ON_NAMES := [Condition_Run_On]string {
+	.Subject      = "subject",
+	.Target       = "target",
+	.Reference    = "reference",
+	.CombatTarget = "combat_target",
+	.LinkedRef    = "linked_ref",
+	.QuestAlias   = "quest_alias",
+	.PackageData  = "package_data",
+	.EventData    = "event_data",
 }
 
 // Condition_Flag is the low 5 bits of byte 0.

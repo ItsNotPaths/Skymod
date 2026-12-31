@@ -835,28 +835,6 @@ put_effects :: proc(v: ^View, r: ^Row) {
 	put_list(r, "effects", items[:])
 }
 
-@(private = "file")
-OPS := [esm.Condition_Op]string {
-	.Equal          = "==",
-	.NotEqual       = "!=",
-	.Greater        = ">",
-	.GreaterOrEqual = ">=",
-	.Less           = "<",
-	.LessOrEqual    = "<=",
-}
-
-@(private = "file")
-RUN_ON := [esm.Condition_Run_On]string {
-	.Subject      = "subject",
-	.Target       = "target",
-	.Reference    = "reference",
-	.CombatTarget = "combat_target",
-	.LinkedRef    = "linked_ref",
-	.QuestAlias   = "quest_alias",
-	.PackageData  = "package_data",
-	.EventData    = "event_data",
-}
-
 // put_conditions writes the CTDAs of `fields`: all of the groups must hold, and any item of a group.
 // An Or flag joins a condition to the next one.
 @(private = "file")
@@ -887,9 +865,9 @@ condition_leaf :: proc(v: ^View, c: esm.Condition) -> string {
 	fn := esm.condition_function(c.function)
 	known := fn.name != ""
 	put_text(&o, "pred", fn.name if known else fmt.aprintf("function_%d", c.function))
-	put_choice(&o, "op", c.op, slice.enumerated_array(&OPS))
+	put_choice(&o, "op", c.op, slice.enumerated_array(&esm.CONDITION_OP_NAMES))
 	if .Use_Global in c.flags {put_form(v, &o, "global", c.global)} else {put_num(&o, "value", c.value)}
-	put_choice(&o, "run_on", c.run_on, slice.enumerated_array(&RUN_ON))
+	put_choice(&o, "run_on", c.run_on, slice.enumerated_array(&esm.CONDITION_RUN_ON_NAMES))
 	put_form(v, &o, "ref", c.reference)
 	for raw, i in ([2]u32{c.param1, c.param2}) {
 		name := "param1" if i == 0 else "param2"
@@ -1670,20 +1648,34 @@ write_form :: proc(im: ^Importer, p: ^Plugin, form: Form_ID, first: ^bool) {
 	loc := p.records[form]
 	if !known && loc.conv != nil && is_unread(im, form) {
 		if len(todo) > 0 {
-			todo[0].verb = "patch"
+			todo[0].verb = .Patch
 		} else if is_deleted(loc) {
-			write_row(im, {"delete", &Row{kind = loc.conv.kind, id = id_of(im, form)}}, first)
+			write_row(im, {.Delete, &Row{kind = loc.conv.kind, id = id_of(im, form)}}, first)
 		}
 	}
 	for c in todo {
-		if c.verb != "patch" || len(c.row.fields) > 0 {write_row(im, c, first)}
+		if c.verb != .Patch || len(c.row.fields) > 0 {write_row(im, c, first)}
 	}
+}
+
+@(private = "file")
+Verb :: enum u8 {
+	Define,
+	Patch,
+	Delete,
+}
+
+@(private = "file", rodata)
+VERB_NAMES := [Verb]string {
+	.Define = "define",
+	.Patch  = "patch",
+	.Delete = "delete",
 }
 
 // Change is one record of a mod file. A patch holds the fields that differ, "" for a cleared one.
 @(private = "file")
 Change :: struct {
-	verb: string,
+	verb: Verb,
 	row:  ^Row,
 }
 
@@ -1693,17 +1685,17 @@ changes :: proc(old, now: []^Row) -> []Change {
 	for r in now {
 		o := find_row(old, r.kind, r.id)
 		if o == nil {
-			append(&out, Change{"define", r})
+			append(&out, Change{.Define, r})
 			continue
 		}
 		patch := new(Row)
 		patch.kind, patch.id = r.kind, r.id
 		for f in r.fields {if get(o, f.name) != f.json {append(&patch.fields, f)}}
 		for f in o.fields {if f.json != "" && get(r, f.name) == "" {append(&patch.fields, Json_Field{f.name, ""})}}
-		if len(patch.fields) > 0 {append(&out, Change{"patch", patch})}
+		if len(patch.fields) > 0 {append(&out, Change{.Patch, patch})}
 	}
 	for o in old {
-		if find_row(now, o.kind, o.id) == nil {append(&out, Change{"delete", o})}
+		if find_row(now, o.kind, o.id) == nil {append(&out, Change{.Delete, o})}
 	}
 	return out[:]
 }
@@ -1736,16 +1728,16 @@ apply :: proc(rows: ^[dynamic]^Row, todo: []Change) {
 	for c in todo {
 		at := -1
 		for r, i in rows {if r.id == c.row.id && r.kind == c.row.kind {at = i}}
-		switch {
-		case c.verb == "define":
+		switch c.verb {
+		case .Define:
 			copied := new_clone(c.row^)
 			copied.fields = slice.clone_to_dynamic(c.row.fields[:])
 			if at < 0 {append(rows, copied)} else {rows[at] = copied}
-		case at < 0: // inklib skips it
-		case c.verb == "patch":
+		case .Patch:
+			if at < 0 {continue}
 			for f in c.row.fields {put(rows[at], f.name, f.json)}
-		case:
-			ordered_remove(rows, at)
+		case .Delete:
+			if at >= 0 {ordered_remove(rows, at)}
 		}
 	}
 }
@@ -1753,8 +1745,8 @@ apply :: proc(rows: ^[dynamic]^Row, todo: []Change) {
 @(private = "file")
 write_row :: proc(im: ^Importer, c: Change, first: ^bool) {
 	w := writer(im)
-	fmt.wprintf(w, "%s\n{{\"verb\": \"%s\", \"kind\": \"%s\", \"id\": \"%s\"", "" if first^ else ",", c.verb, c.row.kind, c.row.id, flush = false)
-	if c.verb != "delete" {
+	fmt.wprintf(w, "%s\n{{\"verb\": \"%s\", \"kind\": \"%s\", \"id\": \"%s\"", "" if first^ else ",", VERB_NAMES[c.verb], c.row.kind, c.row.id, flush = false)
+	if c.verb != .Delete {
 		cleared := make([dynamic]string)
 		for f in c.row.fields {
 			if f.json == "" {

@@ -381,6 +381,7 @@ test_named_cond_compile_errors :: proc(t: ^testing.T) {
 		{"loose", `{"mode":"some","items":[{"pred":"GetStage"}]}`},
 		{"loose", `{"any":{"pred":"GetStage"}}`},
 		{"conditions", `{"op":"=="}`},
+		{"conditions", `{"pred":"GetStage","items":[{"pred":"GetStage"}]}`},
 		{"conditions", `{"groups":[{"items":[{"pred":"GetStage"},{}]}]}`},
 		{"numbers", `[5]`},
 	}) {
