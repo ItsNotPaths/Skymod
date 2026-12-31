@@ -699,6 +699,7 @@ clone_collision :: proc(src: nif.Collision, alloc := context.allocator) -> nif.C
 		d := s // scalars + transform + body index
 		if len(s.vertices) > 0 {d.vertices = slice.clone(s.vertices, alloc)}
 		if len(s.indices) > 0 {d.indices = slice.clone(s.indices, alloc)}
+		if len(s.tri_materials) > 0 {d.tri_materials = slice.clone(s.tri_materials, alloc)}
 		dst.shapes[i] = d
 	}
 	// bodies + constraints are POD (no owned pointers) — a flat clone suffices.
@@ -1033,6 +1034,7 @@ free_cpu_model :: proc(cpu: Cpu_Model, alloc := context.allocator) {
 	for s in cpu.collision.shapes {
 		delete(s.vertices, alloc)
 		delete(s.indices, alloc)
+		delete(s.tri_materials, alloc)
 	}
 	delete(cpu.collision.shapes, alloc)
 	delete(cpu.furniture, alloc)

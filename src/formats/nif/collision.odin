@@ -18,6 +18,7 @@ package nif
 
 import "core:fmt"
 import "core:math"
+import "core:slice"
 import "core:strings"
 
 // HAVOK_SCALE converts Havok units (how `bhk*` stores all lengths/positions) to
@@ -52,6 +53,8 @@ Collision_Shape :: struct {
 	point_b:      [3]f32,    // Capsule: second endpoint (shape-local)
 	vertices:     [][3]f32,  // Convex hull points / Mesh vertices (shape-local)
 	indices:      []u32,     // Mesh: 3 per triangle, into `vertices`; empty for Convex
+	material:     u32,       // SkyrimHavokMaterial; 0 = none. Mixed mesh: its first non-zero one
+	tri_materials: []u32,    // Mixed mesh only: one SkyrimHavokMaterial per triangle; else nil
 	// Rigid-body classification (from the owning bhkRigidBody — see parse_collision_object).
 	// `movable` = a free-moving clutter body (mass > 0 + a dynamic motion system on a movable
 	// layer); the world layer makes a Jolt DYNAMIC body for it instead of static. `mass` is the
@@ -108,6 +111,7 @@ destroy_collision :: proc(c: ^Collision) {
 	for &s in c.shapes {
 		delete(s.vertices)
 		delete(s.indices)
+		delete(s.tri_materials)
 	}
 	delete(c.shapes)
 	delete(c.bodies)
@@ -457,6 +461,7 @@ walk_shape :: proc(
 
 	case "bhkCompressedMeshShape":
 		// dataRef is the last field (@52); the data block holds big verts + chunks.
+		// This block has no material field; materials are in the data block.
 		r := Reader{data = b, ok = true}
 		r.pos = 52
 		data_ref := int(read_i32(&r))
@@ -472,6 +477,7 @@ walk_shape :: proc(
 		// net ×1 (a 1/7 cancels the rigid body's ×7) → they are NIF-native units, NOT
 		// Havok-scaled like the other shapes.
 		r := Reader{data = b, ok = true}
+		material := read_u32(&r)
 		r.pos = 48
 		n := int(read_u32(&r))
 		if !r.ok || n < 0 || n > MAX_LIST {return}
@@ -485,7 +491,7 @@ walk_shape :: proc(
 			}
 			v, ix, gok := parse_tri_strips_geometry(block_data(h, data, ri))
 			if gok && len(v) > 0 && len(ix) > 0 {
-				append(out, Collision_Shape{kind = .Mesh, transform = xform, vertices = v, indices = ix})
+				append(out, Collision_Shape{kind = .Mesh, transform = xform, vertices = v, indices = ix, material = material})
 			} else {
 				delete(v);delete(ix)
 			}
@@ -495,33 +501,42 @@ walk_shape :: proc(
 		// Wraps a child shape in a Matrix44. Layout: shapeRef@0, material@4, radius@8,
 		// padding@12 (8 bytes), Transform(Matrix44 @20). Recurse with the transform
 		// composed onto the placement (translation in Havok units → ×HAVOK_SCALE).
+		// A child with no material takes the wrapper's.
 		r := Reader{data = b, ok = true}
 		child := int(read_i32(&r))
+		material := read_u32(&r)
 		r.pos = 20
 		m := read_matrix44(&r)
-		if r.ok {walk_shape(data, h, child, xform * m, out, unhandled)}
+		if !r.ok {return}
+		start := len(out)
+		walk_shape(data, h, child, xform * m, out, unhandled)
+		for &s in out[start:] {
+			if s.material == 0 {s.material = material}
+		}
 
 	case "bhkBoxShape":
 		// [Material 4][Radius 4][padding 8][Dimensions vec3 @16][unused float].
 		r := Reader{data = b, ok = true}
+		material := read_u32(&r)
 		r.pos = 16
 		dims := read_vec3(&r)
 		if r.ok {
-			append(out, Collision_Shape{kind = .Box, transform = xform, half_extents = dims * HAVOK_SCALE})
+			append(out, Collision_Shape{kind = .Box, transform = xform, half_extents = dims * HAVOK_SCALE, material = material})
 		}
 
 	case "bhkSphereShape":
 		// [Material 4][Radius 4].
 		r := Reader{data = b, ok = true}
-		r.pos = 4
+		material := read_u32(&r)
 		rad := read_f32(&r)
 		if r.ok {
-			append(out, Collision_Shape{kind = .Sphere, transform = xform, radius = rad * HAVOK_SCALE})
+			append(out, Collision_Shape{kind = .Sphere, transform = xform, radius = rad * HAVOK_SCALE, material = material})
 		}
 
 	case "bhkCapsuleShape":
 		// [Material 4][Radius 4][padding 8][point1 @16][radius1 @28][point2 @32][radius2 @44].
 		r := Reader{data = b, ok = true}
+		material := read_u32(&r)
 		r.pos = 16
 		p1 := read_vec3(&r)
 		r1 := read_f32(&r)
@@ -529,7 +544,7 @@ walk_shape :: proc(
 		r2 := read_f32(&r)
 		if r.ok {
 			append(out, Collision_Shape {
-				kind = .Capsule, transform = xform,
+				kind = .Capsule, transform = xform, material = material,
 				point_a = p1 * HAVOK_SCALE, radius = r1 * HAVOK_SCALE,
 				point_b = p2 * HAVOK_SCALE, radius_b = r2 * HAVOK_SCALE,
 			})
@@ -541,10 +556,9 @@ walk_shape :: proc(
 		// FLAT vertex hull (verts coplanar, ~zero thickness) and this margin inflates it into a rounded
 		// 3D slab — the shape's real thickness lives here, NOT in the verts. We must carry it or the hull
 		// is a degenerate flat quad (falls through / no volume). Stored in `radius` (Skyrim units).
-		rr := Reader{data = b, ok = true}
-		rr.pos = 4
-		margin := read_f32(&rr) * HAVOK_SCALE
 		r := Reader{data = b, ok = true}
+		material := read_u32(&r)
+		margin := read_f32(&r) * HAVOK_SCALE
 		r.pos = 32
 		n := int(read_u32(&r))
 		if !r.ok || n < 0 || n > MAX_LIST {return}
@@ -554,7 +568,7 @@ walk_shape :: proc(
 			verts[i] = {v.x * HAVOK_SCALE, v.y * HAVOK_SCALE, v.z * HAVOK_SCALE}
 		}
 		if r.ok {
-			append(out, Collision_Shape{kind = .Convex, transform = xform, vertices = verts, radius = margin})
+			append(out, Collision_Shape{kind = .Convex, transform = xform, vertices = verts, radius = margin, material = material})
 		} else {
 			delete(verts)
 		}
@@ -590,7 +604,6 @@ Unhandled_Types: map[string]int
 // parse_compressed_mesh decodes a bhkCompressedMeshShapeData block into ONE triangle
 // mesh: big verts (full-precision) followed by every chunk's decompressed verts, with
 // big-tris + per-chunk strips/lists remapped into one combined index list.
-// (hole havok-materials :tags (physics assets) :sev gap) collision shapes drop their Havok materials (the shape's own, a compressed mesh's chunk materials), so no hit knows its surface: stone, wood, dirt, flesh. Impacts and footsteps pick their sounds by it (IPDS keys MATT, which maps Havok material ids).
 @(private = "file")
 // (hole compressed-mesh-decode :tags (physics assets) :sev gap) ignores the shape's scale (@16) and the stored quantization error, keeps layer-15 (non-collidable) triangles, and adds the chunk translation before the chunk rotation (NifSkope and mudcrab rotate first).
 parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Collision_Shape) {
@@ -604,7 +617,13 @@ parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Co
 	skip_nivector(&r, 4) // materials 32
 	skip_nivector(&r, 4) // materials 16
 	skip_nivector(&r, 4) // materials 8
-	skip_nivector(&r, 8) // chunk materials (bhkMeshMaterial: u32 + HavokFilter)
+	ncm := int(read_u32(&r))
+	if !r.ok || ncm < 0 || ncm > MAX_LIST {return}
+	chunk_mats := make([]u32, ncm, context.temp_allocator)
+	for &m in chunk_mats {
+		m = read_u32(&r)
+		_ = read_u32(&r) // HavokFilter
+	}
 	_ = read_u32(&r) // num named materials (named-material strings array is empty in Skyrim)
 
 	// Chunk transforms (bhkCMSDTransform: Vector4 translation + quat). Needed to place
@@ -625,6 +644,7 @@ parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Co
 	if !r.ok || nbv < 0 || nbv > MAX_LIST {return}
 	verts := make([dynamic][3]f32, 0, nbv + 64)
 	idx := make([dynamic]u32, 0, 128)
+	tri_mats := make([dynamic]u32, 0, 128, context.temp_allocator) // one per triangle in idx
 	for i in 0 ..< nbv {
 		v := read_vec4(&r)
 		append(&verts, [3]f32{v.x * HAVOK_SCALE, v.y * HAVOK_SCALE, v.z * HAVOK_SCALE})
@@ -637,10 +657,11 @@ parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Co
 		a := u32(read_u16(&r))
 		bb := u32(read_u16(&r))
 		c := u32(read_u16(&r))
-		_ = read_u32(&r) // material
+		mat := material_at(chunk_mats, read_u32(&r))
 		_ = read_u16(&r) // welding info
 		if u64(a) < u64(nbv) && u64(bb) < u64(nbv) && u64(c) < u64(nbv) {
 			append(&idx, a, bb, c)
+			append(&tri_mats, mat)
 		}
 	}
 
@@ -654,7 +675,7 @@ parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Co
 	}
 	for _ in 0 ..< nc {
 		origin := read_vec4(&r)
-		_ = read_u32(&r) // material index
+		chunk_mat := material_at(chunk_mats, read_u32(&r))
 		_ = read_u16(&r) // reference
 		ti := int(read_u16(&r)) // transform index
 		nv := int(read_u32(&r)) // number of u16 offset components (3 per vertex)
@@ -697,13 +718,13 @@ parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Co
 		for s in 0 ..< ns {
 			sl := int(strips[s])
 			for k in 0 ..< max(0, sl - 2) {
-				push_tri(&idx, base, cidx, off + k, chunk_nv, flip = k % 2 == 1)
+				push_tri(&idx, &tri_mats, base, cidx, off + k, chunk_nv, chunk_mat, flip = k % 2 == 1)
 			}
 			off += sl
 		}
 		f := off
 		for f + 2 < ni {
-			push_tri(&idx, base, cidx, f, chunk_nv)
+			push_tri(&idx, &tri_mats, base, cidx, f, chunk_nv, chunk_mat)
 			f += 3
 		}
 	}
@@ -711,22 +732,40 @@ parse_compressed_mesh :: proc(b: []u8, xform: matrix[4, 4]f32, out: ^[dynamic]Co
 	if len(verts) == 0 || len(idx) == 0 {
 		delete(verts);delete(idx);return
 	}
+	material, mixed := mesh_material(tri_mats[:])
 	append(out, Collision_Shape {
 		kind = .Mesh, transform = xform,
 		vertices = verts[:], indices = idx[:],
+		material = material, tri_materials = slice.clone(tri_mats[:]) if mixed else nil,
 	})
 }
 
-// push_tri appends one triangle (cidx[i0..i0+2], remapped by `base`) if all three
-// chunk-local indices are in range. `flip` swaps the first two verts (odd strip triangles)
+@(private = "file")
+material_at :: proc(mats: []u32, i: u32) -> u32 {
+	return mats[i] if int(i) < len(mats) else 0
+}
+
+// mesh_material returns the first non-zero material, and whether the triangles differ.
+@(private = "file")
+mesh_material :: proc(tri_mats: []u32) -> (material: u32, mixed: bool) {
+	for m in tri_mats {
+		if material == 0 {material = m}
+		if m != tri_mats[0] {mixed = true}
+	}
+	return
+}
+
+// push_tri appends one triangle (cidx[i0..i0+2], remapped by `base`) and its material if all
+// three chunk-local indices are in range. `flip` swaps the first two verts (odd strip triangles)
 // to keep the destriped list consistently wound.
 @(private = "file")
-push_tri :: proc(idx: ^[dynamic]u32, base: u32, cidx: []u16, i0: int, chunk_nv: int, flip := false) {
+push_tri :: proc(idx, tri_mats: ^[dynamic]u32, base: u32, cidx: []u16, i0: int, chunk_nv: int, mat: u32, flip := false) {
 	if i0 < 0 || i0 + 2 >= len(cidx) {return}
 	a, b, c := int(cidx[i0]), int(cidx[i0 + 1]), int(cidx[i0 + 2])
 	if flip {a, b = b, a}
 	if a < chunk_nv && b < chunk_nv && c < chunk_nv {
 		append(idx, base + u32(a), base + u32(b), base + u32(c))
+		append(tri_mats, mat)
 	}
 }
 

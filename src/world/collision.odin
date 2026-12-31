@@ -505,16 +505,16 @@ build_instance_bodies :: proc(w: ^physics.World, c: ^Sim_Cell, inst: ^Sim_Ref, m
 			case .Mesh:
 				// Single-sided: the bhk* destriper emits consistently-wound (outward) triangles, so a
 				// single-sided MeshShape cleanly walls off clutter (half the triangle count of two-sided).
-				b = physics.add_static_mesh(w, xform_points(wm, sh.vertices), sh.indices)
+				b = physics.add_static_mesh(w, xform_points(wm, sh.vertices), sh.indices, material = sh.material, tri_materials = sh.tri_materials)
 			case .Convex:
-				b = physics.add_static_hull(w, xform_points(wm, sh.vertices), margin = sh.radius * s)
+				b = physics.add_static_hull(w, xform_points(wm, sh.vertices), margin = sh.radius * s, material = sh.material)
 			case .Box:
 				// Exact even when rotated/scaled: the convex hull of the 8 transformed corners.
-				b = physics.add_static_hull(w, box_corners(wm, sh.half_extents))
+				b = physics.add_static_hull(w, box_corners(wm, sh.half_extents), material = sh.material)
 			case .Sphere:
-				b = physics.add_static_sphere(w, mat_point(wm, {0, 0, 0}), sh.radius * s)
+				b = physics.add_static_sphere(w, mat_point(wm, {0, 0, 0}), sh.radius * s, material = sh.material)
 			case .Capsule:
-				b = physics.add_static_capsule(w, mat_point(wm, sh.point_a), mat_point(wm, sh.point_b), sh.radius * s)
+				b = physics.add_static_capsule(w, mat_point(wm, sh.point_a), mat_point(wm, sh.point_b), sh.radius * s, material = sh.material)
 			}
 			if b != 0 {
 				append(&c.bodies, b)
@@ -566,13 +566,14 @@ dyn_sub :: proc(subs: ^[dynamic]physics.Dyn_Shape, wm0: smath.Mat4, origin: [3]f
 	switch sh.kind {
 	case .Box:
 		append(subs, physics.Dyn_Shape {
-			kind = .Box,
-			pos  = mat_point(wm, {0, 0, 0}) - origin,
-			rot  = mat_rotation(wm),
-			half = sh.half_extents * s,
+			kind     = .Box,
+			pos      = mat_point(wm, {0, 0, 0}) - origin,
+			rot      = mat_rotation(wm),
+			half     = sh.half_extents * s,
+			material = sh.material,
 		})
 	case .Sphere:
-		append(subs, physics.Dyn_Shape{kind = .Sphere, pos = mat_point(wm, {0, 0, 0}) - origin, radius = sh.radius * s})
+		append(subs, physics.Dyn_Shape{kind = .Sphere, pos = mat_point(wm, {0, 0, 0}) - origin, radius = sh.radius * s, material = sh.material})
 	case .Capsule:
 		a := mat_point(wm, sh.point_a)
 		b := mat_point(wm, sh.point_b)
@@ -583,7 +584,7 @@ dyn_sub :: proc(subs: ^[dynamic]physics.Dyn_Shape, wm0: smath.Mat4, origin: [3]f
 		if half_h > 0 {rot = linalg.quaternion_between_two_vector3_f32({0, 1, 0}, axis / (half_h * 2))}
 		append(subs, physics.Dyn_Shape {
 			kind = .Capsule, pos = (a + b) * 0.5 - origin, rot = rot,
-			radius = sh.radius * s, half_h = half_h,
+			radius = sh.radius * s, half_h = half_h, material = sh.material,
 		})
 	case .Mesh, .Convex:
 		// FLAT convex/mesh clutter (ingots, plates, books, boards) coplanar with the floor trimesh
@@ -600,13 +601,13 @@ dyn_sub :: proc(subs: ^[dynamic]physics.Dyn_Shape, wm0: smath.Mat4, origin: [3]f
 			// zero-height quad that falls through. The margin inflates every axis (Havok rounds the hull).
 			append(subs, physics.Dyn_Shape {
 				kind = .Box, pos = mat_point(wm, (lo + hi) * 0.5) - origin,
-				rot = mat_rotation(wm), half = ((hi - lo) * 0.5 + sh.radius) * s,
+				rot = mat_rotation(wm), half = ((hi - lo) * 0.5 + sh.radius) * s, material = sh.material,
 			})
 			return
 		}
 		pts := make([][3]f32, len(sh.vertices), context.temp_allocator)
 		for p, i in sh.vertices {pts[i] = mat_point(wm, p) - origin}
-		append(subs, physics.Dyn_Shape{kind = .Hull, points = pts, margin = sh.radius * s})
+		append(subs, physics.Dyn_Shape{kind = .Hull, points = pts, margin = sh.radius * s, material = sh.material})
 	}
 }
 
