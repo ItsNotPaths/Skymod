@@ -4,15 +4,13 @@ package gamedb
 // (PNAM) and the sibling before it (SNAM); the event nodes are the roots. An event walks down from
 // the root of its type, and a quest node starts its quests (script/story.odin).
 
+import "base:runtime"
 import "core:slice"
 import "core:strings"
 import "../formats/esm"
 
-Story_Node_Kind :: enum u8 {
-	Branch,
-	Quest,
-	Event,
-}
+Story_Node_Kind :: esm.Story_Node_Kind
+Story_Quest :: esm.Story_Quest
 
 // Story_Node flags (DNAM). Random and the quest-node bits, from xEdit.
 STORY_RANDOM :: 0x0000_0001
@@ -34,12 +32,6 @@ Story_Node :: struct {
 	edid:           string, // lower case: sibling ties go alphabetically (owned)
 }
 
-// Story_Quest is one quest a quest node can start, and how long before it may start again.
-Story_Quest :: struct {
-	quest:       Form_ID,
-	reset_hours: f32, // RNAM / 24; 0 = no wait
-}
-
 @(private)
 index_story_node :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	fl, backing, ok := esm.fields(rec)
@@ -47,37 +39,20 @@ index_story_node :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	defer delete(fl)
 	defer if backing != nil {delete(backing)}
 
-	n := Story_Node{kind = .Branch if rec.type == "SMBN" else .Quest if rec.type == "SMQN" else .Event}
-	n.edid = strings.to_lower(esm.editor_id(fl), db.allocator)
-	quests := make([dynamic]Story_Quest, db.allocator)
-	conds_at := -1
-	for f, i in fl {
-		switch f.type {
-		case "PNAM":
-			if v, vok := esm.field_u32(f); vok {n.parent = esm.remap_form(fm, v)}
-		case "SNAM":
-			if v, vok := esm.field_u32(f); vok {n.previous = esm.remap_form(fm, v)}
-		case "CTDA":
-			if conds_at < 0 {conds_at = i}
-		case "DNAM":
-			n.flags, _ = esm.field_u32(f)
-		case "XNAM":
-			n.max_concurrent, _ = esm.field_u32(f)
-		case "MNAM":
-			n.quests_to_run, _ = esm.field_u32(f)
-		case "ENAM":
-			if len(f.data) >= 4 {copy(n.event[:], f.data[:4])}
-		case "NNAM":
-			if v, vok := esm.field_u32(f); vok {append(&quests, Story_Quest{quest = esm.remap_form(fm, v)})}
-		case "RNAM":
-			// Stored in hours × 24 (xEdit scales it by 1/24): vanilla's common 576 is a day.
-			if raw, fok := esm.field_f32(f); fok && len(quests) > 0 {quests[len(quests) - 1].reset_hours = raw / 24}
-		}
-	}
-	if conds_at >= 0 {n.conditions = index_conditions(db, esm.condition_run(fl, conds_at), fm)}
-	n.quests = quests[:]
-	if old, existed := db.story_nodes[rec.form_id]; existed {free_story_node(db, old)}
-	db.story_nodes[rec.form_id] = n
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	raw := esm.story_node_info(rec.type, fl, fm, context.temp_allocator)
+	put(db, &db.story_nodes, rec.form_id, Story_Node {
+		kind           = raw.kind,
+		parent         = raw.parent,
+		previous       = raw.previous,
+		flags          = raw.flags,
+		max_concurrent = raw.max_concurrent,
+		conditions     = index_conditions(db, raw.conditions, fm),
+		event          = raw.event,
+		quests         = slice.clone(raw.quests, db.allocator),
+		quests_to_run  = raw.quests_to_run,
+		edid           = strings.to_lower(esm.editor_id(fl), db.allocator),
+	})
 }
 
 // order_story_nodes gives each node its children, and the tree its roots, in sibling order: each
@@ -119,11 +94,4 @@ free_story_node :: proc(db: ^DB, n: Story_Node) {
 	delete(n.edid, db.allocator)
 	delete(n.quests, db.allocator)
 	delete(n.children, db.allocator)
-}
-
-@(private)
-free_story_nodes :: proc(db: ^DB) {
-	for _, n in db.story_nodes {free_story_node(db, n)}
-	delete(db.story_nodes)
-	delete(db.story_roots, db.allocator)
 }

@@ -1,7 +1,8 @@
 package gamedb
 
-// What every loader of the merged inklib records shares: the form behind an id, and conditions.
+// What every loader of the merged inklib records shares: the form behind an id, fields, and conditions.
 
+import "base:runtime"
 import "core:encoding/json"
 import "core:log"
 import "core:strconv"
@@ -17,7 +18,7 @@ LINK_KINDS := [?]string {
 	"weapon", "armor", "consumable", "other_form", "container", "leveled_list", "form_list", "outfit", "recipe",
 	"spell", "shout", "enchantment", "perk", "magic_effect",
 	"actor_base", "race", "class", "faction", "keyword", "global", "equip_type", "movement_type", "voice_type",
-	"quest", "dialogue_branch", "dialogue_topic", "dialogue_info", "ai_package", "message",
+	"quest", "dialogue_branch", "dialogue_topic", "dialogue_info", "scene", "story_node", "ai_package", "message",
 	"location", "worldspace", "cell", "placement",
 }
 
@@ -29,7 +30,24 @@ Link_Key :: struct {
 // Links resolves the ids in records. It lives in the temp allocator.
 Links :: struct {
 	db:    ^DB,
+	state: ^ink.State,
 	forms: map[Link_Key]Form_ID,
+}
+
+// load_boot_records fills the DB with every kind that has a loader (load_records).
+load_boot_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) {
+	load_records(db, state, forms, fill_actors_items, fill_narrative_ai)
+}
+
+// load_records runs `fills` over `state`. `forms` names the plugin form ("File.esm:012FCD") behind each
+// imported id. A DB with no allocator is made here.
+@(private)
+load_records :: proc(db: ^DB, state: ^ink.State, forms: map[string]string, fills: ..proc(l: ^Links)) {
+	if db.allocator.procedure == nil {db^ = init_empty(context.allocator)}
+	if state == nil {return}
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	l := make_links(db, state, forms)
+	for fill in fills {fill(&l)}
 }
 
 // record_form is the plugin form a record was imported from (`forms`: id -> "File.esm:012FCD"), or the
@@ -48,7 +66,7 @@ record_form :: proc(db: ^DB, forms: map[string]string, r: ^ink.Record) -> Form_I
 // make_links gives every record its form and names the form by its editor id, unless another has the name.
 make_links :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) -> Links {
 	intern_plugins(db, state, forms)
-	l := Links{db, make(map[Link_Key]Form_ID, len(forms) * 3, context.temp_allocator)}
+	l := Links{db, state, make(map[Link_Key]Form_ID, len(forms) * 3, context.temp_allocator)}
 	for id, text in forms {
 		if form, ok := form_from_text(db, text); ok {l.forms[{"", id}] = form}
 	}
@@ -117,6 +135,128 @@ link_list :: proc(l: ^Links, list: ^ink.Value, kind := "") -> []Form_ID {
 	out := make([]Form_ID, len(items), l.db.allocator)
 	for v, i in items {out[i] = link(l, v, kind)}
 	return out
+}
+
+// ── kinds ────────────────────────────────────────────────────────────────────
+
+@(private)
+Shared :: enum {
+	Name,
+	Voice_Edid,
+	Keywords,
+	Worth, // gold value and weight
+}
+
+@(private)
+Kind_Loader :: struct {
+	kind:   string,
+	class:  Form_Kind, // .Unknown when it has none, or `load` sets it
+	shared: bit_set[Shared],
+	load:   proc(l: ^Links, r: ^ink.Record, form: Form_ID),
+}
+
+@(private)
+load_kinds :: proc(l: ^Links, loaders: []Kind_Loader) {
+	for loader in loaders {
+		for r in ink.present(l.state, loader.kind) {
+			runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+			form := record_link(l, r)
+			if loader.class != .Unknown {l.db.form_kinds[form] = loader.class}
+			load_shared(l, r, form, loader.shared)
+			loader.load(l, r, form)
+		}
+	}
+}
+
+@(private = "file")
+load_shared :: proc(l: ^Links, r: ^ink.Record, form: Form_ID, shared: bit_set[Shared]) {
+	db := l.db
+	if .Name in shared {
+		if name := own_text(l, r, "name"); name != "" {put(db, &db.names, form, name)} else {drop(db, &db.names, form)}
+	}
+	if .Voice_Edid in shared {
+		edid := ink.as_text(ink.get(r, "editor_id"))
+		if edid != "" {put(db, &db.voice_edids, form, strings.to_lower(edid, db.allocator))} else {drop(db, &db.voice_edids, form)}
+	}
+	if .Keywords in shared {
+		if keywords := link_list(l, ink.get(r, "keywords"), "keyword"); keywords != nil {
+			put(db, &db.keywords, form, keywords)
+		} else {
+			drop(db, &db.keywords, form)
+		}
+	}
+	if .Worth in shared {
+		db.base_value[form] = int_of(r, "value", i32)
+		db.base_weight[form] = number_of(r, "weight")
+	}
+}
+
+// ── fields of a record (^ink.Record) or a struct (^ink.Value) ────────────────
+
+@(private)
+int_of :: proc(r: ^$R, name: string, $T: typeid, unset: i64 = 0) -> T {return T(ink.as_int(ink.get(r, name), unset))}
+
+@(private)
+number_of :: proc(r: ^$R, name: string, unset: f32 = 0) -> f32 {return ink.as_number(ink.get(r, name), unset)}
+
+@(private)
+bool_of :: proc(r: ^$R, name: string) -> bool {return ink.as_bool(ink.get(r, name))}
+
+@(private)
+link_of :: proc(l: ^Links, r: ^$R, name: string, kind := "") -> Form_ID {return link(l, ink.get(r, name), kind)}
+
+// own_text is a text field that the DB owns, "" when it is unset.
+@(private)
+own_text :: proc(l: ^Links, r: ^$R, name: string) -> string {
+	text := ink.as_text(ink.get(r, name))
+	return strings.clone(text, l.db.allocator) if text != "" else ""
+}
+
+// tag_of is a four-letter code ("KILL").
+@(private)
+tag_of :: proc(r: ^$R, name: string) -> (tag: [4]u8) {
+	copy(tag[:], ink.as_text(ink.get(r, name)))
+	return
+}
+
+@(private)
+bytes_of :: proc(r: ^$R, name: string, out: []u8) {
+	for v, i in ink.items(ink.get(r, name)) {
+		if i < len(out) {out[i] = u8(ink.as_int(v))}
+	}
+}
+
+@(private)
+vec3_of :: proc(r: ^$R, name: string) -> [3]f32 {
+	v := ink.get(r, name)
+	return {number_of(v, "x"), number_of(v, "y"), number_of(v, "z")}
+}
+
+// read_each reads child records, or a list's structs, into a list that the DB owns.
+@(private)
+read_each :: proc(l: ^Links, from: []$E, read: proc(l: ^Links, from: E) -> $T) -> []T {
+	out := make([]T, len(from), l.db.allocator)
+	for e, i in from {out[i] = read(l, e)}
+	return out
+}
+
+// contents_from reads a list of item_count.
+@(private)
+contents_from :: proc(l: ^Links, list: ^ink.Value) -> []Content_Entry {
+	return read_each(l, ink.items(list), proc(l: ^Links, v: ^ink.Value) -> Content_Entry {
+		return {link_of(l, v, "item"), int_of(v, "count", i32, 1)}
+	})
+}
+
+// overrides_of reads the four package lists that an actor or an alias can replace.
+@(private)
+overrides_of :: proc(l: ^Links, r: ^$R) -> Override_Packages {
+	return {
+		combat     = link_of(l, r, "combat_override", "form_list"),
+		spectator  = link_of(l, r, "spectator_override", "form_list"),
+		corpse     = link_of(l, r, "corpse_override", "form_list"),
+		guard_warn = link_of(l, r, "guard_warn_override", "form_list"),
+	}
 }
 
 // ── conditions ───────────────────────────────────────────────────────────────

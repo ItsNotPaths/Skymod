@@ -15,7 +15,7 @@ package script
 // type-checks, logs once, and returns its fallback (native_fallbacks) — it never crashes.
 // Only the call-frequency hot set (see natives.odin) has real bodies; the long tail
 // stays stubbed until needed.
-// (hole papyrus-fence :tags (arch script) :sev struct :needs (records-narrative-ai)) fence Papyrus rt.class, __autoprop, params.lua, GetFormFromFile (.ids map) and natives_*.odin into a dedicated compatibility layer over worldstate verbs so legacy .pex mods keep working without leaking Papyrus conventions into new RPG systems.
+// (hole papyrus-fence :tags (arch script) :sev struct) fence Papyrus rt.class, __autoprop, params.lua, GetFormFromFile (.ids map) and natives_*.odin into a dedicated compatibility layer over worldstate verbs so legacy .pex mods keep working without leaking Papyrus conventions into new RPG systems.
 // (hole behavior-multi-attach :tags (arch script magic records) :sev struct) replace the single behavior string on records with a parented child kind (such as effect_behavior) so multiple mods attach separate Lua behaviors to one record without conflict.
 // (hole behavior-params :tags (arch script records) :sev gap :needs (behavior-multi-attach)) give each attached behavior row a params data block in inklib passed into Lua callbacks, so mods compose reusable behaviors through data and Creation Kit editors instead of duplicating Lua files.
 // (hole behavior-state-isolation :tags (arch script save) :sev gap :needs (behavior-multi-attach)) isolate fx.state per attached behavior ID on active effects and save deltas so multiple behaviors on one effect never collide on state keys.

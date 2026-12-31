@@ -4,7 +4,6 @@ package gamedb
 // records held in memory and queryable — by FormID, by cell. Built in one walk of a
 // plugin's bytes (src/formats/esm) and consumed by src/world to build a scene.
 //
-// (hole records-narrative-ai :tags (arch records quest dialogue ai) :sev struct) migrate QUST, DIAL, DLBR, INFO, SCEN, SMBN/SMQN/SMEN, PACK and MESG onto C99 inklib using parent and ordered child kinds (after), replacing Skyrim-specific dialogue and AI lookup structs with generic RPG graphs.
 // (hole records-world-cells :tags (arch records world) :sev struct) migrate WRLD, CELL, LCTN, ECZN, WTHR, CLMT, REGN and placed references (REFR, ACHR, PHZD) onto single-file inklib mods loaded once at boot (keeping LAND/NAVM as compact binary chunks), removing live ESM parsing from boot and streaming.
 //
 // Iteration-1 scope: index interior cells, their REFR placements, and the base-form
@@ -16,6 +15,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:log"
 import "core:math"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "../formats/esm"
@@ -915,6 +915,8 @@ init_empty :: proc(allocator := context.allocator) -> DB {
 		branches      = make(map[Form_ID]Branch, 4096, allocator),
 		infos         = make(map[Form_ID]Info, 32768, allocator),
 		scenes        = make(map[Form_ID]Scene, 2048, allocator),
+		unique_refs   = make(map[Form_ID]Form_ID, 1024, allocator),
+		alias_targets = make(map[Form_ID]bool, 4096, allocator),
 		relationships = make(map[[2]Form_ID]Relationship, 2048, allocator),
 		associations  = make(map[Form_ID]u32, 16, allocator),
 		load_tips      = make([dynamic]string, allocator),
@@ -1007,6 +1009,7 @@ build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, 
 destroy :: proc(db: ^DB) {
 	context.allocator = db.allocator
 	drop_actors_items(db)
+	drop_narrative_ai(db)
 	for _, arr in db.base_lod {
 		for s in arr {
 			if s != "" {
@@ -1039,9 +1042,6 @@ destroy :: proc(db: ^DB) {
 		}
 	}
 	delete(db.settings)
-	for _, m in db.messages {
-		free_message(db, m)
-	}
 	delete(db.messages)
 	for _, p in db.perks {
 		free_perk(db, p)
@@ -1144,13 +1144,13 @@ destroy :: proc(db: ^DB) {
 		esm.free_form_scripts(fs, db.allocator)
 	}
 	delete(db.form_scripts)
-	for _, qb in db.quest_baseline {
-		free_quest_baseline(db, qb)
-	}
 	delete(db.quest_baseline)
-	free_story_nodes(db)
-	free_dialogue(db)
-	free_scenes(db)
+	delete(db.story_nodes)
+	delete(db.topics)
+	delete(db.branches)
+	delete(db.infos)
+	delete(db.scenes)
+	delete(db.packages)
 	delete(db.relationships)
 	delete(db.associations)
 	delete(db.unique_refs)
@@ -1163,7 +1163,6 @@ destroy :: proc(db: ^DB) {
 	search_index_destroy(db)
 	free_form_indexes(db) // keywords, linked refs, factions, spells/enchantments/magic effects
 	free_query_indexes(db) // owners, activate parents, ingredients
-	free_packages(db)
 	free_nav_indexes(db)
 	free_actor_indexes(db) // races, classes, voice types, outfits, actor values
 	free_sound_indexes(db) // descriptors, markers, categories, DOBJ defaults
@@ -1173,11 +1172,11 @@ destroy :: proc(db: ^DB) {
 	db^ = {}
 }
 
-// put stores an owned value under `form` and frees the one that it replaces.
+// put stores an owned value under `key` and frees the one that it replaces.
 @(private)
-put :: proc(db: ^DB, m: ^map[Form_ID]$V, form: Form_ID, v: V) {
-	if old, seen := m[form]; seen {release(db, old)}
-	m[form] = v
+put :: proc(db: ^DB, m: ^map[$K]$V, key: K, v: V) {
+	if old, seen := m[key]; seen {release(db, old)}
+	m[key] = v
 }
 
 // drop frees the value of `form` and forgets it.
@@ -1204,6 +1203,13 @@ release :: proc {
 	free_leveled_list,
 	free_equip_type,
 	free_recipe,
+	free_quest_baseline,
+	free_topic,
+	free_info,
+	free_scene,
+	free_story_node,
+	free_package,
+	free_message,
 }
 
 @(private)
@@ -1237,6 +1243,21 @@ drop_actors_items :: proc(db: ^DB) {
 		if slot.kind in EQUIP_GEAR {append(&gear, form)}
 	}
 	for form in gear {delete_key(&db.equip_slots, form)}
+}
+
+// drop_narrative_ai empties the maps that load_narrative_ai fills.
+@(private)
+drop_narrative_ai :: proc(db: ^DB) {
+	drop_all(db, &db.quest_baseline)
+	drop_all(db, &db.topics)
+	drop_all(db, &db.infos)
+	drop_all(db, &db.scenes)
+	drop_all(db, &db.story_nodes)
+	drop_all(db, &db.packages)
+	drop_all(db, &db.messages)
+	clear(&db.branches)
+	delete(db.story_roots, db.allocator)
+	db.story_roots = nil
 }
 
 // free_quest_baseline releases a Quest_Baseline's owned maps + resolved-text strings. Shared by
@@ -1884,110 +1905,61 @@ index_quest :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	index_edid(db, rec.form_id, fl)
 	index_voice_edid(db, rec.form_id, fl)
 
-	if old, existed := db.quest_baseline[rec.form_id]; existed {
-		free_quest_baseline(db, old) // override: free the previous clone
-	}
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	raw := esm.quest_info(fl, context.temp_allocator)
 	qb := Quest_Baseline {
-		stages            = make(map[u16]Quest_Stage, 16, db.allocator),
-		objectives        = make(map[u16]bool, 8, db.allocator),
-		stage_log         = make(map[u16]string, 16, db.allocator),
-		objective_text    = make(map[u16]string, 8, db.allocator),
-		objective_targets = make(map[u16][]Objective_Target, 8, db.allocator),
+		start_game_enabled  = raw.start_game_enabled,
+		run_once            = raw.run_once,
+		priority            = raw.priority,
+		event               = raw.event,
+		dialogue_conditions = index_conditions(db, raw.conditions, fm),
+		event_conditions    = index_conditions(db, raw.event_conditions, fm),
+		stages              = make(map[u16]Quest_Stage, db.allocator),
+		objectives          = make(map[u16]bool, db.allocator),
+		stage_log           = make(map[u16]string, db.allocator),
+		objective_text      = make(map[u16]string, db.allocator),
+		objective_targets   = make(map[u16][]Objective_Target, db.allocator),
+		aliases             = index_quest_aliases(db, fl, fm),
 	}
-	cur_stage: u16
-	have_stage := false
-	items := make(map[u16][dynamic]Stage_Item, 16, context.temp_allocator)
-	targets := make(map[u16][dynamic]Objective_Target, 8, context.temp_allocator)
-	cur_obj: u16
-	have_obj := false
-	past_next := false
-	for f, i in fl {
-		switch f.type {
-		case "DNAM":
-			// DNAM flags u16: 0x01 Start Game Enabled, 0x100 Run Once; then the priority byte.
-			if len(f.data) >= 2 {
-				qb.start_game_enabled = f.data[0] & 0x01 != 0
-				qb.run_once = f.data[1] & 0x01 != 0
-			}
-			if len(f.data) >= 3 {qb.priority = f.data[2]}
-		case "ENAM":
-			if len(f.data) >= 4 {copy(qb.event[:], f.data[:4])}
-		case "CTDA":
-			// The run before NEXT is the dialogue conditions; later runs are taken by the field they follow.
-			if !past_next && !have_stage && qb.dialogue_conditions == nil {
-				qb.dialogue_conditions = index_conditions(db, esm.condition_run(fl, i), fm)
-			}
-		case "NEXT":
-			past_next = true
-			qb.event_conditions = index_conditions(db, esm.condition_run(fl, i + 1), fm)
-		case "INDX":
-			// int16 journal index (bytes 0-1) + a flags byte. Presence marks the stage as defined.
-			if len(f.data) >= 2 {
-				cur_stage = u16(f.data[0]) | u16(f.data[1]) << 8
-				have_stage = true
-				st := qb.stages[cur_stage]
-				if len(f.data) >= 3 {st.flags = f.data[2]}
-				qb.stages[cur_stage] = st
-				if cur_stage not_in items {items[cur_stage] = make([dynamic]Stage_Item, context.temp_allocator)}
-			}
-		case "QSDT":
-			// Starts one stage item (log entry) of the current INDX; its CTDA run follows.
-			if have_stage && len(f.data) >= 1 {
-				conds := index_conditions(db, esm.condition_run(fl, i + 1), fm)
-				append(&items[cur_stage], Stage_Item{flags = f.data[0], conditions = conds})
-			}
-		case "CNAM":
-			// Journal log-entry text for the current stage. Long-text lstring → DLSTRINGS (or inline
-			// for a non-localized plugin). A stage may have several QSDT/CNAM pairs (per-condition
-			// variants) — last one wins as the representative.
-			if have_stage {
-				if txt := resolve_lstring(db, f, db.cur_dlstrings); txt != "" {
-					if old, seen := qb.stage_log[cur_stage]; seen {
-						delete(old, db.allocator)
-					}
-					qb.stage_log[cur_stage] = strings.clone(txt, db.allocator)
-				}
-			}
-		case "QOBJ":
-			// int16 objective index — a defined objective (Complete/FailAllObjectives target all of these).
-			if len(f.data) >= 2 {
-				cur_obj = u16(f.data[0]) | u16(f.data[1]) << 8
-				have_obj = true
-				qb.objectives[cur_obj] = true
-			}
-		case "QSTA":
-			// Target alias (s32) + flags (u8); its CTDA run follows.
-			if have_obj && len(f.data) >= 5 {
-				if cur_obj not_in targets {targets[cur_obj] = make([dynamic]Objective_Target, context.temp_allocator)}
-				append(&targets[cur_obj], Objective_Target {
-					alias      = i32(u32(f.data[0]) | u32(f.data[1]) << 8 | u32(f.data[2]) << 16 | u32(f.data[3]) << 24),
-					flags      = f.data[4],
-					conditions = index_conditions(db, esm.condition_run(fl, i + 1), fm),
-				})
-			}
-		case "NNAM":
-			// Objective display text for the current QOBJ. Short-text lstring → STRINGS (or inline).
-			if have_obj {
-				if txt := resolve_lstring(db, f, db.cur_strings); txt != "" {
-					if old, seen := qb.objective_text[cur_obj]; seen {
-						delete(old, db.allocator)
-					}
-					qb.objective_text[cur_obj] = strings.clone(txt, db.allocator)
-				}
-			}
-		}
+	for s in raw.stages {
+		items := make([]Stage_Item, len(s.items), db.allocator)
+		for it, i in s.items {items[i] = {it.flags, index_conditions(db, it.conditions, fm)}}
+		log: string
+		for f in s.logs {if text := resolve_lstring(db, f, db.cur_dlstrings); text != "" {log = text}}
+		add_stage(db, &qb, s.index, s.flags, items, strings.clone(log, db.allocator))
 	}
-	for stage, its in items {
-		st := &qb.stages[stage]
-		st.items = make([]Stage_Item, len(its), db.allocator)
-		copy(st.items, its[:])
+	for o in raw.objectives {
+		targets := make([]Objective_Target, len(o.targets), db.allocator)
+		for t, i in o.targets {targets[i] = {t.alias, t.flags, index_conditions(db, t.conditions, fm)}}
+		add_objective(db, &qb, o.index, strings.clone(resolve_lstring(db, o.text, db.cur_strings), db.allocator), targets)
 	}
-	for obj, ts in targets {
-		qb.objective_targets[obj] = make([]Objective_Target, len(ts), db.allocator)
-		copy(qb.objective_targets[obj], ts[:])
-	}
-	qb.aliases = index_quest_aliases(db, fl, fm)
-	db.quest_baseline[rec.form_id] = qb
+	put(db, &db.quest_baseline, rec.form_id, qb)
+}
+
+// add_stage adds a stage, or more of one that the quest has. It takes over `items` and `log`.
+@(private)
+add_stage :: proc(db: ^DB, qb: ^Quest_Baseline, index: u16, flags: u8, items: []Stage_Item, log: string) {
+	stage := qb.stages[index]
+	stage.flags = flags
+	stage.items = join_lists(db, stage.items, items)
+	qb.stages[index] = stage
+	if log != "" {put(db, &qb.stage_log, index, log)}
+}
+
+// add_objective is add_stage for an objective. It takes over `text` and `targets`.
+@(private)
+add_objective :: proc(db: ^DB, qb: ^Quest_Baseline, index: u16, text: string, targets: []Objective_Target) {
+	qb.objectives[index] = true
+	if text != "" {put(db, &qb.objective_text, index, text)}
+	if len(targets) > 0 {qb.objective_targets[index] = join_lists(db, qb.objective_targets[index], targets)}
+}
+
+// join_lists is both lists as one. It frees them.
+@(private = "file")
+join_lists :: proc(db: ^DB, a, b: []$T) -> []T {
+	if len(a) == 0 {return b}
+	defer {delete(a, db.allocator); delete(b, db.allocator)}
+	return slice.concatenate([][]T{a, b}, db.allocator)
 }
 
 // resolve_lstring reads a localized-string subrecord: for a localized plugin its 4 bytes are a
@@ -2651,9 +2623,13 @@ Message :: struct {
 	buttons:      []string, // ITXT in record order, owned. Empty = the menu supplies one default button.
 	quest:        Form_ID,  // QNAM owning quest, remapped. 0 when absent (46 of 571 name one).
 	display_time: u32,      // TNAM seconds a notification stays up. 0 = absent, so the menu decides.
-	message_box:  bool,     // DNAM bit 0 — modal with buttons, rather than a corner notification.
-	auto_display: bool,     // DNAM bit 1 — the menu opens it without a script asking.
+	message_box:  bool,     // MESSAGE_BOX — modal with buttons, rather than a corner notification.
+	auto_display: bool,     // MESSAGE_AUTO_DISPLAY — the menu opens it without a script asking.
 }
+
+// Message flags (DNAM).
+MESSAGE_BOX :: 0x1
+MESSAGE_AUTO_DISPLAY :: 0x2
 
 // free_message releases a Message's owned strings. Shared by destroy + the override path.
 @(private)
@@ -2687,10 +2663,6 @@ index_message :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	defer delete(fl)
 	defer if backing != nil {delete(backing)}
 
-	if old, existed := db.messages[rec.form_id]; existed {
-		free_message(db, old) // override: free the previous plugin's clone
-	}
-
 	msg: Message
 	buttons := make([dynamic]string, 0, 4, db.allocator)
 	for f in fl {
@@ -2703,8 +2675,8 @@ index_message :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 			append(&buttons, strings.clone(resolve_lstring(db, f, db.cur_strings), db.allocator))
 		case "DNAM":
 			if len(f.data) >= 1 {
-				msg.message_box = f.data[0] & 0x01 != 0
-				msg.auto_display = f.data[0] & 0x02 != 0
+				msg.message_box = f.data[0] & MESSAGE_BOX != 0
+				msg.auto_display = f.data[0] & MESSAGE_AUTO_DISPLAY != 0
 			}
 		case "TNAM":
 			if len(f.data) >= 4 {
@@ -2718,7 +2690,7 @@ index_message :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 		}
 	}
 	msg.buttons = buttons[:]
-	db.messages[rec.form_id] = msg
+	put(db, &db.messages, rec.form_id, msg)
 }
 
 // message_of returns a MESG's decoded text. Borrowed — the DB owns the strings. ok=false when the

@@ -634,6 +634,17 @@ Alias_Fill :: enum u8 {
 	Matching,
 }
 
+@(rodata)
+ALIAS_FILL_NAMES := [Alias_Fill]string {
+	.None         = "none",
+	.Specific     = "specific",
+	.Unique_Actor = "unique_actor",
+	.External     = "external",
+	.Create_Ref   = "create_ref",
+	.Location_Ref = "location_ref",
+	.Matching     = "matching",
+}
+
 // Quest alias FNAM flags (xEdit).
 ALIAS_RESERVES :: 0x0000_0001 // no other alias takes its ref, unless Allow Reserved or External
 ALIAS_OPTIONAL :: 0x0000_0002 // the quest starts without this alias filled

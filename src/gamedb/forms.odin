@@ -613,8 +613,6 @@ unique_actor_ref :: proc(db: ^DB, base: Form_ID) -> (Form_ID, bool) {
 // Runs once every plugin is walked.
 @(private)
 index_alias_targets :: proc(db: ^DB) {
-	db.unique_refs = make(map[Form_ID]Form_ID, 1024, db.allocator)
-	db.alias_targets = make(map[Form_ID]bool, 4096, db.allocator)
 	for _, refs in db.actor_refs {
 		for r in refs {
 			a, ok := db.actors[r.base]
@@ -645,6 +643,13 @@ index_alias_targets :: proc(db: ^DB) {
 			append(&db.linked_children[l.ref], ref)
 		}
 	}
+	index_alias_fills(db)
+}
+
+// index_alias_fills lists the refs that the quests' Specific and Unique_Actor fills name.
+@(private)
+index_alias_fills :: proc(db: ^DB) {
+	clear(&db.alias_targets)
 	for _, qb in db.quest_baseline {
 		for a in qb.aliases {
 			#partial switch a.fill {

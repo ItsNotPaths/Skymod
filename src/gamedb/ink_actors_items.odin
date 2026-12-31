@@ -2,29 +2,12 @@ package gamedb
 
 // Loads the actors and items of the merged inklib records, in place of what the plugins' walk indexed.
 
-import "base:runtime"
 import "core:slice"
-import "core:strings"
 import "../formats/esm"
 import ink "../inklib/bindings"
 
 @(private = "file")
-Shared :: enum {
-	Name,
-	Keywords,
-	Worth, // gold value and weight
-}
-
-@(private = "file")
 ITEM :: bit_set[Shared]{.Name, .Keywords, .Worth}
-
-@(private = "file")
-Kind_Loader :: struct {
-	kind:   string,
-	class:  Form_Kind, // .Unknown when it has none, or `load` sets it
-	shared: bit_set[Shared],
-	load:   proc(l: ^Links, r: ^ink.Record, form: Form_ID),
-}
 
 @(private = "file", rodata)
 LOADERS := [?]Kind_Loader {
@@ -32,7 +15,7 @@ LOADERS := [?]Kind_Loader {
 	{"global", .Global, {}, load_global},
 	{"equip_type", .Unknown, {}, load_equip_type},
 	{"movement_type", .Unknown, {}, load_movement_type},
-	{"voice_type", .Unknown, {}, load_voice_type},
+	{"voice_type", .Unknown, {.Voice_Edid}, load_voice_type},
 	{"race", .Unknown, {.Name, .Keywords}, load_race},
 	{"class", .Unknown, {.Name}, load_class},
 	{"faction", .Faction, {.Name}, load_faction},
@@ -47,84 +30,13 @@ LOADERS := [?]Kind_Loader {
 	{"recipe", .Unknown, {}, load_recipe},
 }
 
-// load_actors_items fills the DB from `state`. `forms` names the plugin form ("File.esm:012FCD") behind each
-// imported id. A DB with no allocator is made here.
-load_actors_items :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) {
-	if db.allocator.procedure == nil {db^ = init_empty(context.allocator)}
-	if state == nil {return}
-	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	l := make_links(db, state, forms)
-	drop_actors_items(db)
-	for loader in LOADERS {
-		for r in ink.present(state, loader.kind) {
-			form := record_link(&l, r)
-			if loader.class != .Unknown {db.form_kinds[form] = loader.class}
-			load_shared(&l, r, form, loader.shared)
-			loader.load(&l, r, form)
-		}
-	}
-}
+// load_actors_items fills the DB from `state` (load_records).
+load_actors_items :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) {load_records(db, state, forms, fill_actors_items)}
 
-@(private = "file")
-load_shared :: proc(l: ^Links, r: ^ink.Record, form: Form_ID, shared: bit_set[Shared]) {
-	db := l.db
-	if .Name in shared {
-		if name := own_text(l, r, "name"); name != "" {put(db, &db.names, form, name)} else {drop(db, &db.names, form)}
-	}
-	if .Keywords in shared {
-		if keywords := link_list(l, ink.get(r, "keywords"), "keyword"); keywords != nil {
-			put(db, &db.keywords, form, keywords)
-		} else {
-			drop(db, &db.keywords, form)
-		}
-	}
-	if .Worth in shared {
-		db.base_value[form] = int_of(r, "value", i32)
-		db.base_weight[form] = ink.as_number(ink.get(r, "weight"))
-	}
-}
-
-// ── fields ───────────────────────────────────────────────────────────────────
-
-@(private = "file")
-int_of :: proc(r: ^ink.Record, name: string, $T: typeid, unset: i64 = 0) -> T {return T(ink.as_int(ink.get(r, name), unset))}
-
-@(private = "file")
-number_of :: proc(r: ^ink.Record, name: string, unset: f32 = 0) -> f32 {return ink.as_number(ink.get(r, name), unset)}
-
-@(private = "file")
-bool_of :: proc(r: ^ink.Record, name: string) -> bool {return ink.as_bool(ink.get(r, name))}
-
-@(private = "file")
-link_of :: proc(l: ^Links, r: ^ink.Record, name: string, kind := "") -> Form_ID {return link(l, ink.get(r, name), kind)}
-
-// own_text is a text field that the DB owns, "" when it is unset.
-@(private = "file")
-own_text :: proc(l: ^Links, r: ^ink.Record, name: string) -> string {
-	text := ink.as_text(ink.get(r, name))
-	return strings.clone(text, l.db.allocator) if text != "" else ""
-}
-
-@(private = "file")
-bytes_of :: proc(r: ^ink.Record, name: string, out: []u8) {
-	for v, i in ink.items(ink.get(r, name)) {
-		if i < len(out) {out[i] = u8(ink.as_int(v))}
-	}
-}
-
-@(private = "file")
-vec3_of :: proc(r: ^ink.Record, name: string) -> [3]f32 {
-	v := ink.get(r, name)
-	return {ink.as_number(ink.get(v, "x")), ink.as_number(ink.get(v, "y")), ink.as_number(ink.get(v, "z"))}
-}
-
-// contents_from reads a list of item_count.
-@(private = "file")
-contents_from :: proc(l: ^Links, list: ^ink.Value) -> []Content_Entry {
-	items := ink.items(list)
-	out := make([]Content_Entry, len(items), l.db.allocator)
-	for v, i in items {out[i] = {link(l, ink.get(v, "item")), i32(ink.as_int(ink.get(v, "count"), 1))}}
-	return out
+@(private)
+fill_actors_items :: proc(l: ^Links) {
+	drop_actors_items(l.db)
+	load_kinds(l, LOADERS[:])
 }
 
 // child_links is the form that `field` names in each child, in order.
@@ -166,8 +78,6 @@ load_movement_type :: proc(l: ^Links, r: ^ink.Record, form: Form_ID) {
 @(private = "file")
 load_voice_type :: proc(l: ^Links, r: ^ink.Record, form: Form_ID) {
 	l.db.voice_types[form] = int_of(r, "flags", u8)
-	edid := ink.as_text(ink.get(r, "editor_id"))
-	if edid != "" {put(l.db, &l.db.voice_edids, form, strings.to_lower(edid, l.db.allocator))}
 }
 
 // ── actors ───────────────────────────────────────────────────────────────────
@@ -300,12 +210,7 @@ load_actor_base :: proc(l: ^Links, r: ^ink.Record, form: Form_ID) {
 		template         = link_of(l, r, "template"),
 		crime_faction    = link_of(l, r, "crime_faction", "faction"),
 		default_packages = link_of(l, r, "default_packages", "form_list"),
-		overrides        = {
-			combat     = link_of(l, r, "combat_override", "form_list"),
-			spectator  = link_of(l, r, "spectator_override", "form_list"),
-			corpse     = link_of(l, r, "corpse_override", "form_list"),
-			guard_warn = link_of(l, r, "guard_warn_override", "form_list"),
-		},
+		overrides        = overrides_of(l, r),
 		bounds           = {vec3_of(r, "bounds_min"), vec3_of(r, "bounds_max")},
 		aggro            = {
 			on          = bool_of(r, "aggro_radius_behavior"),

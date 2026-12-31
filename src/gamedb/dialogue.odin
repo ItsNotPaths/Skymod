@@ -4,6 +4,7 @@ package gamedb
 // the responses (INFO) a topic offers, each with its conditions and the lines an actor says. A
 // topic's INFOs are tried top to bottom; their order is the previous-INFO (PNAM) chain.
 
+import "base:runtime"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -124,8 +125,7 @@ index_topic :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 			if len(f.data) >= 4 {copy(t.subtype_name[:], f.data[:4])}
 		}
 	}
-	if old, existed := db.topics[rec.form_id]; existed {delete(old.infos, db.allocator)}
-	db.topics[rec.form_id] = t
+	put(db, &db.topics, rec.form_id, t)
 }
 
 @(private)
@@ -158,59 +158,34 @@ index_info :: proc(db: ^DB, rec: esm.Record, topic: Form_ID, fm: ^esm.Form_Map) 
 	if !ok {return}
 	defer delete(fl)
 	defer if backing != nil {delete(backing)}
-	info := Info{topic = topic}
-	links := make([dynamic]Form_ID, db.allocator)
-	responses := make([dynamic]Response, db.allocator)
-	conds_at := -1
-	for f, i in fl {
-		form :: proc(f: esm.Field, fm: ^esm.Form_Map) -> Form_ID {
-			v, _ := esm.field_u32(f)
-			return esm.remap_form(fm, v)
-		}
-		switch f.type {
-		case "ENAM":
-			if len(f.data) >= 4 {
-				info.flags = u16(f.data[0]) | u16(f.data[1]) << 8
-				info.reset_hours = f32(u16(f.data[2]) | u16(f.data[3]) << 8) / 2730.625
-			}
-		case "PNAM":
-			info.previous = form(f, fm)
-		case "CNAM":
-			if len(f.data) >= 1 {info.favor_level = f.data[0]}
-		case "TCLT":
-			append(&links, form(f, fm))
-		case "DNAM":
-			info.shared = form(f, fm)
-		case "TRDT":
-			r: Response
-			if len(f.data) >= 20 {
-				r.emotion, r.emotion_value = u32_at(f.data, 0), u32_at(f.data, 4)
-				r.number = f.data[12]
-				r.sound = esm.remap_form(fm, u32_at(f.data, 16))
-			}
-			append(&responses, r)
-		case "NAM1":
-			if len(responses) > 0 {
-				responses[len(responses) - 1].text = strings.clone(resolve_lstring(db, f, db.cur_ilstrings), db.allocator)
-			}
-		case "SNAM":
-			if len(responses) > 0 {responses[len(responses) - 1].speaker_idle = form(f, fm)}
-		case "LNAM":
-			if len(responses) > 0 {responses[len(responses) - 1].listener_idle = form(f, fm)}
-		case "CTDA":
-			if conds_at < 0 {conds_at = i}
-		case "RNAM":
-			info.prompt = strings.clone(resolve_lstring(db, f, db.cur_strings), db.allocator)
-		case "ANAM":
-			info.speaker = form(f, fm)
-		case "TWAT":
-			info.walk_away = form(f, fm)
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	raw := esm.dialogue_info(fl, fm, context.temp_allocator)
+	info := Info {
+		topic       = topic,
+		previous    = raw.previous,
+		flags       = raw.flags,
+		reset_hours = raw.reset_hours,
+		favor_level = raw.favor_level,
+		links       = slice.clone(raw.links, db.allocator),
+		shared      = raw.shared,
+		responses   = make([]Response, len(raw.responses), db.allocator),
+		conditions  = index_conditions(db, raw.conditions, fm),
+		prompt      = strings.clone(resolve_lstring(db, raw.prompt, db.cur_strings), db.allocator),
+		speaker     = raw.speaker,
+		walk_away   = raw.walk_away,
+	}
+	for r, i in raw.responses {
+		info.responses[i] = {
+			emotion       = r.emotion,
+			emotion_value = r.emotion_value,
+			number        = r.number,
+			sound         = r.sound,
+			text          = strings.clone(resolve_lstring(db, r.text, db.cur_ilstrings), db.allocator),
+			speaker_idle  = r.speaker_idle,
+			listener_idle = r.listener_idle,
 		}
 	}
-	if conds_at >= 0 {info.conditions = index_conditions(db, esm.condition_run(fl, conds_at), fm)}
-	info.links, info.responses = links[:], responses[:]
-	if old, existed := db.infos[rec.form_id]; existed {free_info(db, old)}
-	db.infos[rec.form_id] = info
+	put(db, &db.infos, rec.form_id, info)
 }
 
 // order_topic_infos gives each topic its INFOs in PNAM order. Runs once every plugin is read.
@@ -251,15 +226,4 @@ free_info :: proc(db: ^DB, info: Info) {
 }
 
 @(private)
-free_dialogue :: proc(db: ^DB) {
-	for _, t in db.topics {delete(t.infos, db.allocator)}
-	delete(db.topics)
-	delete(db.branches)
-	for _, info in db.infos {free_info(db, info)}
-	delete(db.infos)
-}
-
-@(private = "file")
-u32_at :: proc(b: []u8, off: int) -> u32 {
-	return u32(b[off]) | u32(b[off + 1]) << 8 | u32(b[off + 2]) << 16 | u32(b[off + 3]) << 24
-}
+free_topic :: proc(db: ^DB, t: Topic) {delete(t.infos, db.allocator)}
