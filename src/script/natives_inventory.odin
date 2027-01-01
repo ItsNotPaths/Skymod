@@ -227,7 +227,7 @@ pick :: proc(c: ^Call, m: worldstate.Item_Move) -> (units: [dynamic]Form_ID, pla
 // (hole item-event-owner :tags (quest player) :sev polish :needs (barter)) the player's AIPL and REMP story events name no owner and never say Buy or Pickpocket (a theft says Steal): nothing trades or pickpockets.
 // queue_item_event makes items the player gains or loses a story event (AIPL / REMP):
 // the container, the player's location, the item, how.
-@(private = "file")
+@(private)
 queue_item_event :: proc(c: ^Call, m: worldstate.Item_Move) {
 	loc := worldstate.ref_location(c.ws, c.db, c.ws.player)
 	switch c.ws.player {

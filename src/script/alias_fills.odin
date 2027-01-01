@@ -215,8 +215,10 @@ create_ref :: proc(c: ^Call, quest: Form_ID, a: gamedb.Quest_Alias) -> Form_ID {
 	at := worldstate.alias_ref(c.ws, quest, a.alias)
 	if at == 0 || a.target == 0 {return 0}
 	if a.create_in {
-		ref := worldstate.create_ref(c.ws, a.target, 0, {}, {}, 1)
-		move_items(c, {base = a.target, ref = ref, to = at, count = 1})
+		ref := worldstate.new_unit(c.ws, c.db, a.target, at)
+		m := worldstate.Item_Move{base = a.target, ref = ref, to = at, count = 1}
+		worldstate.move_items(c.ws, m)
+		queue_item_event(c, m)
 		return ref
 	}
 	cell := worldstate.ref_cell(c.ws, c.db, at)

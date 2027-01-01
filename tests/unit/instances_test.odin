@@ -704,6 +704,49 @@ test_item_events :: proc(t: ^testing.T) {
 	testing.expect(t, logged(&f, "rem1;rem11;"), "RemoveAllItems: one event per item type")
 }
 
+// A Create_Ref alias created inside a container (such as MS13's Golden Claw in Arvel) must live
+// as a tracked unit even when its base form has no scripts, so looting it by base delivers
+// OnContainerChanged to the alias script.
+@(test)
+test_create_in_alias_item :: proc(t: ^testing.T) {
+	f: Fixture
+	fixture_init(t, &f, "skymod_instances_create_in", {{"bag.lua", BAG_LUA}})
+	defer fixture_destroy(&f)
+
+	QUEST, ARVEL, CLAW :: script.Form_ID(0x910), script.Form_ID(0x820), script.Form_ID(0x31)
+	f.db.quest_baseline = make(map[gamedb.Form_ID]gamedb.Quest_Baseline, context.temp_allocator)
+	f.db.quest_baseline[QUEST] = {
+		aliases = {
+			{id = 0, fill = .Specific, target = ARVEL, alias = -1, force_into = -1},
+			{id = 1, fill = .Create_Ref, target = CLAW, alias = 0, create_in = true, force_into = -1},
+		},
+	}
+	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
+	f.db.form_scripts[QUEST] = {
+		aliases = {{owner = {form = QUEST, alias = 1}, scripts = {{name = "Bag"}}}},
+	}
+	c := script.Call{ws = &f.ws, db = &f.db}
+	testing.expect(t, script.fill_aliases(&c, QUEST), "aliases fill")
+	claw_ref := worldstate.alias_ref(&f.ws, QUEST, 1)
+	testing.expect(t, claw_ref != 0, "created claw ref")
+	testing.expect_value(t, f.ws.units[claw_ref].holder, ARVEL)
+	testing.expect_value(t, worldstate.inv_count(&f.ws, &f.db, ARVEL, CLAW), 1)
+	alias_h, _ := formid.alias_handle(QUEST, 1)
+	slua.attach(&f.vm, alias_h, f.db.form_scripts[QUEST].aliases[0].scripts, false)
+
+	// Initial placement into Arvel delivers OnContainerChanged once.
+	slua.tick_items(&f.vm, &f.db, &f.ws)
+	slua.drain(&f.vm)
+	testing.expect(t, slua.do_string(&f.vm, `assert((__log or "") == "moved+new;", __log); __log = nil`), "initial create_in event")
+
+	// Looting by base form (as the container menu does) moves the unit and fires OnContainerChanged on the alias.
+	script.move_items(&c, {base = CLAW, from = ARVEL, to = f.ws.player, count = 1, via = .Dead_Body})
+	slua.tick_items(&f.vm, &f.db, &f.ws)
+	slua.drain(&f.vm)
+	testing.expect_value(t, f.ws.units[claw_ref].holder, f.ws.player)
+	testing.expect(t, slua.do_string(&f.vm, `assert((__log or "") == "moved+new+old;", __log); __log = nil`), "looting fires OnContainerChanged on alias")
+}
+
 // Scripts are data, so each scripted item is a unit with its own instance: it keeps its ID when it
 // moves or drops. A scripted item held as a count (starting contents) gets identity when an event
 // needs its ref.
