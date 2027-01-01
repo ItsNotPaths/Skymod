@@ -1,6 +1,6 @@
 package unit_tests
 
-// Operator fork (build/lua-04-compound-assign.patch, build/lua-05-papyrus-spellings.patch): runs lua_ops.lua in a bare state.
+// Operator fork (build/lua-01-compound-assign.patch, build/lua-02-c-ops.patch): runs lua_ops.lua in a bare state.
 
 import "core:strings"
 import "core:testing"

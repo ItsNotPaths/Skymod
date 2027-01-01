@@ -1,42 +1,28 @@
-diff -ruN a/src/llex.c b/src/llex.c
---- a/src/llex.c	2026-09-22 20:12:31.366277326 -0500
-+++ b/src/llex.c	2026-09-22 20:12:31.368411228 -0500
-@@ -44,6 +44,7 @@
+Lua 5.4: compound assignment '+=' '-=' '*=' '/=' '%=' '..='. The target is evaluated once.
+Standalone. llex hunks have 1 context line, so this patch and strict-eq apply in any order.
+
+--- a/src/llex.c
++++ b/src/llex.c
+@@ -44,2 +44,3 @@
      "return", "then", "true", "until", "while",
-     "//", "..", "...", "==", ">=", "<=", "~=",
-     "===", "~==",  /* papyrus-eq */
 +    "+=", "-=", "*=", "/=", "%=", "..=",  /* compound */
-     "<<", ">>", "::", "<eof>",
-     "<number>", "<integer>", "<name>", "<string>"
- };
-@@ -455,8 +456,9 @@
-         next(ls);
-         break;
+     "//", "..", "...", "==", ">=", "<=", "~=",
+@@ -456,4 +457,5 @@
        }
 -      case '-': {  /* '-' or '--' (comment) */
 +      case '-': {  /* '-', '-=' or '--' (comment) */
          next(ls);
 +        if (check_next1(ls, '=')) return TK_SUBEQ;  /* compound */
          if (ls->current != '-') return '-';
-         /* else is a comment */
-         next(ls);
-@@ -505,6 +507,7 @@
-       case '/': {
-         next(ls);
+@@ -505,2 +507,3 @@
          if (check_next1(ls, '/')) return TK_IDIV;  /* '//' */
 +        else if (check_next1(ls, '=')) return TK_DIVEQ;  /* compound: '/=' */
          else return '/';
-       }
-       case '~': {
-@@ -527,11 +530,24 @@
-         if (check_next1(ls, '.')) {
-           if (check_next1(ls, '.'))
+@@ -526,2 +529,3 @@
              return TK_DOTS;   /* '...' */
 +          else if (check_next1(ls, '=')) return TK_CATEQ;  /* compound */
            else return TK_CONCAT;   /* '..' */
-         }
-         else if (!lisdigit(ls->current)) return '.';
-         else return read_numeral(ls, seminfo);
+@@ -531,2 +535,14 @@
        }
 +      case '+': {  /* compound: '+' or '+=' */
 +        next(ls);
@@ -51,32 +37,20 @@ diff -ruN a/src/llex.c b/src/llex.c
 +        return check_next1(ls, '=') ? TK_MODEQ : '%';
 +      }
        case '0': case '1': case '2': case '3': case '4':
-       case '5': case '6': case '7': case '8': case '9': {
-         return read_numeral(ls, seminfo);
-@@ -554,7 +570,7 @@
-             return TK_NAME;
-           }
+@@ -553,3 +569,3 @@
          }
 -        else {  /* single-char tokens ('+', '*', '%', '{', '}', ...) */
 +        else {  /* single-char tokens ('#', '{', '}', ...) */
            int c = ls->current;
-           next(ls);
-           return c;
-diff -ruN a/src/llex.h b/src/llex.h
---- a/src/llex.h	2026-09-22 20:12:31.366297735 -0500
-+++ b/src/llex.h	2026-09-22 20:12:31.368265585 -0500
-@@ -38,6 +38,7 @@
+--- a/src/llex.h
++++ b/src/llex.h
+@@ -38,2 +38,3 @@
    /* other terminal symbols */
-   TK_IDIV, TK_CONCAT, TK_DOTS, TK_EQ, TK_GE, TK_LE, TK_NE,
-   TK_REQ, TK_RNE,  /* papyrus-eq: '===' '~==' */
 +  TK_ADDEQ, TK_SUBEQ, TK_MULEQ, TK_DIVEQ, TK_MODEQ, TK_CATEQ,  /* compound */
-   TK_SHL, TK_SHR,
-   TK_DBCOLON, TK_EOS,
-   TK_FLT, TK_INT, TK_NAME, TK_STRING
-diff -ruN a/src/lparser.c b/src/lparser.c
---- a/src/lparser.c	2026-09-22 20:12:31.366355508 -0500
-+++ b/src/lparser.c	2026-09-22 20:12:31.368321443 -0500
-@@ -1407,6 +1407,37 @@
+   TK_IDIV, TK_CONCAT, TK_DOTS, TK_EQ, TK_GE, TK_LE, TK_NE,
+--- a/src/lparser.c
++++ b/src/lparser.c
+@@ -1404,6 +1404,37 @@
  }
  
  
@@ -114,7 +88,7 @@ diff -ruN a/src/lparser.c b/src/lparser.c
  static int cond (LexState *ls) {
    /* cond -> exp */
    expdesc v;
-@@ -1797,14 +1828,17 @@
+@@ -1794,14 +1825,17 @@
  
  
  static void exprstat (LexState *ls) {

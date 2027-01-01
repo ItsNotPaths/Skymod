@@ -1,4 +1,4 @@
--- Operator fork: compound assignment (lua-04) and Papyrus spellings (lua-05).
+-- Operator fork: compound assignment (lua-01) and C operators (lua-02).
 
 local function syntax_err(src, near)
   local f, msg = load(src)
@@ -152,7 +152,6 @@ do
   assert(syntax_err("local x += 1"), "local declaration")
   assert(syntax_err("return x += 1"), "not an expression")
   assert(load("x = 0 x += 1 y = x") ~= nil, "statements on one line")
-  assert(syntax_err("x += += 1", "'+='"), "token name")
   for _, op in ipairs{"+=", "-=", "*=", "/=", "%=", "..="} do
     assert(syntax_err("x " .. op .. " " .. op .. " 1", "'" .. op .. "'"), "token name " .. op)
   end
@@ -187,7 +186,7 @@ do
   y+=1 y*=3 y..="" assert(y === "6", "no spaces")
 end
 
--- Papyrus spellings
+-- C operators
 do
   local t, f = true, false
   assert((1 != 2) === true and (1 != 1) === false, "!=")
@@ -232,7 +231,11 @@ end
 -- spelling errors and token names
 do
   assert(syntax_err("x = a | |b"), "| |")
-  assert(syntax_err("x = a & &b"), "& &")
+  assert(syntax_err("x = a & &b", "'&'"), "& &")
+  assert(syntax_err("return { a ! }", "'!'"), "lookahead ! token name")
+  local a, b, c = 1, 2, true
+  local tbl = { a != 2, b !== 2, c && 5, !false || 9 }
+  assert(tbl[1] === true and tbl[2] === false and tbl[3] === 5 and tbl[4] === true, "table field lookahead")
   assert(syntax_err("x = a !=== b"), "!===")
   assert(syntax_err("x = ! = 1"), "! =")
   assert(syntax_err("x != 1", "'!='"), "!= token name")

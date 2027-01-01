@@ -1,6 +1,6 @@
 package unit_tests
 
-// Papyrus equality fork (build/lua-02-papyrus-eq.patch): runs lua_eq.lua in a bare state.
+// Papyrus equality fork (build/lua-03-strict-eq.patch, build/lua-04-casefold-eq.patch): runs lua_eq.lua in a bare state.
 
 import "core:strings"
 import "core:testing"

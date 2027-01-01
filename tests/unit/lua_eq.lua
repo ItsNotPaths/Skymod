@@ -28,6 +28,7 @@ do
   assert("" == "" and "" ~= "a" and not ("" == " "), "empty strings")
   assert("\xC4" ~= "\xE4", "non-ASCII bytes are exact")
   assert("A\xC4" == "a\xC4", "ASCII folds beside non-ASCII")
+  assert("A\0B" == "a\0b" and "A\0B" ~= "a\0c", "embedded NUL")
   assert("@" ~= "`" and "[" ~= "{" and "Z" == "z" and "A" == "a", "only A-Z fold")
   assert("1" ~= 1, "string is not number")
   local long_up = string.rep("HELLO WORLD ", 5)
@@ -74,6 +75,9 @@ do
   assert(calls == 9, "constant forms call count")
   assert(nil == t and "abc" == t and 1 == t and 1.5 == t, "constant first")
   assert(last_a === 1.5 and last_b === t, "constant first keeps order")
+  local function id(x) return x end
+  assert(1 == id(t) and "abc" == id(t), "constant == temp expr")
+  assert(last_a === "abc" and last_b === t, "constant == temp expr keeps order")
   assert(t == 2 and math.type(last_b) == "integer", "EQI integer literal")
   assert(t == 2.0 and math.type(last_b) == "float", "EQI float literal")
   local f = no()

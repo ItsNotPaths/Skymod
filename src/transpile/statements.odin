@@ -158,7 +158,7 @@ write_rhs :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 		write_binary(e, ins, "*", idx)
 	case .FDiv:
 		write_binary(e, ins, "/", idx)
-	// The engine's Lua gives `==` Papyrus semantics (build/lua-02-papyrus-eq.patch).
+	// The engine's Lua gives `==` Papyrus semantics (build/lua-03-strict-eq.patch, build/lua-04-casefold-eq.patch).
 	case .CmpEq:
 		write_binary(e, ins, "==", idx)
 	case .CmpLt:

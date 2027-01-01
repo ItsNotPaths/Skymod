@@ -1,0 +1,38 @@
+Lua 5.4: '!' '!=' '&&' '||' as spellings of 'not' '~=' 'and' 'or'.
+Standalone. With strict-eq, '!==' is a spelling of '~=='.
+
+--- a/src/llex.c
++++ b/src/llex.c
+@@ -98,3 +98,16 @@
+ 
++/* c-ops: was the current token written with '!', '&' or '|'? */
++static int iscop (LexState *ls) {
++  int c;
++  if (luaZ_bufflen(ls->buff) == 0) return 0;
++  c = *luaZ_buffer(ls->buff);
++  return c == '!' || c == '&' || c == '|';
++}
++
++
+ static const char *txtToken (LexState *ls, int token) {
++  if (iscop(ls)) {  /* c-ops: show as written */
++    save(ls, '\0');
++    return luaO_pushfstring(ls->L, "'%s'", luaZ_buffer(ls->buff));
++  }
+   switch (token) {
+@@ -517,2 +527,15 @@
+       }
++      case '!': {  /* c-ops: '!' or '!=' */
++        save_and_next(ls);
++        if (ls->current != '=') return TK_NOT;
++        save_and_next(ls);
++        return TK_NE;
++      }
++      case '&': case '|': {  /* c-ops: '&&' or '||' */
++        int c = ls->current;
++        save_and_next(ls);
++        if (ls->current != c) return c;
++        save_and_next(ls);
++        return (c == '&') ? TK_AND : TK_OR;
++      }
+       case '"': case '\'': {  /* short literal strings */

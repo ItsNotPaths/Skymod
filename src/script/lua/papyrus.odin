@@ -6,7 +6,7 @@ package script_lua
 // None is a single sentinel userdata (Papyrus None is a runtime value, not nil): its metatable ABSORBS any
 // method call, logs it once and returns None, so None propagates through call chains like the vanilla
 // null-object. The patched Lua makes it falsy (`if x` is false for None) and `None == nil` true.
-// (hole lua-drop-none :tags (arch script) :sev gap :needs lua-vendorable-patches) delete build/lua-03-falsy-userdata.patch and None userdata, make None nil, update rt.lua (save_vars, Array length, with_defaults), remove silent nil-absorption from rt.call, and audit/patch Bethesda nil-receiver sites across .patch.lua and vanilla quest scripts (large tail: empty aliases and absent linked refs need explicit nil guards and headless quest checks).
+// (hole lua-drop-none :tags (arch script) :sev gap) delete build/lua-05-falsy-userdata.patch and None userdata, make None nil, update rt.lua (save_vars, Array length, with_defaults), remove silent nil-absorption from rt.call, and audit/patch Bethesda nil-receiver sites across .patch.lua and vanilla quest scripts (large tail: empty aliases and absent linked refs need explicit nil guards and headless quest checks).
 // (hole patches-procedural-api :tags (arch script) :sev gap :needs (world-api-unify lua-drop-none)) migrate the 473 .patch.lua files (7,562 obj:Method sites) and 13 src/script/effects files (45 sites) from Ref.__index OOP calls and params.lua shims to procedural world.* verbs, then remove Ref.__index and params.lua.
 
 import "core:c"
@@ -160,7 +160,7 @@ setup_none :: proc(vm: ^VM) {
 
 	lua.newuserdatauv(L, 1, 0) // 1-byte payload (unused): identity is the pointer
 	lua.L_setmetatable(L, NONE_MT)
-	lua.setfalsy(L, -1, 1) // `if x` is false for None (build/lua-03-falsy-userdata.patch)
+	lua.setfalsy(L, -1, 1) // `if x` is false for None (build/lua-05-falsy-userdata.patch)
 	lua.setfield(L, lua.REGISTRYINDEX, NONE_VALUE_KEY)
 	push_none(L)
 	lua.setglobal(L, "None")

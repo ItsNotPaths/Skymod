@@ -1,6 +1,8 @@
-diff -ruN a/src/lcode.c b/src/lcode.c
---- a/src/lcode.c	2026-09-22 19:52:36.379298944 -0500
-+++ b/src/lcode.c	2026-09-22 19:56:27.114203469 -0500
+Lua 5.4: '==' tries '__eq' for operands of any type, and '===' '~==' are raw equality.
+Standalone. Adds opcodes: bytecode from stock Lua does not load.
+
+--- a/src/lcode.c
++++ b/src/lcode.c
 @@ -1579,33 +1579,36 @@
  
  
@@ -14,12 +16,12 @@ diff -ruN a/src/lcode.c b/src/lcode.c
    int im;
 -  int isfloat = 0;  /* not needed here, but kept for symmetry */
 +  int isfloat = 0;  /* signals the immediate's type to '__eq' */
-+  int raw = (opr == OPR_REQ || opr == OPR_RNE);  /* papyrus-eq */
++  int raw = (opr == OPR_REQ || opr == OPR_RNE);  /* strict-eq */
    OpCode op;
    if (e1->k != VNONRELOC) {
      lua_assert(e1->k == VK || e1->k == VKINT || e1->k == VKFLT);
 -    swapexps(e1, e2);
-+    if (raw)  /* papyrus-eq: '==' keeps operand order for '__eq' */
++    if (raw)  /* strict-eq: '==' keeps operand order for '__eq' */
 +      swapexps(e1, e2);
    }
    r1 = luaK_exp2anyreg(fs, e1);  /* 1st expression must be in register */
@@ -51,7 +53,7 @@ diff -ruN a/src/lcode.c b/src/lcode.c
      }
 -    case OPR_EQ: case OPR_NE: {
 +    case OPR_EQ: case OPR_NE:
-+    case OPR_REQ: case OPR_RNE: {  /* papyrus-eq */
++    case OPR_REQ: case OPR_RNE: {  /* strict-eq */
        if (!tonumeral(v, NULL))
          exp2RK(fs, v);
        /* else keep numeral, which may be an immediate operand */
@@ -61,137 +63,123 @@ diff -ruN a/src/lcode.c b/src/lcode.c
      }
 -    case OPR_EQ: case OPR_NE: {
 +    case OPR_EQ: case OPR_NE:
-+    case OPR_REQ: case OPR_RNE: {  /* papyrus-eq */
++    case OPR_REQ: case OPR_RNE: {  /* strict-eq */
        codeeq(fs, opr, e1, e2);
        break;
      }
-diff -ruN a/src/lcode.h b/src/lcode.h
---- a/src/lcode.h	2026-09-22 19:52:36.379233537 -0500
-+++ b/src/lcode.h	2026-09-22 19:55:56.835830397 -0500
+--- a/src/lcode.h
++++ b/src/lcode.h
 @@ -35,6 +35,7 @@
    /* comparison operators */
    OPR_EQ, OPR_LT, OPR_LE,
    OPR_NE, OPR_GT, OPR_GE,
-+  OPR_REQ, OPR_RNE,  /* papyrus-eq: '===' '~==' */
++  OPR_REQ, OPR_RNE,  /* strict-eq: '===' '~==' */
    /* logical operators */
    OPR_AND, OPR_OR,
    OPR_NOBINOPR
-diff -ruN a/src/ldebug.c b/src/ldebug.c
---- a/src/ldebug.c	2026-09-22 19:52:36.378739198 -0500
-+++ b/src/ldebug.c	2026-09-22 19:55:56.835629989 -0500
+--- a/src/ldebug.c
++++ b/src/ldebug.c
 @@ -645,8 +645,8 @@
      case OP_BNOT: tm = TM_BNOT; break;
      case OP_LEN: tm = TM_LEN; break;
      case OP_CONCAT: tm = TM_CONCAT; break;
 -    case OP_EQ: tm = TM_EQ; break;
 -    /* no cases for OP_EQI and OP_EQK, as they don't call metamethods */
-+    case OP_EQ: case OP_EQK: case OP_EQI: tm = TM_EQ; break;  /* papyrus-eq */
++    case OP_EQ: case OP_EQK: case OP_EQI: tm = TM_EQ; break;  /* strict-eq */
 +    /* no cases for OP_REQ* ('==='), as they don't call metamethods */
      case OP_LT: case OP_LTI: case OP_GTI: tm = TM_LT; break;
      case OP_LE: case OP_LEI: case OP_GEI: tm = TM_LE; break;
      case OP_CLOSE: case OP_RETURN: tm = TM_CLOSE; break;
-diff -ruN a/src/ljumptab.h b/src/ljumptab.h
---- a/src/ljumptab.h	2026-09-22 19:52:36.378243406 -0500
-+++ b/src/ljumptab.h	2026-09-22 19:55:56.835562437 -0500
+--- a/src/ljumptab.h
++++ b/src/ljumptab.h
 @@ -91,6 +91,9 @@
  &&L_OP_LEI,
  &&L_OP_GTI,
  &&L_OP_GEI,
-+&&L_OP_REQ,  /* papyrus-eq */
++&&L_OP_REQ,  /* strict-eq */
 +&&L_OP_REQK,
 +&&L_OP_REQI,
  &&L_OP_TEST,
  &&L_OP_TESTSET,
  &&L_OP_CALL,
-diff -ruN a/src/llex.c b/src/llex.c
---- a/src/llex.c	2026-09-22 19:52:36.378629475 -0500
-+++ b/src/llex.c	2026-09-22 19:55:56.835799938 -0500
-@@ -43,6 +43,7 @@
-     "in", "local", "nil", "not", "or", "repeat",
-     "return", "then", "true", "until", "while",
+--- a/src/llex.c
++++ b/src/llex.c
+@@ -45,2 +45,3 @@
      "//", "..", "...", "==", ">=", "<=", "~=",
-+    "===", "~==",  /* papyrus-eq */
++    "===", "~==",  /* strict-eq */
      "<<", ">>", "::", "<eof>",
-     "<number>", "<integer>", "<name>", "<string>"
- };
-@@ -485,7 +486,8 @@
-       }
-       case '=': {
-         next(ls);
--        if (check_next1(ls, '=')) return TK_EQ;  /* '==' */
-+        if (check_next1(ls, '='))  /* '==' or '===' (papyrus-eq) */
-+          return check_next1(ls, '=') ? TK_REQ : TK_EQ;
-         else return '=';
-       }
-       case '<': {
-@@ -507,7 +509,8 @@
-       }
-       case '~': {
-         next(ls);
--        if (check_next1(ls, '=')) return TK_NE;  /* '~=' */
-+        if (check_next1(ls, '='))  /* '~=' or '~==' (papyrus-eq) */
-+          return check_next1(ls, '=') ? TK_RNE : TK_NE;
-         else return '~';
-       }
-       case ':': {
-diff -ruN a/src/llex.h b/src/llex.h
---- a/src/llex.h	2026-09-22 19:52:36.378527798 -0500
-+++ b/src/llex.h	2026-09-22 19:55:56.835668473 -0500
-@@ -37,6 +37,7 @@
-   TK_RETURN, TK_THEN, TK_TRUE, TK_UNTIL, TK_WHILE,
-   /* other terminal symbols */
+@@ -564,2 +565,12 @@
+ 
++/* strict-eq: one more '=' makes an '==' or '~=' token raw */
++static int llexeq (LexState *ls, SemInfo *seminfo) {
++  int token = llex(ls, seminfo);
++  if ((token != TK_EQ && token != TK_NE) || ls->current != '=')
++    return token;
++  save_and_next(ls);
++  return (token == TK_EQ) ? TK_REQ : TK_RNE;
++}
++
++
+ void luaX_next (LexState *ls) {
+@@ -571,3 +582,3 @@
+   else
+-    ls->t.token = llex(ls, &ls->t.seminfo);  /* read next token */
++    ls->t.token = llexeq(ls, &ls->t.seminfo);  /* read next token */
+ }
+@@ -577,3 +588,3 @@
+   lua_assert(ls->lookahead.token == TK_EOS);
+-  ls->lookahead.token = llex(ls, &ls->lookahead.seminfo);
++  ls->lookahead.token = llexeq(ls, &ls->lookahead.seminfo);
+   return ls->lookahead.token;
+--- a/src/llex.h
++++ b/src/llex.h
+@@ -39,2 +39,3 @@
    TK_IDIV, TK_CONCAT, TK_DOTS, TK_EQ, TK_GE, TK_LE, TK_NE,
-+  TK_REQ, TK_RNE,  /* papyrus-eq: '===' '~==' */
++  TK_REQ, TK_RNE,  /* strict-eq: '===' '~==' */
    TK_SHL, TK_SHR,
-   TK_DBCOLON, TK_EOS,
-   TK_FLT, TK_INT, TK_NAME, TK_STRING
-diff -ruN a/src/lopcodes.c b/src/lopcodes.c
---- a/src/lopcodes.c	2026-09-22 19:52:36.378176296 -0500
-+++ b/src/lopcodes.c	2026-09-22 19:55:56.835516859 -0500
+--- a/src/lopcodes.c
++++ b/src/lopcodes.c
 @@ -83,6 +83,9 @@
   ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_LEI */
   ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_GTI */
   ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_GEI */
-+ ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_REQ */  /* papyrus-eq */
++ ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_REQ */  /* strict-eq */
 + ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_REQK */
 + ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_REQI */
   ,opmode(0, 0, 0, 1, 0, iABC)		/* OP_TEST */
   ,opmode(0, 0, 0, 1, 1, iABC)		/* OP_TESTSET */
   ,opmode(0, 1, 1, 0, 1, iABC)		/* OP_CALL */
-diff -ruN a/src/lopcodes.h b/src/lopcodes.h
---- a/src/lopcodes.h	2026-09-22 19:52:36.380741363 -0500
-+++ b/src/lopcodes.h	2026-09-22 19:55:56.835480739 -0500
+--- a/src/lopcodes.h
++++ b/src/lopcodes.h
 @@ -279,6 +279,9 @@
  OP_LEI,/*	A sB k	if ((R[A] <= sB) ~= k) then pc++		*/
  OP_GTI,/*	A sB k	if ((R[A] > sB) ~= k) then pc++			*/
  OP_GEI,/*	A sB k	if ((R[A] >= sB) ~= k) then pc++		*/
-+OP_REQ,/*	A B k	if (rawequal(R[A], R[B]) ~= k) then pc++	*/ /* papyrus-eq */
++OP_REQ,/*	A B k	if (rawequal(R[A], R[B]) ~= k) then pc++	*/ /* strict-eq */
 +OP_REQK,/*	A B k	if (rawequal(R[A], K[B]) ~= k) then pc++	*/
 +OP_REQI,/*	A sB k	if (rawequal(R[A], sB) ~= k) then pc++	*/
  
  OP_TEST,/*	A k	if (not R[A] == k) then pc++			*/
  OP_TESTSET,/*	A B k	if (not R[B] == k) then pc++ else R[A] := R[B] (*) */
-diff -ruN a/src/lopnames.h b/src/lopnames.h
---- a/src/lopnames.h	2026-09-22 19:52:36.378471368 -0500
-+++ b/src/lopnames.h	2026-09-22 19:55:56.835540936 -0500
+--- a/src/lopnames.h
++++ b/src/lopnames.h
 @@ -79,6 +79,9 @@
    "LEI",
    "GTI",
    "GEI",
-+  "REQ",  /* papyrus-eq */
++  "REQ",  /* strict-eq */
 +  "REQK",
 +  "REQI",
    "TEST",
    "TESTSET",
    "CALL",
-diff -ruN a/src/lparser.c b/src/lparser.c
---- a/src/lparser.c	2026-09-22 19:52:36.379196836 -0500
-+++ b/src/lparser.c	2026-09-22 19:55:56.836065724 -0500
+--- a/src/lparser.c
++++ b/src/lparser.c
 @@ -1221,6 +1221,8 @@
      case TK_CONCAT: return OPR_CONCAT;
      case TK_NE: return OPR_NE;
      case TK_EQ: return OPR_EQ;
-+    case TK_REQ: return OPR_REQ;  /* papyrus-eq */
++    case TK_REQ: return OPR_REQ;  /* strict-eq */
 +    case TK_RNE: return OPR_RNE;
      case '<': return OPR_LT;
      case TK_LE: return OPR_LE;
@@ -200,19 +188,18 @@ diff -ruN a/src/lparser.c b/src/lparser.c
     {9, 8},                   /* '..' (right associative) */
     {3, 3}, {3, 3}, {3, 3},   /* ==, <, <= */
     {3, 3}, {3, 3}, {3, 3},   /* ~=, >, >= */
-+   {3, 3}, {3, 3},           /* ===, ~== (papyrus-eq) */
++   {3, 3}, {3, 3},           /* ===, ~== (strict-eq) */
     {2, 2}, {1, 1}            /* and, or */
  };
  
-diff -ruN a/src/luac.c b/src/luac.c
---- a/src/luac.c	2026-09-22 19:52:36.378877065 -0500
-+++ b/src/luac.c	2026-09-22 19:56:36.665097461 -0500
+--- a/src/luac.c
++++ b/src/luac.c
 @@ -558,7 +558,7 @@
  	printf("%d",GETARG_sJ(i));
  	printf(COMMENT "to %d",GETARG_sJ(i)+pc+2);
  	break;
 -   case OP_EQ:
-+   case OP_EQ: case OP_REQ:  /* papyrus-eq */
++   case OP_EQ: case OP_REQ:  /* strict-eq */
  	printf("%d %d %d",a,b,isk);
  	break;
     case OP_LT:
@@ -230,28 +217,13 @@ diff -ruN a/src/luac.c b/src/luac.c
  	printf("%d %d %d",a,sb,isk);
  	break;
     case OP_LTI:
-diff -ruN a/src/lvm.c b/src/lvm.c
---- a/src/lvm.c	2026-09-22 19:52:36.377888227 -0500
-+++ b/src/lvm.c	2026-09-22 19:56:52.041074598 -0500
-@@ -570,12 +570,36 @@
+--- a/src/lvm.c
++++ b/src/lvm.c
+@@ -570,12 +570,22 @@
  }
  
  
-+/* papyrus-eq: ASCII case-insensitive string equality */
-+#define asciilower(c)	((c) >= 'A' && (c) <= 'Z' ? (c) + ('a' - 'A') : (c))
-+
-+static int eqfold (const TValue *t1, const TValue *t2) {
-+  const TString *a = tsvalue(t1), *b = tsvalue(t2);
-+  const char *s1 = getstr(a), *s2 = getstr(b);
-+  size_t i, len = tsslen(a);
-+  if (len != tsslen(b)) return 0;
-+  for (i = 0; i < len; i++)
-+    if (asciilower(s1[i]) != asciilower(s2[i])) return 0;
-+  return 1;
-+}
-+
-+
-+/* papyrus-eq: '__eq' of any value, not only tables and full userdata */
++/* strict-eq: '__eq' of any value, not only tables and full userdata */
 +static const TValue *eqtm (lua_State *L, const TValue *o) {
 +  Table *mt;
 +  switch (ttype(o)) {
@@ -266,20 +238,18 @@ diff -ruN a/src/lvm.c b/src/lvm.c
  /*
 -** Main operation for equality of Lua values; return 't1 == t2'.
 -** L == NULL means raw equality (no metamethods)
-+** Equality without metamethods; 'fold' ignores ASCII case in strings.
++** strict-eq: equality without metamethods.
  */
 -int luaV_equalobj (lua_State *L, const TValue *t1, const TValue *t2) {
 -  const TValue *tm;
-+static int sameobj (const TValue *t1, const TValue *t2, int fold) {
++static int sameobj (const TValue *t1, const TValue *t2) {
    if (ttypetag(t1) != ttypetag(t2)) {  /* not the same variant? */
      if (ttype(t1) != ttype(t2) || ttype(t1) != LUA_TNUMBER)
        return 0;  /* only numbers can be equal with different variants */
-@@ -596,27 +620,30 @@
-     case LUA_VNUMFLT: return luai_numeq(fltvalue(t1), fltvalue(t2));
-     case LUA_VLIGHTUSERDATA: return pvalue(t1) == pvalue(t2);
+@@ -598,25 +608,25 @@
      case LUA_VLCF: return fvalue(t1) == fvalue(t2);
--    case LUA_VSHRSTR: return eqshrstr(tsvalue(t1), tsvalue(t2));
--    case LUA_VLNGSTR: return luaS_eqlngstr(tsvalue(t1), tsvalue(t2));
+     case LUA_VSHRSTR: return eqshrstr(tsvalue(t1), tsvalue(t2));
+     case LUA_VLNGSTR: return luaS_eqlngstr(tsvalue(t1), tsvalue(t2));
 -    case LUA_VUSERDATA: {
 -      if (uvalue(t1) == uvalue(t2)) return 1;
 -      else if (L == NULL) return 0;
@@ -296,11 +266,6 @@ diff -ruN a/src/lvm.c b/src/lvm.c
 -        tm = fasttm(L, hvalue(t2)->metatable, TM_EQ);
 -      break;  /* will try TM */
 -    }
-+    case LUA_VSHRSTR:  /* papyrus-eq */
-+      return eqshrstr(tsvalue(t1), tsvalue(t2)) || (fold && eqfold(t1, t2));
-+    case LUA_VLNGSTR:  /* papyrus-eq */
-+      return luaS_eqlngstr(tsvalue(t1), tsvalue(t2)) ||
-+             (fold && eqfold(t1, t2));
      default:
        return gcvalue(t1) == gcvalue(t2);
    }
@@ -309,11 +274,11 @@ diff -ruN a/src/lvm.c b/src/lvm.c
 +
 +/*
 +** Main operation for equality of Lua values; return 't1 == t2'.
-+** L == NULL means raw equality (no metamethods, exact strings)
++** L == NULL means raw equality (no metamethods)
 +*/
 +int luaV_equalobj (lua_State *L, const TValue *t1, const TValue *t2) {
 +  const TValue *tm;
-+  if (sameobj(t1, t2, L != NULL))  /* papyrus-eq */
++  if (sameobj(t1, t2))  /* strict-eq */
 +    return 1;
 +  else if (L == NULL)
 +    return 0;
@@ -323,16 +288,16 @@ diff -ruN a/src/lvm.c b/src/lvm.c
    if (tm == NULL)  /* no TM? */
      return 0;  /* objects are different */
    else {
-@@ -838,7 +865,7 @@
+@@ -838,7 +848,7 @@
      case OP_LT: case OP_LE:
      case OP_LTI: case OP_LEI:
      case OP_GTI: case OP_GEI:
 -    case OP_EQ: {  /* note that 'OP_EQI'/'OP_EQK' cannot yield */
-+    case OP_EQ: case OP_EQK: case OP_EQI: {  /* papyrus-eq: all may yield */
++    case OP_EQ: case OP_EQK: case OP_EQI: {  /* strict-eq: all may yield */
        int res = !l_isfalse(s2v(L->top.p - 1));
        L->top.p--;
  #if defined(LUA_COMPAT_LT_LE)
-@@ -1626,9 +1653,9 @@
+@@ -1626,9 +1636,9 @@
        }
        vmcase(OP_EQK) {
          StkId ra = RA(i);
@@ -340,15 +305,15 @@ diff -ruN a/src/lvm.c b/src/lvm.c
          TValue *rb = KB(i);
 -        /* basic types do not use '__eq'; we can use raw equality */
 -        int cond = luaV_rawequalobj(s2v(ra), rb);
-+        Protect(cond = luaV_equalobj(L, s2v(ra), rb));  /* papyrus-eq */
++        Protect(cond = luaV_equalobj(L, s2v(ra), rb));  /* strict-eq */
          docondjump();
          vmbreak;
        }
-@@ -1636,6 +1663,32 @@
+@@ -1636,6 +1646,32 @@
          StkId ra = RA(i);
          int cond;
          int im = GETARG_sB(i);
-+        TValue v;  /* papyrus-eq: '__eq' sees the literal's number type */
++        TValue v;  /* strict-eq: '__eq' sees the literal's number type */
 +        if (GETARG_C(i)) {
 +          setfltvalue(&v, cast_num(im));
 +        }
@@ -358,19 +323,19 @@ diff -ruN a/src/lvm.c b/src/lvm.c
 +        docondjump();
 +        vmbreak;
 +      }
-+      vmcase(OP_REQ) {  /* papyrus-eq: raw '===' */
++      vmcase(OP_REQ) {  /* strict-eq: raw '===' */
 +        StkId ra = RA(i);
 +        int cond = luaV_rawequalobj(s2v(ra), vRB(i));
 +        docondjump();
 +        vmbreak;
 +      }
-+      vmcase(OP_REQK) {  /* papyrus-eq */
++      vmcase(OP_REQK) {  /* strict-eq */
 +        StkId ra = RA(i);
 +        int cond = luaV_rawequalobj(s2v(ra), KB(i));
 +        docondjump();
 +        vmbreak;
 +      }
-+      vmcase(OP_REQI) {  /* papyrus-eq */
++      vmcase(OP_REQI) {  /* strict-eq */
 +        StkId ra = RA(i);
 +        int cond;
 +        int im = GETARG_sB(i);

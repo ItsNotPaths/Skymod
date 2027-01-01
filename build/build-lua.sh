@@ -24,7 +24,7 @@ cp -r "$DEST/src" "$work/src"
 for p in "$ROOT"/build/lua-*.patch; do
     [ -f "$p" ] || continue
     echo "  applying $(basename "$p")"
-    patch -s -d "$work" -p1 <"$p"
+    patch -s --fuzz=0 -d "$work" -p1 <"$p"
 done
 
 echo "==> building lua (static)"

@@ -247,7 +247,7 @@ fetch_lua() {
     # C API our Lua patches add (build/lua-*.patch), declared beside Odin's own binding.
     cat >>"$dest/lua.odin" <<'EOF'
 
-// --- skymod addition (download-deps.sh): C API from build/lua-03-falsy-userdata.patch ---
+// --- skymod addition (download-deps.sh): C API from build/lua-05-falsy-userdata.patch ---
 @(link_prefix="lua_")
 @(default_calling_convention="c")
 foreign lib {
