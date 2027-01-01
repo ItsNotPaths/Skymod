@@ -73,7 +73,7 @@ test_fence_no_papyrus_installed :: proc(t: ^testing.T) {
 	run(t, &b, `for _, name in ipairs({ "skymod.rt", "skymod.params" }) do
 			assert(package.preload[name] == nil and not pcall(require, name), name)
 		end
-		for _, name in ipairs({ "native_call", "Debug", "Game", "Utility", "ObjectReference", "Actor", "Form", "None" }) do
+		for _, name in ipairs({ "native_call", "Debug", "Game", "Utility", "ObjectReference", "Actor", "Form" }) do
 			assert(_G[name] == nil, name)
 		end
 		for name in pairs(_G) do assert(name:sub(1, 2) ~= "__", name .. " is one of rt.lua's") end`)

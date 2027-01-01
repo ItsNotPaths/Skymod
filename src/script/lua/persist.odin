@@ -73,7 +73,7 @@ can_save :: proc(L: ^lua.State, idx: c.int) -> bool {
 	case .NUMBER:           return !lua.isinteger(L, idx) || lua.tointeger(L, idx) == lua.Integer(i32(lua.tointeger(L, idx)))
 	case .USERDATA:
 		_, is_ref := ref_form(L, idx)
-		return is_ref || is_none(L, idx)
+		return is_ref
 	}
 	return false
 }
@@ -127,7 +127,9 @@ restore_var :: proc(vm: ^VM, form: script.Form_ID, v: worldstate.Script_Var) {
 	lua.pushstring(L, strings.clone_to_cstring(v.script, context.temp_allocator))
 	lua.pushstring(L, strings.clone_to_cstring(v.name, context.temp_allocator))
 	push_saved_value(L, v.value)
-	if lua.pcall(L, 4, 0, 0) != 0 {log.errorf("lua: rt.restore_var: %s", to_string(L, -1))}
+	items, _ := v.value.([]worldstate.Script_Value)
+	lua.pushinteger(L, lua.Integer(len(items))) // the table alone loses a nil at its end
+	if lua.pcall(L, 5, 0, 0) != 0 {log.errorf("lua: rt.restore_var: %s", to_string(L, -1))}
 }
 
 // push_saved_value pushes a saved value, an array as a sequence.
@@ -147,7 +149,7 @@ push_saved_value :: proc(L: ^lua.State, v: worldstate.Script_Value) {
 	case worldstate.Form_ID:
 		push_ref(L, x)
 	case:
-		push_none(L)
+		lua.pushnil(L)
 	}
 }
 

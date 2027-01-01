@@ -253,10 +253,14 @@ C.__vars = {
   ["::list_var"] = { type = "Int[]", default = nil },
   ["::seen"] = { type = "Bool", default = nil },
   ["::target"] = { type = "objectreference", default = nil },
+  ["::home_var"] = { type = "objectreference", default = nil },
+  ["::seats_var"] = { type = "objectreference[]", default = nil },
   ["::untouched"] = { type = "Int", default = 4 },
 }
 C.__autoprop["count"] = "::count_var"
 C.__autoprop["list"] = "::list_var"
+C.__autoprop["home"] = "::home_var"
+C.__autoprop["seats"] = "::seats_var"
 C.__fn["oninit"] = function(self) __inits = (__inits or 0) + 1 end
 return C
 `
@@ -1034,6 +1038,8 @@ test_script_members_survive_a_save :: proc(t: ^testing.T) {
 	counter := []esm.Script_Attach{{name = "Counter", props = {
 		{name = "Count", kind = .Int, status = 1, value = i32(5)},
 		{name = "List", kind = .Int_Array, status = 1, value = []i32{1, 2, 3}},
+		{name = "Home", kind = .Object, status = 1, value = esm.Prop_Object{form = 0x5000, alias = -1}},
+		{name = "Seats", kind = .Object_Array, status = 1, value = []esm.Prop_Object{{form = 0, alias = -1}, {form = 0x5000, alias = -1}, {form = 0, alias = -1}}},
 	}}}
 	testing.expect_value(t, slua.attach_known(&f.vm, FORM, counter), 1)
 	testing.expect(t, slua.do_string(&f.vm, `
@@ -1042,10 +1048,13 @@ test_script_members_survive_a_save :: proc(t: ^testing.T) {
     v["::count_var"] = 6
     rt.aset(v["::list_var"], 1, 9)
     v["::seen"] = true
-    v["::target"] = ref(0x14)`), "change members")
+    v["::target"] = ref(0x14)
+    v["::home_var"] = nil
+    assert(#v["::seats_var"] == 3 and v["::seats_var"][2] === ref(0x5000), "a plugin array keeps its empty slots")
+    v["::seats_var"][1], v["::seats_var"][2] = ref(0x5001), nil`), "change members")
 
 	slua.save_scripts(&f.vm)
-	testing.expect_value(t, len(f.ws.script_state[FORM]), 4)
+	testing.expect_value(t, len(f.ws.script_state[FORM]), 6)
 	path := "/tmp/skymod_script_members.skysave"
 	defer os.remove(path)
 	testing.expect(t, worldstate.save_to_file(&f.ws, path, {save_number = 1}), "save")
@@ -1060,6 +1069,8 @@ test_script_members_survive_a_save :: proc(t: ^testing.T) {
     local v = rt.instances_of(ref(0xA00))["counter"].vars
     assert(v["::count_var"] === 6 and rt.aget(v["::list_var"], 1) === 9 and rt.aget(v["::list_var"], 2) === 3)
     assert(v["::seen"] === true and v["::target"] === ref(0x14) and v["::untouched"] === 4)
+    assert(v["::home_var"] == nil, "a cleared member stays cleared")
+    assert(#v["::seats_var"] == 3 and v["::seats_var"][1] === ref(0x5001) and v["::seats_var"][2] == nil, "an array keeps its length")
     assert(__inits == 2, "OnInit ran for the new form only: " .. tostring(__inits))`), "members restored")
 }
 

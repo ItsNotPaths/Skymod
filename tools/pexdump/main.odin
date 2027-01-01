@@ -423,7 +423,9 @@ emit_params :: proc(dir: string) {
 	fmt.println("-- GENERATED — DO NOT EDIT BY HAND. Each function declared with a default argument: its")
 	fmt.println("-- parameters in order, { name } required or { name, default }. Regenerate with:")
 	fmt.println("--   odin run tools/pexdump -- --emit-params <extracted Scripts.zip dir> > src/script/lua/params.lua")
+	fmt.println("local NIL = {} -- a default of None: `{ name, nil }` would read as required")
 	fmt.println("return {")
+	fmt.println("NIL = NIL,")
 	emit_table("natives", natives)
 	emit_table("scripts", scripts)
 	fmt.println("}")
@@ -468,7 +470,7 @@ lua_literal :: proc(v: string) -> string {
 	case "false":
 		return "false"
 	case "none":
-		return "None"
+		return "NIL"
 	}
 	return v
 }

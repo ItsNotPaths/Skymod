@@ -1,12 +1,12 @@
 -- skymod.rt: the runtime every converted Papyrus script requires. The contract it serves is the
--- `rt` table in mydocs/papyrus-transpiler.md. A Papyrus array is a Lua sequence (1 .. n); the rt.a*
+-- `rt` table in mydocs/papyrus-transpiler.md. A Papyrus array is a Lua table of 1 .. #a; the rt.a*
 -- functions take and return Papyrus's 0-based positions.
 -- (hole rt-lua-split :tags script :sev struct) rt.lua holds class/state/clock runtime, Papyrus casts/arrays, argument defaults, event queue/tick scheduler, world definitions, and save/restore in one file; split world definitions and save/restore out after Wave 5.
 --
 -- Receivers are one of three things: a ref (engine userdata wrapping a form), a script instance
--- (a table per form and attached script), or None (the engine sentinel; nil counts as None).
+-- (a table per form and attached script), or nil, which is Papyrus None.
 
-local native, method, has_method, none_value = __native, __method, __has_method, __none_value
+local native, method, has_method = __native, __method, __has_method
 local is_engine_class = __is_engine_class
 local class_of, is_a, warn, script_layers = __class_of, __is_a, __warn, __script_layers
 local av_part = __av_part
@@ -14,10 +14,9 @@ local resolve_ref, make_zone, spawn_hazard = __resolve, __make_zone, __spawn_haz
 local method_kind, condition, native_condition = __method_kind, __condition, __native_condition
 local add_hook = __add_hook
 local run_handler = __run_handler -- (class, name, f, ...): pcall under the budget (handlers.odin)
-local None = None
 local lower, format, fmod = string.lower, string.format, math.fmod
 
-local rt = { None = None }
+local rt = {} -- rt.None is nil
 
 local lowered = {}
 local function low(s)
@@ -36,8 +35,6 @@ local function warn_once(key, msg)
     warn(msg)
   end
 end
-
-local function is_none(v) return v == nil or v == None end
 
 -- ── classes ─────────────────────────────────────────────────────────────────
 
@@ -171,6 +168,9 @@ local function field(t) return function(v) return { type = t, default = v } end 
 rt.bool, rt.int, rt.float, rt.string = field("Bool"), field("Int"), field("Float"), field("String")
 rt.timer, rt.stopwatch = field("Timer"), field("Stopwatch")
 rt.gametimer, rt.gamestopwatch = field("GameTimer"), field("GameStopwatch")
+-- A timer that starts stopped: it reads nil until something sets it.
+function rt.timer_off() return { type = "Timer", stopped = true } end
+function rt.gametimer_off() return { type = "GameTimer", stopped = true } end
 function rt.form(t) return { type = t } end
 function rt.array_of(elem) return { type = elem .. "[]" } end
 
@@ -179,6 +179,41 @@ local Vec3 = { __name = "vec3" }
 function rt.vec3(x, y, z) return setmetatable({ x = x or 0.0, y = y or 0.0, z = z or 0.0 }, Vec3) end
 local function is_vec3(v) return getmetatable(v) == Vec3 end
 local function copy_vec3(v) return rt.vec3(v.x, v.y, v.z) end
+
+-- A Papyrus array has a fixed length and can hold nil, so its length is kept here, not in the table.
+local array_len = setmetatable({}, { __mode = "k" })
+local Array = {
+  __name = "array",
+  __len = function(a) return array_len[a] or 0 end,
+}
+local function is_array(v) return getmetatable(v) == Array end
+
+local function has_slot(a, k)
+  if math.type(k) == "integer" and k >= 1 and k <= #a then return true end
+  warn_once("array", "array index out of range")
+  return false
+end
+Array.__newindex = function(a, k, v)
+  if has_slot(a, k) then rawset(a, k, v) end
+end
+Array.__index = function(a, k)
+  if math.type(k) == "integer" then has_slot(a, k) end
+  return nil
+end
+
+-- rt.as_array marks a table (a plugin's array property, whose length is in `_n`) as a Papyrus array.
+function rt.as_array(t, n)
+  local len = n or t._n or #t
+  t._n = nil
+  array_len[t] = len
+  return setmetatable(t, Array)
+end
+
+local function copy_array(a)
+  local c = {}
+  for i = 1, #a do c[i] = a[i] end
+  return rt.as_array(c, #a)
+end
 
 -- A sequence is an ordered set of named stages, compared by position (`self.stage < S.Dead`). In
 -- `__vars` a stage declares the field; it saves as its name, so adding or reordering stages keeps
@@ -240,7 +275,7 @@ local clock_kinds = {
 -- or the game clock (hours). A read is that value moved by the time since, so rt.advance moves two
 -- numbers, not every clock, and a read in the tick of its write gives back exactly what was
 -- written. Both live beside `vars`, never in it, so only clock keys reach these metamethods; pairs
--- sees them as floats. A None (or any non-number) is kept and read back as it is: that clock
+-- sees them as floats. A nil (or any non-number) is kept and read back as it is: that clock
 -- stands still. An instance rt.reset dropped reads the clocks as they were then (`stopped`).
 local now_real, now_game = 0.0, 0.0
 local epoch, stopped = 0, {} -- stopped[e]: the clocks when rt.reset ended epoch e
@@ -366,15 +401,12 @@ local function schedule(inst, rate)
   if g.every then place(g, inst) else g.waiting[#g.waiting + 1] = inst end
 end
 
--- snapshot copies a member's start value; an array is copied so writes into it show as changes.
-local function snapshot(vars)
+-- snapshot copies each member's start value; an array is copied so writes into it show as changes.
+local function snapshot(vars, specs)
   local base = {}
-  for k, v in pairs(vars) do
-    if type(v) == "table" and not is_instance(v) and not is_stage(v) then
-      local c = setmetatable({}, getmetatable(v))
-      for i, e in pairs(v) do c[i] = e end
-      v = c
-    end
+  for k in pairs(specs) do
+    local v = vars[k]
+    if is_array(v) then v = copy_array(v) elseif is_vec3(v) then v = copy_vec3(v) end
     base[k] = v
   end
   return base
@@ -385,12 +417,21 @@ local zeros = {
   int = 0, float = 0.0, bool = false, string = "",
   timer = 0.0, stopwatch = 0.0, gametimer = 0.0, gamestopwatch = 0.0,
 }
-local function type_default(t, v)
+local function type_default(t, v, stopped)
+  if stopped then return nil end
   if is_vec3(v) then return copy_vec3(v) end
-  if not rawequal(v, nil) then return v end -- a declared None stays None (None == nil in Papyrus equality)
-  local z = zeros[low(t)]
-  if z == nil then return None end
-  return z
+  if v ~= nil then return v end
+  return zeros[low(t)]
+end
+
+-- merged_specs is every field of a class chain, the nearest class winning. A field that holds nil is in
+-- no vars table, so this says what fields an instance has.
+local function merged_specs(chain)
+  local specs = { ["::state"] = { type = "String" } } -- "" is the empty state, as GetState() reports it before any GotoState
+  for i = #chain, 1, -1 do
+    for k, v in pairs(chain[i].__vars) do specs[k] = spec_of(k, v) end
+  end
+  return specs
 end
 
 local function clock_fields(specs)
@@ -415,20 +456,17 @@ function rt.instance(form, script, props)
     chain[#chain + 1] = c
     c = parent_of(c)
   end
-  local specs = {}
-  for i = #chain, 1, -1 do
-    for k, v in pairs(chain[i].__vars) do specs[k] = spec_of(k, v) end
-  end
+  local specs = cls.__specs or merged_specs(chain)
   local vars = {}
-  for k, s in pairs(specs) do vars[k] = type_default(s.type, s.default) end
-  vars["::state"] = "" -- the empty state, as GetState() reports it before any GotoState
+  for k, s in pairs(specs) do vars[k] = type_default(s.type, s.default, s.stopped) end
   for i = 1, #chain do -- the nearest auto state; OnBeginState does not run for it (CK)
     if chain[i].__autostate then
       vars["::state"] = chain[i].__autostate
       break
     end
   end
-  if cls.__clocks == nil then
+  if cls.__specs == nil then
+    cls.__specs = specs
     cls.__clocks = clock_fields(specs)
     cls.__script_typed = script_typed(specs)
     cls.__ticks = defines(cls, "ontick")
@@ -446,7 +484,7 @@ function rt.instance(form, script, props)
       end
     end
   end
-  local inst = setmetatable({ form = form, class = cls, vars = vars, base = snapshot(vars) }, Instance)
+  local inst = setmetatable({ form = form, class = cls, vars = vars, base = snapshot(vars, specs) }, Instance)
   local per = instances[form]
   if not per then
     per = {}
@@ -503,12 +541,6 @@ end
 
 -- ── values ──────────────────────────────────────────────────────────────────
 
-local Array = { __name = "array" }
-local function is_array(v) return getmetatable(v) == Array end
-
--- rt.as_array marks a sequence (a plugin's array property) as a Papyrus array.
-function rt.as_array(t) return setmetatable(t, Array) end
-
 local function to_int(v)
   local ty = type(v)
   if ty == "number" then
@@ -535,7 +567,7 @@ local function to_float(v)
 end
 
 local function to_bool(v)
-  if is_none(v) then return false end
+  if v == nil then return false end
   local ty = type(v)
   if ty == "boolean" then return v end
   if ty == "number" then return v ~= 0 end
@@ -546,7 +578,7 @@ end
 
 local to_string
 to_string = function(v)
-  if is_none(v) then return "None" end
+  if v == nil then return "None" end
   local ty = type(v)
   if ty == "string" then return v end
   if ty == "boolean" then return v and "True" or "False" end
@@ -563,14 +595,14 @@ to_string = function(v)
 end
 
 local function to_object(v, t)
-  if is_none(v) then return None end
+  if v == nil then return nil end
   if is_instance(v) then
     if is_subclass(v.class, t) then return v end
     v = v.form
   end
-  if type(v) ~= "userdata" then return None end
+  if type(v) ~= "userdata" then return nil end
   if is_a(v, t) then return v end
-  return find_instance(v, t) or None
+  return find_instance(v, t)
 end
 
 local casts = { bool = to_bool, int = to_int, float = to_float, string = to_string }
@@ -586,7 +618,7 @@ end
 function rt.concat(a, b) return to_string(a) .. to_string(b) end
 
 -- Papyrus integer division and modulo truncate toward zero; fmod does, Lua's // does not.
--- rt.cast, concat, idiv, imod and alen must never raise: the transpiler moves them past calls.
+-- rt.cast, concat, idiv and imod must never raise: the transpiler moves them past calls.
 function rt.idiv(a, b)
   if b == 0 then
     warn_once("div0", "integer divide by zero")
@@ -604,22 +636,23 @@ function rt.imod(a, b)
 end
 
 -- ── arrays ──────────────────────────────────────────────────────────────────
--- A Papyrus array never holds nil: None is stored as the sentinel, so `#a` and ipairs stay exact.
+-- `#a` counts the slots that hold nil too; ipairs stops at the first one.
 
 function rt.array(n, elem)
-  local d = type_default(elem)
-  local a = setmetatable({}, Array)
-  for i = 1, n do a[i] = d end
-  return a
+  local d, a = type_default(elem), {}
+  if d ~= nil then
+    for i = 1, n do a[i] = d end
+  end
+  return rt.as_array(a, n)
 end
 
 function rt.alen(a)
-  if is_none(a) then return 0 end
+  if a == nil then return 0 end
   return #a
 end
 
 local function in_range(a, i)
-  if is_none(a) or i < 0 or i >= #a then
+  if a == nil or i < 0 or i >= #a then
     warn_once("array", "array index out of range")
     return false
   end
@@ -627,18 +660,33 @@ local function in_range(a, i)
 end
 
 function rt.aget(a, i)
-  if not in_range(a, i) then return None end
+  if not in_range(a, i) then return nil end
   return a[i + 1]
 end
 
 function rt.aset(a, i, v)
-  if not in_range(a, i) then return end
-  if v == nil then v = None end
-  a[i + 1] = v
+  if in_range(a, i) then a[i + 1] = v end
+end
+
+-- rt.apush and rt.aremove change an array's length, which Papyrus cannot do: for a patch's own queues.
+function rt.apush(a, v)
+  local n = #a + 1
+  array_len[a] = n
+  rawset(a, n, v)
+end
+
+-- rt.aremove takes out the item at 0-based `i` and returns it.
+function rt.aremove(a, i)
+  if not in_range(a, i) then return nil end
+  local n, v = #a, rawget(a, i + 1)
+  for j = i + 1, n - 1 do rawset(a, j, rawget(a, j + 1)) end
+  rawset(a, n, nil)
+  array_len[a] = n - 1
+  return v
 end
 
 function rt.afind(a, v, start)
-  if is_none(a) then return -1 end
+  if a == nil then return -1 end
   start = start or 0
   if start < 0 or start >= #a then return -1 end
   for i = start, #a - 1 do
@@ -648,7 +696,7 @@ function rt.afind(a, v, start)
 end
 
 function rt.arfind(a, v, start)
-  if is_none(a) then return -1 end
+  if a == nil then return -1 end
   start = start or -1
   if start < 0 then start = #a + start end
   if start < 0 or start >= #a then return -1 end
@@ -681,6 +729,7 @@ end
 local ok_params, generated = pcall(require, 'skymod.params') -- "class.fn" -> list, from the CK sources
 local native_params = ok_params and generated.natives or {}
 local script_params = ok_params and generated.scripts or {} -- converted script functions
+local OPT_NIL = ok_params and generated.NIL -- a default of None, which a list cannot hold as nil
 local params_by_fn = {} -- lowercase fn -> the first native's list, for calls whose class resolves engine-side
 for key, list in pairs(native_params) do
   local fn = key:match("%.(.*)$")
@@ -694,11 +743,16 @@ local function with_defaults(list, ...)
   local out = {}
   for i = 1, #list do
     local p = list[i]
-    local v
-    if named then v = first[p[1]] elseif i <= n then v = (select(i, ...)) end
-    if rawequal(v, nil) then -- a None passed on purpose is an argument (None == nil in Papyrus equality)
+    local v, passed
+    if named then
+      v = first[p[1]]
+      passed = v ~= nil
+    elseif i <= n then
+      v, passed = (select(i, ...)), true -- a nil passed on purpose is an argument
+    end
+    if not passed then
       if #p < 2 then error("missing argument '" .. p[1] .. "'", 3) end
-      v = p[2]
+      if p[2] ~= OPT_NIL then v = p[2] end
     end
     out[i] = v
   end
@@ -779,11 +833,8 @@ local function resolve(recv, lname)
 end
 
 function rt.call(recv, name, ...)
+  if recv == nil then error("'" .. name .. "' called on nil", 2) end
   local lname = low(name)
-  if is_none(recv) then
-    warn_once("none:" .. lname, "'" .. name .. "' called on None")
-    return none_value(name)
-  end
   local f, self = resolve(recv, lname)
   if f then
     local p = is_instance(self) and params_of(self.class, lname)
@@ -800,7 +851,7 @@ end
 -- reaches the fields and functions of the scripts on it the same way. Converted code uses `vars`
 -- and rt.call directly.
 
--- name_of says what `k` is on an instance: the vars key holding it, true for a function, PROP for a
+-- name_of says what `k` is on an instance: the vars key of its declared field, true for a function, PROP for a
 -- property with get/set functions, or false. In order: a field as written, a script function, a
 -- converted member (lowercase) or a property's backer, a full property, then a native. Cached per class.
 local PROP = {}
@@ -808,15 +859,15 @@ local function name_of(inst, k)
   local names = inst.class.__names
   local n = names[k]
   if n ~= nil then return n end
-  local vars, l = inst.vars, low(k)
-  if not rawequal(vars[k], nil) then -- None == nil in Papyrus equality
+  local specs, l = inst.class.__specs, low(k)
+  if specs[k] then
     n = k
   elseif defines(inst.class, l) then
-    if not rawequal(vars[l], nil) then
+    if specs[l] then
       error("'" .. tostring(k) .. "' is both a member and a function of " .. inst.class.__name .. "; use self.vars." .. l .. " or rt.call", 3)
     end
     n = true
-  elseif not rawequal(vars[l], nil) then
+  elseif specs[l] then
     n = l
   else
     local c = inst.class
@@ -877,7 +928,6 @@ Instance.__newindex = function(inst, k, v)
     if type(n) ~= "string" then no_name(inst, k) end
     if n == "TickRate" then error("TickRate is fixed when the instance is made", 2) end
   end
-  if v == nil then v = None end
   inst.vars[n] = v
 end
 
@@ -954,7 +1004,7 @@ function rt.parent(self, class, name, ...)
   end
   -- a patch that takes a parent's waits takes its OnTick too; a subclass's chained call finds none
   if low(name) ~= "ontick" then warn_once("parent:" .. low(class) .. "." .. low(name), "no parent '" .. name .. "' above " .. class) end
-  return None
+  return nil
 end
 
 -- rt.event runs a handler if the instance has one, isolated: an error or a runaway loop ends this
@@ -1241,7 +1291,7 @@ end
 -- caster): on entry, then every `every` seconds; with no `every` it fires once, at the first such
 -- actor, on each within `burst`, and goes (a rune). With `follow` it moves with that ref (a cloak).
 function rt.zone(def)
-  if type(def.shape) ~= "table" or is_none(def.at) then error("rt.zone needs at and shape", 2) end
+  if type(def.shape) ~= "table" or def.at == nil then error("rt.zone needs at and shape", 2) end
   def.at, def.form = form_of(def.at), def.form and form_of(def.form)
   def.caster, def.spell = def.caster and form_of(def.caster), def.spell and form_of(def.spell)
   def.follow = def.follow and form_of(def.follow)
@@ -1249,7 +1299,7 @@ function rt.zone(def)
 end
 
 -- rt.spawn_hazard(effect) makes the hazard a Spawn Hazard effect names where its target stands, with
--- its caster, and returns its zone (None when it names none).
+-- its caster, and returns its zone (nil when it names none).
 function rt.spawn_hazard(effect) return spawn_hazard(form_of(effect)) end
 
 -- rt.seed_spell(owner, spell) puts a spell on a race's or an NPC_'s records' list, for every actor
@@ -1270,21 +1320,26 @@ local function same(a, b)
   if type(a) ~= "table" or type(b) ~= "table" or is_instance(a) or is_instance(b) then
     return rawequal(form_of(a), form_of(b))
   end
-  if #a ~= #b then return false end
-  for i, e in pairs(a) do
-    if not rawequal(form_of(e), form_of(b[i])) then return false end
+  if getmetatable(a) ~= getmetatable(b) or #a ~= #b then return false end
+  for i = 1, #a do
+    if not rawequal(form_of(a[i]), form_of(b[i])) then return false end
+  end
+  if is_array(a) then return true end
+  for k, e in pairs(a) do
+    if not rawequal(e, b[k]) then return false end
   end
   return true
 end
 
 -- rt.save_vars calls emit(form) for every form with scripts, then emit(form, script, member,
--- value, length) for each member that differs from its start value. An array arrives as a
--- sequence of forms and scalars with its length, a vec3 as three floats, a stage as its name.
+-- value, length) for each member that differs from its start value, nil when it was cleared. An array
+-- arrives as a table of forms and scalars with its length, a vec3 as three floats, a stage as its name.
 function rt.save_vars(emit)
   for form, per in pairs(instances) do
     emit(form)
     for script, inst in pairs(per) do
-      for name, v in pairs(inst.vars) do
+      for name in pairs(inst.class.__specs) do
+        local v = inst.vars[name]
         if not same(v, inst.base[name]) then
           if is_array(v) then
             local out = {}
@@ -1314,13 +1369,14 @@ function rt.quest_var(form, name)
   end
 end
 
--- rt.restore_var puts a saved member value back on a form's script instance.
-function rt.restore_var(form, script, name, value)
+-- rt.restore_var puts a saved member value back on a form's script instance; an array comes with its
+-- length, as rt.save_vars gave it.
+function rt.restore_var(form, script, name, value, n)
   local inst = instances[form] and instances[form][script]
   if not inst then return end
   local base = inst.base[name]
   if type(value) == "table" then
-    value = is_vec3(base) and rt.vec3(value[1], value[2], value[3]) or rt.as_array(value)
+    value = is_vec3(base) and rt.vec3(value[1], value[2], value[3]) or rt.as_array(value, n)
   elseif is_stage(base) then
     local st = base.seq[value]
     if not st then
@@ -1376,15 +1432,17 @@ local function find_prop(recv, lp, kind)
 end
 
 function rt.get(obj, prop)
+  if obj == nil then error("property '" .. prop .. "' read on nil", 2) end
   local lp = low(prop)
   local inst, backer, f = find_prop(obj, lp, "__propget_")
   if backer then return inst.vars[backer] end
   if f then return f(inst) end
   warn_once("get:" .. lp, "no property '" .. prop .. "' on " .. tostring(obj))
-  return None
+  return nil
 end
 
 function rt.set(obj, prop, v)
+  if obj == nil then error("property '" .. prop .. "' written on nil", 2) end
   local lp = low(prop)
   local inst, backer, f = find_prop(obj, lp, "__propset_")
   if backer then

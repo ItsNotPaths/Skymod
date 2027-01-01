@@ -131,11 +131,9 @@ repl_init :: proc(repl: ^Repl, reg: ^script.Registry, ctx: script.Call, allocato
 		return false
 	}
 
-	// player = the tagged player actor; sel starts as None (no click-pick yet).
+	// player = the tagged player actor; sel starts as nil (no click-pick yet).
 	push_ref(L, formid.PLAYER)
 	lua.setglobal(L, "player")
-	push_none(L)
-	lua.setglobal(L, "sel")
 
 	repl_register_cmd(repl, "wait", "wait <hours> — skip game time, as the Wait menu does", repl_wait, &repl.vm)
 	repl_register_cmd(repl, "time", "print the game date and hour", repl_time, &repl.vm)
@@ -225,10 +223,10 @@ repl_eval :: proc(repl: ^Repl, line: string) -> []string {
 	return repl.out[:]
 }
 
-// repl_set_selection updates the `sel` global to a ref (or None for form 0) — the
+// repl_set_selection updates the `sel` global to a ref (or nil for form 0) — the
 // host calls it each frame from the click-picker so `sel` tracks the aimed ref.
 repl_set_selection :: proc(repl: ^Repl, form: script.Form_ID) {
-	push_ref(repl.vm.L, form) // form 0 → None
+	push_ref(repl.vm.L, form)
 	lua.setglobal(repl.vm.L, "sel")
 }
 

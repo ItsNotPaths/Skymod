@@ -34,7 +34,7 @@ MANIFEST       :: "manifest.txt" // <base>/content/manifest.txt — the boot gat
 Progress       :: converters.Progress
 progress_read  :: converters.progress_read
 // Bump a part's version when its converter's output changes, so an older install re-runs that part.
-SCRIPTS_VERSION :: 4
+SCRIPTS_VERSION :: 5
 AUDIO_VERSION   :: 4
 UI_VERSION      :: 1
 RECORDS_VERSION :: 6

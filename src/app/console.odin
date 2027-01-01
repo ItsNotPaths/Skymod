@@ -56,13 +56,13 @@ console_cmd_noclip :: proc "c" (L: ^lua.State) -> c.int {
 	return 0
 }
 
-// console_cmd_possess gives the player control of an actor (upvalue 1 = ^Game): the argument, else
-// the selection, else the start character. Input drives it from the next tick; its AI rests.
+// console_cmd_possess gives the player control of an actor (upvalue 1 = ^Game): the argument, or
+// the selection when there is none. nil means the start character. Input drives it from the next tick; its AI rests.
 @(private = "package")
 console_cmd_possess :: proc "c" (L: ^lua.State) -> c.int {
 	context = runtime.default_context()
 	g := cast(^Game)lua.touserdata(L, lua.REGISTRYINDEX - 1)
-	if lua.gettop(L) == 0 || lua.isnil(L, 1) {lua.getglobal(L, "sel")}
+	if lua.gettop(L) == 0 {lua.getglobal(L, "sel")}
 	form, ok := slua.ref_form(L, -1)
 	form = worldstate.resolve(&g.sim.ws, form) if ok && form != 0 else formid.START_CHARACTER
 	text := "possess: not an actor"
@@ -82,12 +82,7 @@ console_cmd_possess :: proc "c" (L: ^lua.State) -> c.int {
 console_cmd_ai :: proc "c" (L: ^lua.State) -> c.int {
 	context = runtime.default_context()
 	g := cast(^Game)lua.touserdata(L, lua.REGISTRYINDEX - 1)
-	if lua.gettop(L) == 0 {
-		lua.getglobal(L, "sel")
-	} else if lua.isnil(L, 1) {
-		lua.getglobal(L, "sel")
-		lua.replace(L, 1)
-	}
+	if lua.gettop(L) == 0 {lua.getglobal(L, "sel")}
 	form, ok := slua.ref_form(L, 1)
 	text := ai.describe(&g.sim.agents, &g.sim.ws, &g.db, form) if ok else "ai: no ref"
 	lua.getglobal(L, "print")

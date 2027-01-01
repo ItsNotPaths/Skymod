@@ -32,7 +32,6 @@ setup_rt :: proc(vm: ^VM) -> bool {
 		{"__native", rt_native},
 		{"__method", rt_method},
 		{"__has_method", rt_has_method},
-		{"__none_value", rt_none_value},
 		{"__is_engine_class", rt_is_engine_class},
 		{"__class_of", rt_class_of},
 		{"__is_a", rt_is_a},
@@ -276,7 +275,7 @@ preload :: proc(L: ^lua.State, name: cstring, src: string) -> bool {
 	return true
 }
 
-// __native(class, fn, recv, ...) calls a registry native with `recv` (a ref, or nil/None for a
+// __native(class, fn, recv, ...) calls a registry native with `recv` (a ref, or nil for a
 // global) as its receiver.
 @(private)
 rt_native :: proc "c" (L: ^lua.State) -> c.int {
@@ -319,16 +318,6 @@ rt_has_method :: proc "c" (L: ^lua.State) -> c.int {
 	form, _ := ref_form(L, 1)
 	_, ok := script.method_class(vm.reg, to_string(L, 2), gamedb.form_kind(vm.ctx.db, form))
 	lua.pushboolean(L, b32(ok))
-	return 1
-}
-
-// __none_value(fn) is what a call named fn returns on None: the native's zero, else None.
-@(private)
-rt_none_value :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	v, _ := script.none_value(to_string(L, 1))
-	push_value(L, v)
 	return 1
 }
 

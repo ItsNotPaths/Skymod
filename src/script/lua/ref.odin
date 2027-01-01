@@ -1,7 +1,7 @@
 package script_lua
 
 // The script-visible ref system: decision #1 of the locked Phase-4 substrate
-// (mydocs/script-runtime-decisions.md). Engine layer; decision #2, None, is Papyrus's (papyrus.odin).
+// (mydocs/script-runtime-decisions.md). Engine layer.
 //
 // A ref is a Lua FULL USERDATA wrapping the wide u64 Form_ID (the same identity as
 // overlay keys, the save form-table, and gamedb). It is NOT a plain integer:
@@ -57,10 +57,10 @@ setup_refs :: proc(vm: ^VM) {
 }
 
 // push_ref pushes the ref userdata for `form`, creating+caching it on first use.
-// Form 0 (no form) pushes None, or nil in a VM without the Papyrus layer.
+// Form 0 (no form) pushes nil.
 push_ref :: proc "contextless" (L: ^lua.State, form: script.Form_ID) {
 	if form == 0 {
-		push_none(L)
+		lua.pushnil(L)
 		return
 	}
 	lua.getfield(L, lua.REGISTRYINDEX, REF_CACHE_KEY) // [cache]
@@ -79,8 +79,7 @@ push_ref :: proc "contextless" (L: ^lua.State, form: script.Form_ID) {
 }
 
 // ref_form reads the Form_ID out of a ref userdata at `idx`. ok=false if the value
-// there isn't one of our refs (wrong userdata / a different type). None is not a ref
-// — it reads back as form 0 via to_value, not here.
+// there isn't one of our refs (wrong userdata / a different type, nil included).
 ref_form :: proc "contextless" (L: ^lua.State, idx: c.int) -> (form: script.Form_ID, ok: bool) {
 	p := lua.L_testudata(L, idx, REF_MT)
 	if p == nil {
@@ -129,7 +128,7 @@ tcstr :: proc(format: string, args: ..any) -> cstring {
 }
 
 // ref_eq is `==` on a ref: the two values' forms are equal (read_ref). The patched VM consults __eq
-// across types, so `ref == inst` and `None == nil` land here in a Papyrus VM. PlayerRef equals the
+// across types, so `ref == inst` and `ref == nil` land here in a Papyrus VM. PlayerRef equals the
 // actor the player controls.
 @(private)
 ref_eq :: proc "c" (L: ^lua.State) -> c.int {

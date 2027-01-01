@@ -184,8 +184,7 @@ fallback :: proc(e: Manifest_Entry) -> Value {
 	return zero_of(e.ret)
 }
 
-// zero_of is a type's zero. Object types stay None, which is their real zero;
-// a None for bool would reach Lua as the truthy None sentinel.
+// zero_of is a type's zero. An object type's is None.
 zero_of :: proc(type_name: string) -> Value {
 	switch strings.to_lower(type_name, context.temp_allocator) {
 	case "bool":   return false
@@ -194,15 +193,6 @@ zero_of :: proc(type_name: string) -> Value {
 	case "string": return ""
 	}
 	return nil
-}
-
-// none_value is what a call named `fn` returns on None: the zero of the first declared native of that
-// name (Papyrus: a call on None returns its type's default). ok is false when no native has the name.
-none_value :: proc(fn: string) -> (v: Value, ok: bool) {
-	for e in native_manifest {
-		if strings.equal_fold(e.fn, fn) {return zero_of(e.ret), true}
-	}
-	return nil, false
 }
 
 // is_engine_class reports whether `name` is one of the engine's own Papyrus classes (a manifest

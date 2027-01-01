@@ -30,7 +30,7 @@ run_procedure :: proc(user: rawptr, name: string, actor: script.Form_ID, dt: f32
 			lua.getfield(L, rt, "vec3")
 			for v in x {lua.pushnumber(L, lua.Number(v))}
 			lua.call(L, 3, 1)
-		case:                push_none(L)
+		case:                lua.pushnil(L)
 		}
 	}
 	if lua.pcall(L, i32(3 + len(inputs)), 3, 0) != 0 {

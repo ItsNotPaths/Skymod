@@ -669,7 +669,7 @@ STATEFUL :: `return {
 		log = log .. "start;"
 		local s = fx.state
 		s.name, s.count, s.half, s.on, s.off = "ember", 7, 0.5, true, false
-		s.friend, s.none = friend, None
+		s.friend = friend
 		s.list, s.empty = { "a", 2, friend }, {}
 		s.unsaved = { x = 1 }
 	end,
@@ -701,8 +701,8 @@ test_behaviors_saved_state :: proc(t: ^testing.T) {
 	run(t, &b, `assert(seen.name == "ember" and seen.count == 7 and math.type(seen.count) == "integer")
 		assert(seen.half == 0.5 and seen.on == true and seen.off == false and seen.landed)
 		assert(rawequal(seen.friend, ref(0x200000ABCD)), tostring(seen.friend))
-		assert(rawequal(seen.none, None))
 		assert(#seen.list == 3 and seen.list[1] == "a" and seen.list[2] == 2 and rawequal(seen.list[3], ref(0x200000ABCD)))
+		assert(next(seen.list, 3) == nil, "a restored list has its items and nothing else")
 		assert(type(seen.empty) == "table" and #seen.empty == 0)
 		assert(seen.unsaved == nil, "a nested table is not saved")`)
 }

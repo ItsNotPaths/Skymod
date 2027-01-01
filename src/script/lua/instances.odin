@@ -290,19 +290,19 @@ push_prop_value :: proc(L: ^lua.State, v: esm.Prop_Value) {
 	case bool:
 		lua.pushboolean(L, b32(x))
 	case []esm.Prop_Object:
-		push_array(L, x, push_object)
+		push_prop_array(L, x, push_object)
 	case []string:
-		push_array(L, x, proc(L: ^lua.State, s: string) {
+		push_prop_array(L, x, proc(L: ^lua.State, s: string) {
 			lua.pushstring(L, strings.clone_to_cstring(s, context.temp_allocator))
 		})
 	case []i32:
-		push_array(L, x, proc(L: ^lua.State, i: i32) {lua.pushinteger(L, lua.Integer(i))})
+		push_prop_array(L, x, proc(L: ^lua.State, i: i32) {lua.pushinteger(L, lua.Integer(i))})
 	case []f32:
-		push_array(L, x, proc(L: ^lua.State, f: f32) {lua.pushnumber(L, lua.Number(f))})
+		push_prop_array(L, x, proc(L: ^lua.State, f: f32) {lua.pushnumber(L, lua.Number(f))})
 	case []bool:
-		push_array(L, x, proc(L: ^lua.State, b: bool) {lua.pushboolean(L, b32(b))})
+		push_prop_array(L, x, proc(L: ^lua.State, b: bool) {lua.pushboolean(L, b32(b))})
 	case:
-		push_none(L)
+		lua.pushnil(L)
 	}
 }
 
@@ -317,7 +317,15 @@ push_object :: proc(L: ^lua.State, o: esm.Prop_Object) {
 	push_ref(L, h)
 }
 
-// push_array pushes a sequence; rt.instance marks it as a Papyrus array.
+// push_prop_array pushes an array with its length in `_n`, for rt.as_array: a nil item leaves a gap.
+@(private = "file")
+push_prop_array :: proc(L: ^lua.State, xs: []$T, push: proc(L: ^lua.State, x: T)) {
+	push_array(L, xs, push)
+	lua.pushinteger(L, lua.Integer(len(xs)))
+	lua.setfield(L, -2, "_n")
+}
+
+// push_array pushes a plain Lua table of the items.
 @(private)
 push_array :: proc(L: ^lua.State, xs: []$T, push: proc(L: ^lua.State, x: T)) {
 	lua.createtable(L, c.int(len(xs)), 0)

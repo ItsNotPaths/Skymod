@@ -2,7 +2,7 @@ package unit_tests
 
 // Console REPL (Phase 4) — the native-testing loop itself, tested headless. Proves:
 // bare-expression echo, print capture, ref identity + method dispatch through the
-// overlay, None absorption, selection-defaulted commands, and the CE preprocessor.
+// overlay, None as nil, selection-defaulted commands, and the CE preprocessor.
 // Synthetic: empty baseline DB, no game files, no imgui.
 
 import "core:strings"
@@ -69,12 +69,11 @@ test_repl_none_absorption :: proc(t: ^testing.T) {
 	testing.expect(t, setup(&repl, &ws, &db, &reg), "repl init")
 	defer {slua.repl_destroy(&repl);worldstate.destroy(&ws);script.destroy(&reg)}
 
-	// None prints as None, absorbs method calls (returning None), and == None.
-	testing.expect_value(t, joined(slua.repl_eval(&repl, "None")), "None")
-	testing.expect_value(t, joined(slua.repl_eval(&repl, "tostring(None:Whatever())")), "None")
-	testing.expect_value(t, joined(slua.repl_eval(&repl, "None == None")), "true")
-	// ref(0) is None (a null form reads as None everywhere).
-	testing.expect_value(t, joined(slua.repl_eval(&repl, "ref(0) == None")), "true")
+	// None is nil, so a method call on it is an error the console prints.
+	testing.expect_value(t, joined(slua.repl_eval(&repl, "None")), "nil")
+	testing.expect(t, strings.has_prefix(joined(slua.repl_eval(&repl, "None:Whatever()")), "! "), "a call on None prints an error")
+	// ref(0) is nil (a null form reads as None everywhere).
+	testing.expect_value(t, joined(slua.repl_eval(&repl, "ref(0)")), "nil")
 }
 
 @(test)

@@ -81,7 +81,7 @@ repl_sqo :: proc "c" (L: ^lua.State) -> c.int {
 }
 
 // quest_target(quest) is the first target of the quest's lowest objective that is shown and not
-// done, or None.
+// done, or nil.
 @(private = "file")
 quest_target :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, upvalueindex(1))
@@ -94,7 +94,7 @@ quest_target :: proc "c" (L: ^lua.State) -> c.int {
 			return 1
 		}
 	}
-	push_none(L)
+	lua.pushnil(L)
 	return 1
 }
 

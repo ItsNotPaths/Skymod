@@ -19,7 +19,7 @@ Built on [Odin](https://odin-lang.org), [SDL3](https://github.com/libsdl-org/SDL
 ```
 scripts
   papyrus -> lua at install, no papyrus at run time
-  patched lua: != += && ||, None falsy
+  patched lua: != += && ||, strict === / ~==
   Wait() loops -> per-tick timers, no script lag
   455 hand rewrites of the costliest scripts
   per-handler instruction budget, no runaway scripts

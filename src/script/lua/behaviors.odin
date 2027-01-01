@@ -235,7 +235,7 @@ generic_kind :: proc(kind: Hook_Kind) -> Hook_Kind {
 set_hook :: proc(vm: ^VM, name: string, t: c.int, core := false) {
 	L := vm.L
 	has_def := lua.istable(L, t)
-	if !has_def && !lua.isnoneornil(L, t) && !is_none(L, t) {
+	if !has_def && !lua.isnoneornil(L, t) {
 		lua.L_error(L, "hook %s: its definition is not a table", strings.clone_to_cstring(name, context.temp_allocator))
 	}
 	for &h in vm.hooks {

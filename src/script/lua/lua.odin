@@ -1,7 +1,7 @@
 package script_lua
 
 // The Lua 5.4 gameplay VM, in two layers. The engine's (init_behaviors): refs, skymod.world, behavior
-// modules, hooks and the handler budget. Papyrus compatibility on top (init, papyrus.odin): None, methods
+// modules, hooks and the handler budget. Papyrus compatibility on top (init, papyrus.odin): methods
 // on refs, the native registry and skymod.rt. Legacy scripts and behaviors share one VM in the game; the
 // engine layer never needs the other. src/script/registry.odin lists the files of each. Later, IN-WORLD UI
 // behavior handlers (HUD, inventory, dialogue: UI that reads/mutates world state) run here too.
@@ -158,12 +158,12 @@ to_value :: proc(L: ^lua.State, idx: c.int) -> script.Value {
 	case .STRING:
 		return to_string(L, idx)
 	case .USERDATA:
-		// A ref userdata carries a Form_ID; None (and any other userdata) → Papyrus None.
+		// A ref userdata carries a Form_ID; any other userdata → Papyrus None.
 		if form, ok := ref_form(L, idx); ok {
 			return form
 		}
 	}
-	return nil // NIL / None / unsupported → Papyrus None
+	return nil // nil / unsupported → Papyrus None
 }
 
 @(private)
@@ -180,7 +180,7 @@ push_value :: proc(L: ^lua.State, v: script.Value) {
 	case script.Form_ID:
 		push_ref(L, x) // Form_ID → ref userdata (plain ints rejected, decision #1)
 	case:
-		push_none(L) // nil Value → the None sentinel (decision #2)
+		lua.pushnil(L)
 	}
 }
 
