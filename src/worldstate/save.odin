@@ -773,6 +773,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	}
 	// (hole save-dead-ids :tags (save mods) :sev gap) on a miss rf returns the old id, and callers that ignore ok (created ref base/cell, ref-delta cell, quest event members, camera target) keep it; a cross-install save can land it on another mod's slot.
 	// (hole save-removed-forms :tags (save mods) :sev gap) rf checks only the slot; a form a mod update removed still resolves, so dead ids stay in inventories, lists and refs.
+	// (hole save-inklib-identity :tags (arch save mods records) :sev gap) rf passes is_lua_form inklib ids through untouched and form_table tracks only legacy ESM slots; persist active inklib mod identities, apply renamed/retired schema remaps on load, and include missing inklib mods in save-modset-report.
 	// rf remaps one Form_ID's slot half (an alias handle's quest slot). ok=false ⇒ the owning mod is
 	// missing (caller drops the entry). When remap is disabled every id passes through as-is. The
 	// created slot always passes through.

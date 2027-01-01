@@ -13,6 +13,7 @@ import lua "../../../vendor/lua"
 
 // HANDLER_BUDGET is the instructions one handler run may take. A Papyrus poll loop (`while !ready;
 // Wait(1)`) spins forever while Wait returns at once; the budget stops that handler, not the game.
+// (hole lua-memory-stack-guards :tags (arch script) :sev gap) no per-VM memory cap and no lua.checkstack guard before Odin-to-Lua stack pushes; add a custom lua_Alloc memory limit alongside HANDLER_BUDGET and check stack capacity on host calls so a runaway mod cannot OOM or overflow the C stack outside pcall.
 @(private = "file")
 HANDLER_BUDGET :: 1_000_000
 @(private = "file")

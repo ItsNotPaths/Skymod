@@ -4,6 +4,7 @@ package converters
 // (its file name, then its form ids) and blobs/<mod>/ (LAND, NAVM and NAVI subrecords as stored, their
 // form ids still local to the plugin: see gamedb.BLOB_PLUGINS). A record is expanded to rows twice, as the
 // plugin's masters leave it and as the plugin leaves it; the mod file holds the difference.
+// (hole synthetic-ci-fixture :tags (arch mods) :sev polish) generate a tiny deterministic synthetic game fixture (minimal ESM, NIF, DDS, PEX -> inklib -> Lua -> worldstate -> save) so full-pipeline CI runs end-to-end without retail Skyrim files.
 
 import "core:bufio"
 import "core:fmt"
