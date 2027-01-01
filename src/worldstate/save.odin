@@ -410,6 +410,15 @@ Save_Body :: struct {
 	difficulty:    Difficulty,
 	weather:       Weather_State,
 	form_table:    []Saved_Slot, // the identity bridge for the slots these Form_IDs reference (§4.4)
+	inklib_mods:   []Saved_Ink_Mod, // the active inklib mods, in load order
+	inklib_forms:  []Saved_Ink_Form, // the record behind each Lua form these Form_IDs reference
+}
+
+// Save_Remap maps what a save's Form_IDs name to what this install has.
+@(private)
+Save_Remap :: struct {
+	slots:     map[u32]u32,
+	lua_forms: map[Form_ID]Form_ID, // 0 = its record is gone
 }
 
 // save_to_file writes the overlay + manifest to `path` as a `.skysave`. The manifest's delta_count
@@ -711,8 +720,11 @@ save_to_file :: proc(ws: ^World_State, path: string, m: Save_Manifest, bridge: ^
 	}
 	// Embed the identity bridge for every stable slot these Form_IDs reference, so the save can be
 	// remapped on load (reorder / cross-install). No bridge ⇒ same-install identity (empty table).
-	if bridge != nil {
-		body.form_table = build_bridge(&body, bridge)
+	refs := form_refs(&body)
+	if bridge != nil {body.form_table = build_bridge(refs.slots, bridge)}
+	if ws.content.records != nil {
+		body.inklib_mods = ink_mods(ws.content.records)
+		body.inklib_forms = ink_forms(&ws.content, refs.lua_forms)
 	}
 
 	man_bytes, merr := cbor.marshal(man, allocator = context.temp_allocator)
@@ -761,27 +773,34 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	// a Form_ID stamped under an old/other-install slot lands on the right form here. A saved slot with
 	// no resolvable identity (mod missing from the profile) is absent from `remap` → its keyed entries
 	// drop. No bridge / no embedded table ⇒ same-install identity (remap disabled, values verbatim).
-	// (hole save-modset-report :tags (save mods ui) :sev gap) a save slot with no resolvable mod drops its data silently; nothing lists the missing mods to the player.
-	remap := make(map[u32]u32, len(body.form_table), context.temp_allocator)
+	// (hole save-modset-report :tags (save mods ui) :sev gap) a missing mod's data drops silently; ws.missing_mods lists the plugins and inklib mods a load did not find, but no UI shows it to the player.
+	remap := Save_Remap {
+		slots     = make(map[u32]u32, len(body.form_table), context.temp_allocator),
+		lua_forms = ink_remap(ws.content.records, body.inklib_forms),
+	}
+	missing := make([dynamic]Missing_Mod, context.temp_allocator)
 	have_remap := bridge != nil && len(body.form_table) > 0
 	if have_remap {
 		for ss in body.form_table {
 			if ns, rok := bridge.resolve(bridge.user, ss.uuid, ss.filename); rok {
-				remap[ss.slot] = ns
+				remap.slots[ss.slot] = ns
+			} else {
+				append(&missing, Missing_Mod{name = ss.filename, uuid = ss.uuid})
 			}
 		}
 	}
+	add_missing_ink_mods(&missing, ws.content.records, body.inklib_mods)
 	// (hole save-dead-ids :tags (save mods) :sev gap) on a miss rf returns the old id, and callers that ignore ok (created ref base/cell, ref-delta cell, quest event members, camera target) keep it; a cross-install save can land it on another mod's slot.
 	// (hole save-removed-forms :tags (save mods) :sev gap) rf checks only the slot; a form a mod update removed still resolves, so dead ids stay in inventories, lists and refs.
-	// (hole save-inklib-identity :tags (arch save mods records) :sev gap) rf passes is_lua_form inklib ids through untouched and form_table tracks only legacy ESM slots; persist active inklib mod identities, apply renamed/retired schema remaps on load, and include missing inklib mods in save-modset-report.
 	// rf remaps one Form_ID's slot half (an alias handle's quest slot). ok=false ⇒ the owning mod is
 	// missing (caller drops the entry). When remap is disabled every id passes through as-is. The
-	// created slot always passes through.
-	rf := proc(remap: map[u32]u32, on: bool, fid: Form_ID) -> (Form_ID, bool) {
+	// created slot always passes through. A Lua form whose record is gone gives 0, so it reads as none.
+	rf := proc(remap: Save_Remap, on: bool, fid: Form_ID) -> (Form_ID, bool) {
+		if now, known := remap.lua_forms[fid]; known {return now, now != 0}
 		if !on || fid == 0 || fid == formid.START_CHARACTER || u32(fid >> 32) == formid.CREATED_SLOT || formid.is_effect(fid) || formid.is_script_faction(fid) || formid.is_lua_form(fid) {return fid, true}
 		quest, id, is_alias := formid.alias_key(fid)
 		src := quest if is_alias else fid
-		ns, rok := remap[u32(src >> 32)]
+		ns, rok := remap.slots[u32(src >> 32)]
 		if !rok {return fid, false}
 		out := (Form_ID(ns) << 32) | (src & 0x0000_0000_FFFF_FFFF)
 		if is_alias {return formid.alias_handle(out, id)}
@@ -794,10 +813,12 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	destroy_save(&ws.save)
 	init_save(&ws.save)
 	clear_sim_caches(&ws.sim)
+	for m in missing {append(&ws.missing_mods, Missing_Mod{strings.clone(m.name), strings.clone(m.uuid), m.is_inklib})}
 	for d in body.deltas {
 		fid, kok := rf(remap, have_remap, d.form_id)
 		if !kok {continue} // keyed on a missing mod → drop
 		cell, _ := rf(remap, have_remap, d.cell)
+		if record_gone(d.cell, cell) {continue} // the ref goes back to its authored place
 		e := upsert(ws, fid, cell)
 		e.live = transmute(bit_set[Ref_Field])u16(d.live)
 		e.world = array_to_mat(d.world)
@@ -818,6 +839,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	for c in body.created {
 		base, _ := rf(remap, have_remap, c.base)
 		cell, _ := rf(remap, have_remap, c.cell)
+		if record_gone(c.base, base) || record_gone(c.cell, cell) {continue}
 		ws.created[c.form_id] = Created_Ref{base = base, cell = cell, pos = c.pos, rot = c.rot, scale = c.scale, count = c.count}
 		list, lok := &ws.created_by_cell[cell]
 		if !lok {
@@ -932,7 +954,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 		for &f in ([]^Form_ID{&w.courier, &w.container, &w.item, &w.count}) {
 			fok: bool
 			f^, fok = rf(remap, have_remap, f^)
-			ok &&= fok || f^ == 0
+			ok &&= fok
 		}
 		if ok {append(&ws.courier_waits, w)}
 	}
@@ -972,7 +994,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	}
 	load_set(&ws.unreported, body.unreported, remap, have_remap, rf)
 	for d in body.faction_defs {
-		ref :: proc(remap: map[u32]u32, on: bool, rf: proc(map[u32]u32, bool, Form_ID) -> (Form_ID, bool), id: Form_ID) -> Form_ID {
+		ref :: proc(remap: Save_Remap, on: bool, rf: proc(Save_Remap, bool, Form_ID) -> (Form_ID, bool), id: Form_ID) -> Form_ID {
 			r, _ := rf(remap, on, id)
 			return r
 		}
@@ -1066,6 +1088,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 		base, bok := rf(remap, have_remap, r.base)
 		if !iok || !bok {continue} // its mod is gone
 		holder, _ := rf(remap, have_remap, r.holder)
+		if record_gone(r.holder, holder) {continue}
 		owner, _ := rf(remap, have_remap, r.owner)
 		ws.units[id] = {base, holder, owner}
 		if holder == 0 {continue}
@@ -1182,7 +1205,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	// already records full state). Actor values come back by name (a mod AV's values wait in
 	// pending_avs until OnGameLoaded creates it); relationship pairs are stored both directions, so
 	// each directed entry is set on its own. Entries keyed on a missing mod drop; a secondary ref
-	// (item/faction/b) that won't resolve keeps its saved value (dangles).
+	// (faction/b) from a missing plugin keeps its saved value (dangles); one whose record is gone drops.
 	load_deltas(&ws.inventories, body.inventory, remap, have_remap, rf)
 	load_deltas(&ws.spells, body.spells, remap, have_remap, rf)
 	for a in body.actor_values {
@@ -1201,6 +1224,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 		actor, kok := rf(remap, have_remap, f.actor)
 		if !kok {continue}
 		faction, _ := rf(remap, have_remap, f.faction)
+		if record_gone(f.faction, faction) {continue}
 		faction_upsert(ws, actor)^[faction] = f.rank
 	}
 	load_deltas(&ws.perks, body.perks, remap, have_remap, rf)
@@ -1208,6 +1232,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 		a, kok := rf(remap, have_remap, r.a)
 		if !kok {continue}
 		b, _ := rf(remap, have_remap, r.b)
+		if record_gone(r.b, b) {continue}
 		rel_upsert(ws, a)^[b] = r.rank
 	}
 	ws.clock = body.clock
@@ -1220,11 +1245,26 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 	return m, true
 }
 
-// build_bridge collects every stable slot the body's Form_IDs reference (excluding 0 and the created
-// slot) and tags each with its portable identity via the bridge — the save's embedded remap table.
+// record_gone: the remap gave 0 for a form that was set (a Lua form with no record now).
 @(private = "file")
-build_bridge :: proc(body: ^Save_Body, bridge: ^Form_Bridge) -> []Saved_Slot {
-	seen := make(map[u32]bool, 32, context.temp_allocator)
+record_gone :: proc(saved, now: Form_ID) -> bool {return saved != 0 && now == 0}
+
+// Form_Refs is what a body's Form_IDs name: stable slots (not 0 or the created slot) and Lua forms.
+@(private = "file")
+Form_Refs :: struct {
+	slots:     map[u32]bool,
+	lua_forms: map[Form_ID]bool,
+}
+
+// (hole save-form-traversal :tags save :sev struct) Save_Body, save_to_file, load_from_file, and form_refs duplicate Form_ID traversal across four parallel sections; unify or reflect over the body fields.
+@(private = "file")
+form_refs :: proc(body: ^Save_Body) -> Form_Refs {
+	seen := Form_Refs {
+		slots     = make(map[u32]bool, 32, context.temp_allocator),
+		lua_forms = make(map[Form_ID]bool, context.temp_allocator),
+	}
+	add_slot(&seen, body.player)
+	add_slot(&seen, body.camera.target)
 	for d in body.deltas {add_slot(&seen, d.form_id);add_slot(&seen, d.cell)}
 	for c in body.created {add_slot(&seen, c.base);add_slot(&seen, c.cell)} // form_id is the created slot
 	for g in body.globals {add_slot(&seen, g.id)}
@@ -1317,9 +1357,14 @@ build_bridge :: proc(body: ^Save_Body, bridge: ^Form_Bridge) -> []Saved_Slot {
 		add_slot(&seen, sc.form)
 		for v in sc.vars {add_value_slots(&seen, v.value)}
 	}
+	return seen
+}
 
-	out := make([dynamic]Saved_Slot, 0, len(seen), context.temp_allocator)
-	for s in seen {
+// build_bridge tags each slot with its portable identity via the bridge — the save's embedded remap table.
+@(private = "file")
+build_bridge :: proc(slots: map[u32]bool, bridge: ^Form_Bridge) -> []Saved_Slot {
+	out := make([dynamic]Saved_Slot, 0, len(slots), context.temp_allocator)
+	for s in slots {
 		if uuid, fname, ok := bridge.identify(bridge.user, s); ok {
 			append(&out, Saved_Slot{slot = s, uuid = uuid, filename = fname})
 		}
@@ -1330,7 +1375,7 @@ build_bridge :: proc(body: ^Save_Body, bridge: ^Form_Bridge) -> []Saved_Slot {
 // clone_value copies a loaded member value into the store, remapping its refs. ok=false when a ref's
 // mod is missing: the member then rebuilds at its start value.
 @(private = "file")
-clone_value :: proc(v: Script_Value, remap: map[u32]u32, on: bool, rf: proc(map[u32]u32, bool, Form_ID) -> (Form_ID, bool)) -> (Script_Value, bool) {
+clone_value :: proc(v: Script_Value, remap: Save_Remap, on: bool, rf: proc(Save_Remap, bool, Form_ID) -> (Form_ID, bool)) -> (Script_Value, bool) {
 	#partial switch x in v {
 	case string:
 		return strings.clone(x), true
@@ -1352,7 +1397,7 @@ clone_value :: proc(v: Script_Value, remap: map[u32]u32, on: bool, rf: proc(map[
 }
 
 @(private = "file")
-add_value_slots :: proc(seen: ^map[u32]bool, v: Script_Value) {
+add_value_slots :: proc(seen: ^Form_Refs, v: Script_Value) {
 	#partial switch x in v {
 	case Form_ID:
 		add_slot(seen, x)
@@ -1362,12 +1407,16 @@ add_value_slots :: proc(seen: ^map[u32]bool, v: Script_Value) {
 }
 
 @(private = "file")
-add_slot :: proc(seen: ^map[u32]bool, fid: Form_ID) {
-	if fid == 0 {return}
+add_slot :: proc(seen: ^Form_Refs, fid: Form_ID) {
+	if fid == 0 || fid == formid.START_CHARACTER {return}
+	if formid.is_lua_form(fid) {
+		seen.lua_forms[fid] = true
+		return
+	}
 	quest, _, is_alias := formid.alias_key(fid)
 	s := u32((quest if is_alias else fid) >> 32)
-	if s == formid.CREATED_SLOT || s == formid.EFFECT_SLOT || s == formid.SCRIPT_FACTION_SLOT || s == formid.LUA_FORM_SLOT {return}
-	seen[s] = true
+	if s == formid.CREATED_SLOT || s == formid.EFFECT_SLOT || s == formid.SCRIPT_FACTION_SLOT {return}
+	seen.slots[s] = true
 }
 
 // --- container framing helpers ---

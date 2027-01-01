@@ -192,6 +192,7 @@ test_state_split_save_holds_no_content :: proc(t: ^testing.T) {
 	worldstate.set_global(&ws, GLOBAL, 1)
 	bare := saved(t, &ws)
 	define_all(t, &ws, &db)
+	ws.content.records = nil // active inklib mod identities are saved by design; definitions must not be
 	fill_sim(&ws)
 	testing.expect(t, string(saved(t, &ws)) == string(bare), "definitions and session caches stay out of the file")
 }

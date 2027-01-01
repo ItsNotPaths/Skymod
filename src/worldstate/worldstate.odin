@@ -128,6 +128,7 @@ Save_State :: struct {
 	killers:         map[Form_ID]Form_ID,          // dead actor -> Actor.Kill's akKiller
 	display_names:   map[Form_ID]string,           // ref -> the name an alias gave it (owned)
 	courier_waits:   [dynamic]Courier_Remove,      // Courier.RemoveRef calls waiting for the courier to stop talking
+	missing_mods:    [dynamic]Missing_Mod,         // the mods the loaded save used and this install lacks (not saved)
 	scenes:          map[Form_ID]Scene_Run,        // scenes playing or waiting for their actors (scenes.odin)
 	packages_done:   map[[2]Form_ID]f64,           // {actor, OncePerDay package} -> the game hour it finished (ai_link.odin)
 	awareness:       map[[2]Form_ID]Awareness,     // {viewer, target} -> what the viewer knows of it (awareness.odin)
@@ -544,6 +545,8 @@ destroy_save :: proc(s: ^Save_State) {
 	for _, n in s.display_names {delete(n)}
 	delete(s.display_names)
 	delete(s.courier_waits)
+	for m in s.missing_mods {delete(m.name);delete(m.uuid)}
+	delete(s.missing_mods)
 	delete(s.victim_waits)
 	delete(s.jailed)
 	free_scene_runs(&s.scenes)
