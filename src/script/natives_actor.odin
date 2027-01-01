@@ -5,8 +5,6 @@ package script
 
 import "core:log"
 import "../actorstate"
-import "../formats/esm"
-import "../formid"
 import "../gamedb"
 import "../worldstate"
 
@@ -77,13 +75,11 @@ n_get_av_max :: proc(c: ^Call, args: []Value) -> Value {
 	return worldstate.av_max(c.ws, c.db, c.self, av)
 }
 
-// GetActorValuePercentage is current / max, 1.0 when the max is 0 and always for CarryWeight.
+// GetActorValuePercentage
 n_get_av_pct :: proc(c: ^Call, args: []Value) -> Value {
 	av, ok := av_arg(c, args)
 	if !ok {return f32(0)}
-	full := worldstate.av_max(c.ws, c.db, c.self, av)
-	if av == "CarryWeight" || full == 0 {return f32(1)}
-	return worldstate.av_current(c.ws, c.db, c.self, av) / full
+	return av_percent(c, c.self, av)
 }
 
 n_set_av :: proc(c: ^Call, args: []Value) -> Value {
@@ -108,30 +104,8 @@ n_force_av :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_damage_av :: proc(c: ^Call, args: []Value) -> Value {
-	av, ok := av_arg(c, args)
-	if !ok {return nil}
-	if av == "Health" {
-		damage_health(c, c.self, arg_f32(args, 1, 0), 0)
-	} else {
-		worldstate.av_damage(c.ws, c.db, c.self, av, arg_f32(args, 1, 0))
-	}
+	if av, ok := av_arg(c, args); ok {damage_av(c, c.self, av, arg_f32(args, 1, 0))}
 	return nil
-}
-
-damage_health :: proc(c: ^Call, actor: Form_ID, amount: f32, attacker: Form_ID) {
-	worldstate.av_damage(c.ws, c.db, actor, "Health", amount)
-	check_death(c, actor, worldstate.cause(c.ws, attacker))
-}
-
-// (hole bleedout :tags (combat unclaimed) :sev gap) an essential actor at 0 Health stands on with no bleedout: fBleedoutDefault 0.15, fBleedoutMin 5, fBleedoutRate 15 and fBleedoutRecover 0.05 are unread, and AllowBleedoutDialogue has nothing to allow.
-// check_death kills an actor at 0 Health, unless essential, protected (protected dies only to the
-// player) or its kill is deferred. Every way Health drops ends here.
-check_death :: proc(c: ^Call, actor: Form_ID, attacker: Form_ID) {
-	if worldstate.is_dead(c.ws, c.db, actor) || worldstate.av_current(c.ws, c.db, actor, "Health") > 0 {return}
-	if actor in c.ws.deferred_kills {return}
-	if worldstate.actor_flag(c.ws, c.db, actor, esm.ACBS_ESSENTIAL) {return}
-	if attacker != c.ws.player && worldstate.actor_flag(c.ws, c.db, actor, esm.ACBS_PROTECTED) {return}
-	kill(c, actor, attacker)
 }
 
 // SetActorValueCap(asValueName, afCap) is ours: the soft cap training stops at, a skill's or a pool's
@@ -153,18 +127,7 @@ n_restore_av :: proc(c: ^Call, args: []Value) -> Value {
 
 @(private)
 av_arg :: proc(c: ^Call, args: []Value) -> (string, bool) {
-	name := arg_str(args, 0)
-	av, ok := worldstate.av_name(c.ws, name)
-	if !ok && c.reg != nil {
-		k := key_own("av", name, c.reg.allocator)
-		if k in c.reg.warned {
-			delete(string(k), c.reg.allocator)
-		} else {
-			c.reg.warned[k] = true
-			log.warnf("script: unknown actor value %q", name)
-		}
-	}
-	return av, ok
+	return resolve_av(c, arg_str(args, 0))
 }
 
 // ── faction membership + rank ──────────────────────────────────────────────────
@@ -180,12 +143,9 @@ n_set_faction_rank :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// ModFactionRank(akFaction, aiRankMod) — adjust the rank (adding the actor at rank aiRankMod if not
-// already a member, i.e. from a base of 0).
+// ModFactionRank(akFaction, aiRankMod)
 n_mod_faction_rank :: proc(c: ^Call, args: []Value) -> Value {
-	faction := arg_form(c, args, 0)
-	cur, _ := worldstate.faction_rank(c.ws, c.db, c.self, faction)
-	worldstate.faction_set_rank(c.ws, c.self, faction, cur + arg_i32(args, 1, 0))
+	mod_faction_rank(c, c.self, arg_form(c, args, 0), arg_i32(args, 1, 0))
 	return nil
 }
 
@@ -257,21 +217,13 @@ n_set_rel_rank :: proc(c: ^Call, args: []Value) -> Value {
 
 // ── perks ───────────────────────────────────────────────────────────────────
 
-// AddPerk: the perk's abilities start and its quest entries set their stages.
 n_add_perk :: proc(c: ^Call, args: []Value) -> Value {
-	perk := arg_form(c, args, 0)
-	worldstate.perk_add(c.ws, c.self, perk)
-	p, _ := gamedb.perk_of(c.db, perk)
-	for e in p.entries {
-		if e.kind == .Quest {n_quest_set_stage(&Call{self = e.form, ws = c.ws, db = c.db, reg = c.reg}, {i32(e.stage)})}
-	}
-	sync_constant_effects(c, c.self)
+	add_perk(c, c.self, arg_form(c, args, 0))
 	return nil
 }
 
 n_remove_perk :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.perk_remove(c.ws, c.self, arg_form(c, args, 0))
-	sync_constant_effects(c, c.self)
+	remove_perk(c, c.self, arg_form(c, args, 0))
 	return nil
 }
 
@@ -287,31 +239,19 @@ n_start_deferred_kill :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_end_deferred_kill :: proc(c: ^Call, args: []Value) -> Value {
-	delete_key(&c.ws.deferred_kills, c.self)
-	check_death(c, c.self, 0)
+	end_deferred_kill(c, c.self)
 	return nil
 }
 
-// SetCriticalStage(aiStage): at DisintegrateEnd the body goes and its ash pile stays, the one
-// AttachAshPile set (DefaultAshPile1 by default).
+// SetCriticalStage(aiStage)
 n_set_critical_stage :: proc(c: ^Call, args: []Value) -> Value {
-	cr := c.ws.critical[c.self]
-	cr.stage = worldstate.Critical_Stage(clamp(arg_i32(args, 0, 0), 0, i32(worldstate.Critical_Stage.Disintegrate_End)))
-	c.ws.critical[c.self] = cr
-	if cr.stage != .Disintegrate_End {return nil}
-	cell := worldstate.ref_cell(c.ws, c.db, c.self)
-	ash := cr.ash if cr.ash != 0 else gamedb.form_by_editor_id(c.db, "DefaultAshPile1") or_else 0
-	if ash != 0 {worldstate.create_ref(c.ws, ash, cell, worldstate.ref_pos(c.ws, c.db, c.self), worldstate.ref_rot(c.ws, c.db, c.self), 1)}
-	worldstate.set_disabled(c.ws, c.self, cell, true)
-	worldstate.mark_scene_dirty(c.ws, c.self)
+	set_critical_stage(c, c.self, arg_i32(args, 0, 0))
 	return nil
 }
 
 // AttachAshPile(akAshPileBase = None): the ash pile the actor leaves at DisintegrateEnd.
 n_attach_ash_pile :: proc(c: ^Call, args: []Value) -> Value {
-	cr := c.ws.critical[c.self]
-	cr.ash = arg_form(c, args, 0)
-	c.ws.critical[c.self] = cr
+	attach_ash_pile(c, c.self, arg_form(c, args, 0))
 	return nil
 }
 

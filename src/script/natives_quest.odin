@@ -8,9 +8,6 @@ package script
 // Quest state is world-fact, not scene geometry, so these do NOT mark_scene_dirty (nothing in the
 // resident 3D scene changes when a stage advances; quest-driven ref enable/disable rides its own verb).
 
-import "core:slice"
-import "../formid"
-import "../gamedb"
 import "../worldstate"
 
 register_quest :: proc(reg: ^Registry) {
@@ -45,20 +42,9 @@ register_quest :: proc(reg: ^Registry) {
 
 // ── stages ───────────────────────────────────────────────────────────────────
 
-// SetCurrentStageID(aiStageID) -> bool: set a stage, starting the quest first if it is not running.
-// Its fragments run inside the call (CK: the function "will also wait for those fragments to finish
-// running before returning"). False, and nothing runs, for a stage that is not defined or is done
-// already. Stage validation is skipped when the quest's baseline is unknown (synthetic DB).
+// SetCurrentStageID(aiStageID) -> bool
 n_quest_set_stage :: proc(c: ^Call, args: []Value) -> Value {
-	stage := u16(arg_i32(args, 0, 0))
-	if exists, known := gamedb.quest_stage_exists(c.db, c.self, stage); known && !exists {
-		return false
-	}
-	if worldstate.quest_is_stage_done(c.ws, c.self, stage) {return false}
-	if !worldstate.quest_running(c.ws, c.db, c.self) && !n_quest_start(c, nil).(bool) {return false}
-	worldstate.quest_set_stage(c.ws, c.self, stage)
-	append(&c.ws.quest_steps, worldstate.Quest_Step{quest = c.self, stage = stage})
-	return true
+	return set_stage(c, c.self, u16(arg_i32(args, 0, 0)))
 }
 
 n_quest_get_stage :: proc(c: ^Call, args: []Value) -> Value {
@@ -111,16 +97,9 @@ n_quest_is_obj_failed :: proc(c: ^Call, args: []Value) -> Value {
 
 // ── run-state ────────────────────────────────────────────────────────────────
 
-// Start() -> bool: whether the quest started. A quest with a story manager event starts only
-// through the story manager (CK wiki, Quest Data Tab).
+// Start() -> bool: whether the quest started.
 n_quest_start :: proc(c: ^Call, args: []Value) -> Value {
-	return !story_only(c, c.self) && start_quest(c, c.self)
-}
-
-@(private = "file")
-story_only :: proc(c: ^Call, quest: Form_ID) -> bool {
-	qb, _ := gamedb.quest_baseline_of(c.db, quest)
-	return qb.event != {}
+	return request_start(c, c.self)
 }
 
 n_quest_stop :: proc(c: ^Call, args: []Value) -> Value {
@@ -128,54 +107,9 @@ n_quest_stop :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// request_stop runs the shut-down stages first, while the aliases are still filled; stop_quest
-// follows them (the VM runs both once the native returns). A quest that is stopped, or stopping
-// already, ignores it: shut-down stages often call Stop themselves.
-request_stop :: proc(c: ^Call, quest: Form_ID) {
-	if !worldstate.quest_running(c.ws, c.db, quest) {return}
-	for step in c.ws.quest_steps {
-		if step.quest == quest && step.stop {return}
-	}
-	queue_stages(c, quest, gamedb.STAGE_SHUT_DOWN)
-	append(&c.ws.quest_steps, worldstate.Quest_Step{quest = quest, stop = true})
-}
-
-// stop_quest empties a quest's aliases and ends its registrations.
-stop_quest :: proc(c: ^Call, quest: Form_ID) {
-	worldstate.quest_set_running(c.ws, quest, false)
-	worldstate.unregister_all(c.ws, quest)
-	clear_aliases(c, quest)
-}
-
-// queue_stages queues the fragments of every stage of `quest` that has `flag`, in stage order.
-queue_stages :: proc(c: ^Call, quest: Form_ID, flag: u8) {
-	qb, _ := gamedb.quest_baseline_of(c.db, quest)
-	stages := make([dynamic]u16, 0, 2, context.temp_allocator)
-	for index, st in qb.stages {
-		if st.flags & flag != 0 {append(&stages, index)}
-	}
-	slice.sort(stages[:])
-	for index in stages {append(&c.ws.quest_steps, worldstate.Quest_Step{quest = quest, stage = index})}
-}
-
 n_quest_reset :: proc(c: ^Call, args: []Value) -> Value {
 	if reset_quest(c, c.self) {clear_aliases(c, c.self)}
 	return nil
-}
-
-// reset_quest puts a quest back to its start: stopped, no stages done, and its and its aliases'
-// scripts at their start values, to run OnInit again. A Run Once quest never resets (CK wiki,
-// Quest Data Tab). Reports whether it reset.
-reset_quest :: proc(c: ^Call, quest: Form_ID) -> bool {
-	qb, _ := gamedb.quest_baseline_of(c.db, quest)
-	if qb.run_once {return false}
-	worldstate.quest_reset(c.ws, quest)
-	worldstate.forget_scripts(c.ws, quest)
-	for a in (c.db.form_scripts[quest] or_else {}).aliases {
-		if h, ok := formid.alias_handle(quest, u32(a.owner.alias)); ok {worldstate.forget_scripts(c.ws, h)}
-	}
-	append(&c.ws.reset_quests, quest)
-	return true
 }
 
 n_quest_set_active :: proc(c: ^Call, args: []Value) -> Value {
@@ -216,29 +150,16 @@ n_quest_is_completed :: proc(c: ^Call, args: []Value) -> Value {
 // ── bulk ───────────────────────────────────────────────────────────────────
 
 n_quest_complete :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.quest_set_completed(c.ws, c.self, true)
+	complete_quest(c, c.self)
 	return nil
 }
 
-// Complete/FailAllObjectives flag EVERY objective. `flag_all_objectives` reaches the full baseline
-// (QOBJ) set when known, unioned with any the overlay already touched (so custom/synthetic objectives
-// without a baseline entry still get flagged, and no-baseline quests degrade to touched-only).
 n_quest_complete_all_obj :: proc(c: ^Call, args: []Value) -> Value {
-	flag_all_objectives(c, .Completed)
+	flag_all_objectives(c, c.self, .Completed)
 	return nil
 }
 
 n_quest_fail_all_obj :: proc(c: ^Call, args: []Value) -> Value {
-	flag_all_objectives(c, .Failed)
+	flag_all_objectives(c, c.self, .Failed)
 	return nil
-}
-
-@(private)
-flag_all_objectives :: proc(c: ^Call, flag: worldstate.Objective_Flag) {
-	if qb, ok := gamedb.quest_baseline_of(c.db, c.self); ok {
-		for obj in qb.objectives {
-			worldstate.quest_set_objective(c.ws, c.self, obj, flag, true)
-		}
-	}
-	worldstate.quest_set_all_objectives(c.ws, c.self, flag) // + objectives the overlay already touched
 }

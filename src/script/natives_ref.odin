@@ -6,7 +6,6 @@ package script
 import "core:math"
 import "../gamedb"
 import "../sighthost"
-import smath "../math"
 import "../worldstate"
 
 register_ref_reads :: proc(reg: ^Registry) {
@@ -83,21 +82,13 @@ n_get_linked_ref :: proc(c: ^Call, args: []Value) -> Value {
 	return form_or_none(ref)
 }
 
-// n_get_nth_linked_ref follows the default link n times: 1 is GetLinkedRef().
+// n_get_nth_linked_ref: 1 is GetLinkedRef().
 n_get_nth_linked_ref :: proc(c: ^Call, args: []Value) -> Value {
-	ref := c.self
-	for _ in 0 ..< arg_i32(args, 0, 0) {
-		ref, _ = gamedb.linked_ref(c.db, ref)
-		if ref == 0 {break}
-	}
-	return form_or_none(ref)
+	return form_or_none(nth_linked_ref(c, c.self, arg_i32(args, 0, 0)))
 }
 
-// n_get_parent_cell reads None for an exterior cell that is not attached, as Papyrus does.
 n_get_parent_cell :: proc(c: ^Call, args: []Value) -> Value {
-	cell, ok := gamedb.cell_by_formid(c.db, worldstate.ref_grid_cell(c.ws, c.db, c.self))
-	if !ok || (!cell.interior && cell.form_id not_in c.ws.attached) {return nil}
-	return cell.form_id
+	return form_or_none(parent_cell(c, c.self))
 }
 
 n_get_world_space :: proc(c: ^Call, args: []Value) -> Value {
@@ -110,17 +101,6 @@ n_get_current_location :: proc(c: ^Call, args: []Value) -> Value {
 	return form_or_none(worldstate.ref_location(c.ws, c.db, c.self))
 }
 
-
-// location_loaded: an attached cell is in `location` or in a child of it. Reads the attached set
-// only; loads nothing.
-location_loaded :: proc(c: ^Call, location: Form_ID) -> bool {
-	if location == 0 {return false}
-	for cell in c.ws.attached {
-		if gamedb.location_within(c.db, gamedb.cell_location(c.db, cell), location) {return true}
-	}
-	return false
-}
-
 n_location_is_loaded :: proc(c: ^Call, args: []Value) -> Value {
 	return location_loaded(c, c.self)
 }
@@ -129,10 +109,8 @@ n_get_base_object :: proc(c: ^Call, args: []Value) -> Value {
 	return form_or_none(worldstate.ref_base(c.ws, c.db, c.self))
 }
 
-// GetLeveledActorBase is the NPC_ a leveled actor rolled; any other actor answers its base.
 n_get_leveled_actor_base :: proc(c: ^Call, args: []Value) -> Value {
-	if pick := worldstate.actor_pick(c.ws, c.db, c.self); pick != 0 {return pick}
-	return form_or_none(worldstate.ref_base(c.ws, c.db, c.self))
+	return form_or_none(leveled_base(c, c.self))
 }
 
 n_get_open_state :: proc(c: ^Call, args: []Value) -> Value {
@@ -143,21 +121,12 @@ n_cell_is_attached :: proc(c: ^Call, args: []Value) -> Value {
 	return c.self in c.ws.attached
 }
 
-
-
-
-
 // form_or_none turns an absent form (0) into None.
 form_or_none :: proc(form: Form_ID) -> Value {
 	if form == 0 {return nil}
 	return form
 }
 
-// GetTriggerObjectCount() -> int: how many actors are inside this trigger volume (script tick_triggers).
 n_get_trigger_object_count :: proc(c: ^Call, args: []Value) -> Value {
-	n: i32
-	for key in c.ws.in_triggers {
-		if key[0] == c.self {n += 1}
-	}
-	return n
+	return trigger_object_count(c, c.self)
 }

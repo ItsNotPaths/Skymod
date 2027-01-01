@@ -53,17 +53,7 @@ n_list_get_size :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_list_get_at :: proc(c: ^Call, args: []Value) -> Value {
-	authored, _ := gamedb.form_list_of(c.db, c.self)
-	added := worldstate.list_added(c.ws, c.self)
-	i := int(arg_i32(args, 0, 0))
-	switch {
-	case i < 0:
-		return nil
-	case i < len(authored):
-		return authored[i]
-	case i - len(authored) < len(added):
-		return added[i - len(authored)]
-	}
+	if form, ok := list_at(c, c.self, arg_i32(args, 0, 0)); ok {return form}
 	return nil
 }
 

@@ -39,15 +39,9 @@ n_base_set_outfit :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// EquipItem(akItem, abPreventRemoval=false, abSilent=false): an actor without the item is given one.
-// A leveled list does not work (CK wiki). An item used from the inventory (a potion, food) is used.
-// (hole ingredients :tags (magic player unclaimed) :sev gap) an eaten ingredient teaches no effect: Ingredient.LearnEffect/LearnNextEffect/LearnAllEffects are not natives and no known-effect state exists. Eating learns the first effect; the perk that learns two on one eat follows the ingredient's effect order.
+// EquipItem(akItem, abPreventRemoval=false, abSilent=false)
 n_equip_item :: proc(c: ^Call, args: []Value) -> Value {
-	base, _ := item_of(c, arg_form(c, args, 0))
-	if _, leveled := gamedb.leveled_list_of(c.db, base); leveled || base == 0 {return nil}
-	if worldstate.inv_count(c.ws, c.db, c.self, base) == 0 {move_items(c, {base = base, to = c.self, count = 1})}
-	if use_item(c, c.self, base) {return nil}
-	worldstate.equip(c.ws, c.db, c.self, base, keep = arg_bool(args, 1, false))
+	equip_item(c, c.self, arg_form(c, args, 0), keep = arg_bool(args, 1, false))
 	return nil
 }
 
@@ -57,14 +51,9 @@ n_unequip_item :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// IsEquipped(akItem): a form list asks for any of its members.
+// IsEquipped(akItem)
 n_is_equipped :: proc(c: ^Call, args: []Value) -> Value {
-	item := arg_form(c, args, 0)
-	authored, is_list := gamedb.form_list_of(c.db, item)
-	if !is_list {return worldstate.is_equipped(c.ws, c.db, c.self, item)}
-	for f in authored {if worldstate.is_equipped(c.ws, c.db, c.self, f) {return true}}
-	for f in worldstate.list_added(c.ws, item) {if worldstate.is_equipped(c.ws, c.db, c.self, f) {return true}}
-	return false
+	return has_equipped(c, c.self, arg_form(c, args, 0))
 }
 
 n_unequip_all :: proc(c: ^Call, args: []Value) -> Value {
@@ -73,23 +62,12 @@ n_unequip_all :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_unequip_item_slot :: proc(c: ^Call, args: []Value) -> Value {
-	if armor := armor_in_slot(c, arg_i32(args, 0, 0)); armor != 0 {worldstate.unequip(c.ws, c.db, c.self, armor)}
+	if armor := armor_in_slot(c, c.self, arg_i32(args, 0, 0)); armor != 0 {worldstate.unequip(c.ws, c.db, c.self, armor)}
 	return nil
 }
 
 n_get_equipped_armor_in_slot :: proc(c: ^Call, args: []Value) -> Value {
-	return form_or_none(armor_in_slot(c, arg_i32(args, 0, 0)))
-}
-
-// armor_in_slot is the worn item filling biped slot `slot` (30 = head), through the engine slots it
-// maps to.
-@(private)
-armor_in_slot :: proc(c: ^Call, slot: i32) -> Form_ID {
-	if slot < 30 || slot > 61 {return 0}
-	for s in gamedb.BIPED_SLOTS[slot - 30] {
-		if item := worldstate.in_slot(c.ws, c.db, c.self, s); item != 0 {return item}
-	}
-	return 0
+	return form_or_none(armor_in_slot(c, c.self, arg_i32(args, 0, 0)))
 }
 
 // EquipSpell(akSpell, aiSource): the spell's own equip slot wins over aiSource; an either-hand spell
@@ -102,8 +80,7 @@ n_equip_spell :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_unequip_spell :: proc(c: ^Call, args: []Value) -> Value {
-	spell := arg_form(c, args, 0)
-	if h, ok := hand_arg(args, 1); ok && held(c, h) == spell {worldstate.unequip(c.ws, c.db, c.self, spell)}
+	if h, ok := hand_arg(args, 1); ok {unequip_hand(c, c.self, arg_form(c, args, 0), h)}
 	return nil
 }
 
@@ -111,7 +88,7 @@ n_unequip_spell :: proc(c: ^Call, args: []Value) -> Value {
 n_get_equipped_spell :: proc(c: ^Call, args: []Value) -> Value {
 	h, ok := hand_arg(args, 0)
 	if !ok {return nil}
-	return form_or_none(held_kind(c, h, .Spell))
+	return form_or_none(held_kind(c, c.self, h, .Spell))
 }
 
 n_equip_shout :: proc(c: ^Call, args: []Value) -> Value {
@@ -120,12 +97,12 @@ n_equip_shout :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_unequip_shout :: proc(c: ^Call, args: []Value) -> Value {
-	if shout := arg_form(c, args, 0); held(c, .Voice) == shout {worldstate.unequip(c.ws, c.db, c.self, shout)}
+	unequip_hand(c, c.self, arg_form(c, args, 0), .Voice)
 	return nil
 }
 
 n_get_equipped_shout :: proc(c: ^Call, args: []Value) -> Value {
-	return form_or_none(held_kind(c, .Voice, .Shout))
+	return form_or_none(held_kind(c, c.self, .Voice, .Shout))
 }
 
 n_get_equipped_item_type :: proc(c: ^Call, args: []Value) -> Value {
@@ -135,33 +112,14 @@ n_get_equipped_item_type :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_get_equipped_weapon :: proc(c: ^Call, args: []Value) -> Value {
-	return form_or_none(held_kind(c, .LeftHand if arg_bool(args, 0, false) else .RightHand, .Weapon))
+	return form_or_none(held_kind(c, c.self, .LeftHand if arg_bool(args, 0, false) else .RightHand, .Weapon))
 }
 
 n_get_equipped_shield :: proc(c: ^Call, args: []Value) -> Value {
 	return form_or_none(worldstate.in_slot(c.ws, c.db, c.self, .Shield))
 }
 
-// hand_arg reads a Papyrus hand or casting source: 0 left, 1 right, 2 voice.
 @(private)
 hand_arg :: proc(args: []Value, i: int) -> (gamedb.Slot, bool) {
-	switch arg_i32(args, i, 0) {
-	case 0: return .LeftHand, true
-	case 1: return .RightHand, true
-	case 2: return .Voice, true
-	}
-	return {}, false
-}
-
-@(private)
-held :: proc(c: ^Call, h: gamedb.Slot) -> Form_ID {
-	return worldstate.in_slot(c.ws, c.db, c.self, h)
-}
-
-// held_kind is what hand `h` holds when it is of `kind`.
-@(private)
-held_kind :: proc(c: ^Call, h: gamedb.Slot, kind: gamedb.Equip_Kind) -> Form_ID {
-	item := held(c, h)
-	if s, ok := gamedb.equip_slot_of(c.db, item); ok && s.kind == kind {return item}
-	return 0
+	return hand_slot(arg_i32(args, i, 0))
 }

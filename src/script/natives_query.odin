@@ -90,17 +90,8 @@ register_query :: proc(reg: ^Registry) {
 
 // ── wrong zeros ──────────────────────────────────────────────────────────────────
 
-// FormList.Find: the index of the form, authored members first; -1 when absent.
 n_list_find :: proc(c: ^Call, args: []Value) -> Value {
-	form := arg_form(c, args, 0)
-	authored, _ := gamedb.form_list_of(c.db, c.self)
-	for f, i in authored {
-		if f == form {return i32(i)}
-	}
-	for f, i in worldstate.list_added(c.ws, c.self) {
-		if f == form {return i32(len(authored) + i)}
-	}
-	return i32(-1)
+	return list_index(c, c.self, arg_form(c, args, 0))
 }
 
 // GetCurrentRealTime counts the seconds this game has played, across saves, so a time a script
@@ -123,15 +114,9 @@ n_get_gold_value :: proc(c: ^Call, args: []Value) -> Value {
 	return v
 }
 
-// PlaceActorAtMe(akActorToPlace, aiLevelMod = 4, akZone = None) is PlaceAtMe for an actor. A leveled
-// actor rolls at once, at the zone's level (akZone, else the caller's) times aiLevelMod.
+// PlaceActorAtMe(akActorToPlace, aiLevelMod = 4, akZone = None)
 n_place_actor_at_me :: proc(c: ^Call, args: []Value) -> Value {
-	actor := place_at_me(c, arg_form(c, args, 0))
-	if actor == 0 || worldstate.pick_list(c.ws, c.db, actor) == 0 {return form_or_none(actor)}
-	zone := arg_form(c, args, 2)
-	if zone == 0 {zone = gamedb.zone_of(c.db, c.self)}
-	worldstate.roll_pick(c.ws, c.db, actor, f32(worldstate.encounter_level(c.ws, c.db, zone, arg_i32(args, 1, 4))))
-	return actor
+	return form_or_none(place_actor_at_me(c, arg_form(c, args, 0), arg_i32(args, 1, 4), arg_form(c, args, 2)))
 }
 
 // ── actors ───────────────────────────────────────────────────────────────────────
@@ -235,26 +220,12 @@ n_get_width :: proc(c: ^Call, args: []Value) -> Value {return ref_size(c, c.self
 n_get_length :: proc(c: ^Call, args: []Value) -> Value {return ref_size(c, c.self).y}
 n_get_height :: proc(c: ^Call, args: []Value) -> Value {return ref_size(c, c.self).z}
 
-// ref_size is a ref's bounds box extent at its current scale: an actor's from its race, else its
-// base's OBND.
-ref_size :: proc(c: ^Call, ref: Form_ID) -> [3]f32 {
-	base := worldstate.ref_base(c.ws, c.db, ref)
-	if gamedb.is_actor(c.db, base) {
-		box := worldstate.actor_box(c.ws, c.db, ref)
-		return box[1] - box[0]
-	}
-	box, _ := gamedb.base_bounds(c.db, base)
-	return (box[1] - box[0]) * worldstate.ref_scale(c.ws, c.db, ref)
-}
-
 n_ref_has_ref_type :: proc(c: ^Call, args: []Value) -> Value {
 	return gamedb.has_ref_type(c.db, c.self, arg_form(c, args, 0))
 }
 
-// IsDeleted: a script's Delete, or a plugin that deleted the placement.
 n_is_deleted :: proc(c: ^Call, args: []Value) -> Value {
-	r, _ := gamedb.ref_by_formid(c.db, c.self)
-	return r.deleted || worldstate.is_deleted(c.ws, c.self)
+	return ref_deleted(c, c.self)
 }
 
 n_get_key :: proc(c: ^Call, args: []Value) -> Value {
@@ -285,9 +256,7 @@ n_is_activate_child :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_get_all_items_count :: proc(c: ^Call, args: []Value) -> Value {
-	n: i32
-	for item in worldstate.inv_items(c.ws, c.db, c.self) {n += worldstate.inv_count(c.ws, c.db, c.self, item)}
-	return n
+	return all_items_count(c, c.self)
 }
 
 n_is_container_empty :: proc(c: ^Call, args: []Value) -> Value {
@@ -330,16 +299,9 @@ n_location_has_ref_type :: proc(c: ^Call, args: []Value) -> Value {
 	return len(gamedb.location_special_refs(c.db, c.self, arg_form(c, args, 0))) > 0
 }
 
-// HasCommonParent(akOther, akFilter = None): a location above this one, with the keyword when one is
-// given, also holds the other.
+// HasCommonParent(akOther, akFilter = None)
 n_has_common_parent :: proc(c: ^Call, args: []Value) -> Value {
-	other, filter := arg_form(c, args, 0), arg_form(c, args, 1)
-	l, ok := gamedb.location_of(c.db, c.self)
-	for depth := 0; ok && l.parent != 0 && depth < gamedb.LOCATION_TREE_MAX_DEPTH; depth += 1 {
-		if (filter == 0 || gamedb.has_keyword(c.db, l.parent, filter)) && gamedb.location_within(c.db, other, l.parent) {return true}
-		l, ok = gamedb.location_of(c.db, l.parent)
-	}
-	return false
+	return has_common_parent(c, c.self, arg_form(c, args, 0), arg_form(c, args, 1))
 }
 
 // ── forms ────────────────────────────────────────────────────────────────────────
@@ -353,11 +315,8 @@ n_get_resistance :: proc(c: ^Call, args: []Value) -> Value {
 	return worldstate.effect_resistance(c.ws, c.db, c.self)
 }
 
-// GetAssociatedSkill: the skill an effect trains, "" for none.
 n_get_associated_skill :: proc(c: ^Call, args: []Value) -> Value {
-	m, _ := gamedb.magic_effect_of(c.db, c.self)
-	skill := m.info.magic_skill
-	return esm.AV_NAMES[skill] if skill >= 0 && skill < esm.ACTOR_VALUE_COUNT else ""
+	return associated_skill(c, c.self)
 }
 
 n_get_template :: proc(c: ^Call, args: []Value) -> Value {

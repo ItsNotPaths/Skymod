@@ -114,14 +114,12 @@ register_builtins :: proc(reg: ^Registry) {
 // ── ObjectReference verbs (write through the overlay) ────────────────────────
 
 n_disable :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.set_disabled(c.ws, c.self, worldstate.ref_cell(c.ws, c.db, c.self), true)
-	worldstate.mark_scene_dirty(c.ws, c.self)
+	set_disabled(c, c.self, true)
 	return nil
 }
 
 n_enable :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.set_disabled(c.ws, c.self, worldstate.ref_cell(c.ws, c.db, c.self), false)
-	worldstate.mark_scene_dirty(c.ws, c.self)
+	set_disabled(c, c.self, false)
 	return nil
 }
 
@@ -194,12 +192,8 @@ n_unregister_los :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// n_activate queues the activation for the app's next tick. It returns whether default processing
-// will run: false when blocked, unless abDefaultProcessingOnly ignores the block.
 n_activate :: proc(c: ^Call, args: []Value) -> Value {
-	default_only := arg_bool(args, 1, false)
-	worldstate.request_activation(c.ws, c.self, arg_form(c, args, 0), default_only)
-	return default_only || !worldstate.activation_blocked(c.ws, c.self)
+	return activate_ref(c, c.self, arg_form(c, args, 0), arg_bool(args, 1, false))
 }
 
 n_block_activation :: proc(c: ^Call, args: []Value) -> Value {
@@ -221,9 +215,9 @@ n_clear_destruction :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// DamageObject(afDamage): a script's damage, which a stage that ignores hits still takes.
+// DamageObject(afDamage)
 n_damage_object :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.damage_object(c.ws, c.db, c.self, arg_f32(args, 0, 0), false)
+	damage_object(c, c.self, arg_f32(args, 0, 0))
 	return nil
 }
 
@@ -234,8 +228,7 @@ n_get_current_destruction_stage :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_set_scale :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.set_scale(c.ws, c.self, worldstate.ref_cell(c.ws, c.db, c.self), arg_f32(args, 0, 1))
-	worldstate.mark_scene_dirty(c.ws, c.self)
+	set_scale(c, c.self, arg_f32(args, 0, 1))
 	return nil
 }
 
@@ -244,20 +237,15 @@ n_get_scale :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 n_delete :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.set_deleted(c.ws, c.self, worldstate.ref_cell(c.ws, c.db, c.self))
-	worldstate.mark_scene_dirty(c.ws, c.self)
+	delete_ref(c, c.self)
 	return nil
 }
 
-// DeleteWhenAble: at once when the ref's cell is not attached, else when it detaches (the converted
-// ObjectReference.psc loop is replaced by objectreference.patch.lua, script-api.md section 5).
+// DeleteWhenAble: the converted ObjectReference.psc loop is replaced by objectreference.patch.lua
+// (script-api.md section 5).
 n_delete_when_able :: proc(c: ^Call, args: []Value) -> Value {
-	cell := worldstate.ref_cell(c.ws, c.db, c.self)
-	if cell in c.ws.attached {
-		worldstate.set_delete_when_detached(c.ws, c.self, cell)
-		return nil
-	}
-	return n_delete(c, args)
+	delete_when_able(c, c.self)
+	return nil
 }
 
 // MoveTo(akTarget, afXOffset, afYOffset, afZOffset, abMatchRotation).
@@ -266,54 +254,19 @@ n_move_to :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// move_to puts `form` at `target` plus `offset`, facing the way the target faces (abMatchRotation)
-// or keeping its own facing.
-move_to :: proc(c: ^Call, form, target: Form_ID, offset: smath.Vec3, match_rotation := true) {
-	dst := worldstate.ref_pos(c.ws, c.db, target) + offset
-	rot := worldstate.ref_rot(c.ws, c.db, target if match_rotation else form)
-	place(c, form, dst, rot, worldstate.ref_cell(c.ws, c.db, target))
-}
-
-// place moves `form` to `pos` facing `rot`, in `cell` (0 keeps its own).
-place :: proc(c: ^Call, form: Form_ID, pos, rot: smath.Vec3, cell: Form_ID = 0) {
-	worldstate.relocate(c.ws, form, cell if cell != 0 else worldstate.ref_cell(c.ws, c.db, form), pos, rot)
-}
-
 move_offset :: proc(args: []Value) -> smath.Vec3 {
 	return {arg_f32(args, 1, 0), arg_f32(args, 2, 0), arg_f32(args, 3, 0)}
 }
 
-// MoveToWhenUnloaded: at once when neither the ref's location nor the target's is loaded, else
-// when a cell detach unloads both (settle_moves; the converted Wait(5) loop is replaced by
-// objectreference.patch.lua, script-api.md section 5).
+// MoveToWhenUnloaded: the converted Wait(5) loop is replaced by objectreference.patch.lua
+// (script-api.md section 5).
 n_move_to_when_unloaded :: proc(c: ^Call, args: []Value) -> Value {
-	move := worldstate.Pending_Move{arg_form(c, args, 0), move_offset(args)}
-	if both_unloaded(c, c.self, move.target) {
-		move_to(c, c.self, move.target, move.offset)
-	} else {
-		c.ws.pending_moves[c.self] = move
-	}
+	move_when_unloaded(c, c.self, arg_form(c, args, 0), move_offset(args))
 	return nil
 }
 
-// settle_moves runs the pending MoveToWhenUnloaded moves whose locations have both unloaded.
-settle_moves :: proc(db: ^gamedb.DB, ws: ^worldstate.World_State) {
-	c := Call{ws = ws, db = db}
-	done := make([dynamic]Form_ID, context.temp_allocator)
-	for ref, move in ws.pending_moves {
-		if !both_unloaded(&c, ref, move.target) {continue}
-		move_to(&c, ref, move.target, move.offset)
-		append(&done, ref)
-	}
-	for ref in done {delete_key(&ws.pending_moves, ref)}
-}
-
-both_unloaded :: proc(c: ^Call, a, b: Form_ID) -> bool {
-	return !location_loaded(c, worldstate.ref_location(c.ws, c.db, a)) && !location_loaded(c, worldstate.ref_location(c.ws, c.db, b))
-}
-
 n_lock :: proc(c: ^Call, args: []Value) -> Value {
-	worldstate.set_locked(c.ws, c.self, worldstate.ref_cell(c.ws, c.db, c.self), arg_bool(args, 0, true))
+	lock_ref(c, c.self, arg_bool(args, 0, true))
 	return nil
 }
 
@@ -366,21 +319,10 @@ n_notification :: proc(c: ^Call, args: []Value) -> Value {
 
 // ── Message ──────────────────────────────────────────────────────────────────
 
-// n_message_show queues a box MESG (worldstate.ask). The box pauses the world before the next tick,
-// so the script reads the pick there with Answer (mydocs/script-rewrite.md "Menus that pause the world").
 n_message_show :: proc(c: ^Call, args: []Value) -> Value {
-	m, ok := gamedb.message_of(c.db, c.self)
-	if !ok {
-		log.warnf("[message] Show on 0x%X: not an indexed MESG", c.self)
-		return i32(0)
-	}
-	if !m.message_box {
-		log.infof("[message] %s", m.body)
-		return i32(0)
-	}
 	values: [9]f32
 	for &v, i in values {v = arg_f32(args, i, 0)}
-	worldstate.ask(c.ws, c.self, values)
+	show_message(c, c.self, values)
 	return i32(0)
 }
 
@@ -396,8 +338,6 @@ n_show_gift_menu :: proc(c: ^Call, args: []Value) -> Value {
 }
 
 // ── read-through helpers (baseline ⊕ overlay) ────────────────────────────────
-
-
 
 // ── arg coercion (Value union → concrete, with defaults) ─────────────────────
 

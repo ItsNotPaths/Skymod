@@ -24,7 +24,8 @@ package script
 //   Engine: in lua/, lua.odin, ref.odin, world_api.odin, behaviors.odin, hooks.odin and handlers.odin. A VM
 //     from init_behaviors has these alone. The shared drivers (start_game, tick_effects, sync_refs) skip
 //     script instances there (push_rt_fn).
-//   Some natives_*.odin files also hold rules that both layers call (check_death, source_item).
+//   Rules that both layers call (check_death, source_item) are in the domain files: actor, inventory, magic,
+//     quests, refs, crime, visuals and forms. story, scene, reset and projectiles hold rules and natives.
 
 import "base:runtime"
 import "core:log"

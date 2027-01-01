@@ -100,16 +100,21 @@ n_cell_reset :: proc(c: ^Call, args: []Value) -> Value {
 	return nil
 }
 
-// ObjectReference.Reset(akTarget): the ref goes back to its baseline at once, at akTarget when given.
+// reset_to_baseline puts a ref back to its baseline at once, at `target` when given.
 // A script asks for this ref, so the respawn flags do not apply. Its scripts keep running and get
 // no OnReset: vanilla calls Reset from inside OnReset (dunRaldbtharPuzzleGearBlockerScript).
-n_ref_reset :: proc(c: ^Call, args: []Value) -> Value {
-	if c.self == c.ws.player {return nil}
-	was := worldstate.ref_cell(c.ws, c.db, c.self)
-	worldstate.reset_ref_state(c.ws, c.db, c.self, true)
-	if target := arg_form(c, args, 0); target != 0 {move_to(c, c.self, target, {})}
+reset_to_baseline :: proc(c: ^Call, ref, target: Form_ID) {
+	if ref == c.ws.player {return}
+	was := worldstate.ref_cell(c.ws, c.db, ref)
+	worldstate.reset_ref_state(c.ws, c.db, ref, true)
+	if target != 0 {move_to(c, ref, target, {})}
 	append(&c.ws.rebuild_cells, was)
-	if now := worldstate.ref_cell(c.ws, c.db, c.self); now != was {append(&c.ws.rebuild_cells, now)}
+	if now := worldstate.ref_cell(c.ws, c.db, ref); now != was {append(&c.ws.rebuild_cells, now)}
+}
+
+// ObjectReference.Reset(akTarget)
+n_ref_reset :: proc(c: ^Call, args: []Value) -> Value {
+	reset_to_baseline(c, c.self, arg_form(c, args, 0))
 	return nil
 }
 
