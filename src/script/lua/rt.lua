@@ -71,8 +71,10 @@ rt.loader = function(lname)
     elseif not cls then
       warn(layer.path .. ": patches '" .. lname .. "', which nothing below it defines")
     else
+      local prev_tick = cls.__fn.ontick
       local edit = run(layer.path, chunk)
       if edit then run(layer.path, edit, cls) end
+      if cls.__fn.ontick ~= prev_tick then cls.__custom_tick = true end
     end
   end
   if cls then
@@ -87,7 +89,9 @@ end
 local Class = {
   __newindex = function(cls, k, v)
     if type(v) == "function" then
-      cls.__fn[low(k)] = v
+      local lk = low(k)
+      cls.__fn[lk] = v
+      if lk == "ontick" then cls.__custom_tick = true end
       changed(cls)
     else
       rawset(cls, k, v)
@@ -168,6 +172,16 @@ ensure_flat = function(cls)
   cls.__accessors = accessors(cls, parent.__accessors)
   cls.__names = {}
   cls.__plain = {} -- name -> vars key, for a field read and written as stored (Instance's fast path)
+  cls.__has_custom_tick = cls.__custom_tick or parent.__has_custom_tick or false
+  local def_tick = flat[""]["ontick"]
+  local any_tick, state_varies = def_tick ~= nil, false
+  for _, fns in pairs(flat) do
+    local t = fns["ontick"]
+    if t ~= nil then any_tick = true end
+    if t ~= def_tick then state_varies = true end
+  end
+  cls.__ticks = any_tick
+  cls.__state_tick = state_varies
   cls.__gen = class_gen
 end
 
@@ -295,7 +309,9 @@ function rt.state(cls, name)
   return setmetatable({}, {
     __index = function(_, k) return st[low(k)] end,
     __newindex = function(_, k, v)
-      st[low(k)] = v
+      local lk = low(k)
+      st[lk] = v
+      if lk == "ontick" then cls.__custom_tick = true end
       changed(cls)
     end,
     __pairs = function() return pairs(st) end,
@@ -320,9 +336,19 @@ local now_real, now_game = 0.0, 0.0
 local epoch, stopped = 0, {} -- stopped[e]: the clocks when rt.reset ended epoch e
 local number_type = math.type
 
-local function clocked(vars, fields)
-  if #fields == 0 then return end
+-- Unique non-string keys kept directly on each instance (invisible to vars/saves/Instance.__index).
+local ONTICK, TICK_LIST, TICK_IDX, TICK_GEN, ACTIVE_TIMERS, DETACHED = {}, {}, {}, {}, {}, {}
+local sync_tick
+
+local function watch_vars(inst, vars, fields, watch_state, timer_gated)
+  if #fields == 0 and not watch_state then return end
   local kinds, base, since, mine = {}, {}, {}, epoch
+  local active_timers = 0
+  local cur_state
+  if watch_state then
+    cur_state = rawget(vars, "::state")
+    rawset(vars, "::state", nil)
+  end
   local function now_of(kind)
     if mine ~= epoch then
       local c = stopped[mine]
@@ -330,36 +356,57 @@ local function clocked(vars, fields)
     end
     return kind.game and now_game or now_real
   end
-  local function write(kind, k, v)
+  local function write(kind, k, v, notify)
+    local had = number_type(base[k]) ~= nil
+    local has = number_type(v) ~= nil
     base[k], since[k] = v, now_of(kind)
+    if timer_gated and had ~= has then
+      active_timers = active_timers + (has and 1 or -1)
+      rawset(inst, ACTIVE_TIMERS, active_timers)
+      if notify and (active_timers == 0 or (active_timers == 1 and has)) then
+        sync_tick(inst)
+      end
+    end
   end
   for _, c in ipairs(fields) do
     local kind = clock_kinds[c.kind]
     kinds[c.name] = kind
-    write(kind, c.name, rawget(vars, c.name))
+    write(kind, c.name, rawget(vars, c.name), false)
     rawset(vars, c.name, nil)
   end
   setmetatable(vars, {
     __index = function(_, k)
+      if watch_state and k == "::state" then return cur_state end
       local kind, v = kinds[k], base[k]
       if not kind or not number_type(v) then return v end
       return v + kind.sign * (now_of(kind) - since[k])
     end,
     __newindex = function(t, k, v)
+      if watch_state and k == "::state" then
+        if cur_state ~= v then
+          cur_state = v
+          sync_tick(inst)
+        end
+        return
+      end
       local kind = kinds[k]
       if not kind then return rawset(t, k, v) end
-      write(kind, k, v)
+      write(kind, k, v, true)
     end,
     __pairs = function(t)
-      local key, clocks_now = nil, false
+      local key, phase = nil, 0 -- 0: plain vars, 1: ::state, 2: clocks
       return function()
-        if not clocks_now then
+        if phase == 0 then
           local k, v = next(t, key)
           if k ~= nil then
             key = k
             return k, v
           end
-          clocks_now, key = true, nil
+          phase, key = watch_state and 1 or 2, nil
+        end
+        if phase == 1 then
+          phase = 2
+          if cur_state ~= nil then return "::state", cur_state end
         end
         key = next(kinds, key)
         if key ~= nil then return key, t[key] end
@@ -420,13 +467,20 @@ local ordered = setmetatable({}, by_ref)   -- ref -> its instances in the order 
 local groups = {} -- rate in seconds (0 = every tick) -> { every = ticks or nil, n, slots, waiting }
 local rates = {}  -- the group keys, in the order the groups were made
 local ticks = 0
+local ticking_list, ticking_j, ticking_end
 
 local function place(g, inst)
   local slot = g.n % g.every
   g.n = g.n + 1
-  local list = g.slots[slot] or {}
-  g.slots[slot] = list
-  list[#list + 1] = inst
+  local list = g.slots[slot]
+  if not list then
+    list = {}
+    g.slots[slot] = list
+  end
+  local idx = #list + 1
+  list[idx] = inst
+  rawset(inst, TICK_LIST, list)
+  rawset(inst, TICK_IDX, idx)
 end
 
 local function schedule(inst, rate)
@@ -437,7 +491,69 @@ local function schedule(inst, rate)
     groups[rate] = g
     rates[#rates + 1] = rate
   end
-  if g.every then place(g, inst) else g.waiting[#g.waiting + 1] = inst end
+  if g.every then
+    place(g, inst)
+  else
+    local w = g.waiting
+    local idx = #w + 1
+    w[idx] = inst
+    rawset(inst, TICK_LIST, w)
+    rawset(inst, TICK_IDX, idx)
+  end
+end
+
+local function unschedule(inst)
+  local list = rawget(inst, TICK_LIST)
+  if not list then return end
+  local idx = rawget(inst, TICK_IDX)
+  local n = #list
+  if list == ticking_list and idx <= ticking_end then
+    local hole = idx
+    if idx <= ticking_j then
+      local cur = list[ticking_j]
+      list[idx] = cur
+      rawset(cur, TICK_IDX, idx)
+      hole = ticking_j
+      ticking_j = ticking_j - 1
+    end
+    local tail = list[ticking_end]
+    list[hole] = tail
+    rawset(tail, TICK_IDX, hole)
+    if n > ticking_end then
+      local last = list[n]
+      list[ticking_end] = last
+      rawset(last, TICK_IDX, ticking_end)
+    end
+    list[n] = nil
+    ticking_end = ticking_end - 1
+  elseif idx < n then
+    local last = list[n]
+    list[idx] = last
+    rawset(last, TICK_IDX, idx)
+    list[n] = nil
+  else
+    list[n] = nil
+  end
+  rawset(inst, TICK_LIST, nil)
+  rawset(inst, TICK_IDX, nil)
+end
+
+-- sync_tick keeps an instance on the tick wheel only while its current state has OnTick
+-- (and, for pure transpiled split-wait classes, while at least one split timer is armed).
+sync_tick = function(inst)
+  if rawget(inst, DETACHED) then return end
+  local cls = inst.class
+  ensure_flat(cls)
+  local st = inst.vars["::state"]
+  local fn = (st and cls.__flat[low(st)] or cls.__flat[""])["ontick"]
+  rawset(inst, ONTICK, fn)
+  rawset(inst, TICK_GEN, class_gen)
+  local want = fn ~= nil and (not cls.__timer_tick or (rawget(inst, ACTIVE_TIMERS) or 0) > 0)
+  if want then
+    if not rawget(inst, TICK_LIST) then schedule(inst, inst.vars.TickRate) end
+  else
+    unschedule(inst)
+  end
 end
 
 -- snapshot copies each member's start value; an array is copied so writes into it show as changes.
@@ -509,10 +625,12 @@ function rt.instance(form, script, props)
     cls.__specs = specs
     cls.__clocks = clock_fields(specs)
     cls.__script_typed = script_typed(specs)
-    cls.__ticks = defines(cls, "ontick")
-    for k in pairs(specs) do
+    local has_split_timer = false
+    for k, s in pairs(specs) do
       if reserved[k] then warn(cls.__name .. ": field '" .. k .. "' uses a reserved name") end
+      if s.stopped and clock_kinds[low(s.type)] and k:sub(-2) == ".t" then has_split_timer = true end
     end
+    cls.__timer_tick = cls.__ticks and not cls.__has_custom_tick and not cls.__state_tick and has_split_timer
   end
   for name, value in pairs(props or {}) do
     if type(value) == "table" and getmetatable(value) == nil then rt.as_array(value) end
@@ -529,34 +647,20 @@ function rt.instance(form, script, props)
   local list = ordered[form] or {}
   ordered[form] = list
   list[#list + 1] = inst
-  clocked(vars, cls.__clocks)
-  if cls.__ticks then schedule(inst, vars.TickRate) end
+  watch_vars(inst, vars, cls.__clocks, cls.__state_tick, cls.__timer_tick)
+  if cls.__ticks then sync_tick(inst) end
   return inst
 end
 
 function rt.instances_of(form) return instances[form] end
-
-local function drop(list, inst)
-  for j = 1, #list do
-    if rawequal(list[j], inst) then
-      table.remove(list, j)
-      return true
-    end
-  end
-  return false
-end
 
 -- rt.detach drops a deleted form's instances. They leave the tick schedule, and events queued
 -- for the form find no one.
 function rt.detach(form)
   local had = instances[form] ~= nil
   for _, inst in ipairs(ordered[form] or {}) do
-    local g = inst.class.__ticks and groups[inst.vars.TickRate or 0]
-    if g and not (g.waiting and drop(g.waiting, inst)) then
-      for _, list in pairs(g.slots) do
-        if drop(list, inst) then break end
-      end
-    end
+    rawset(inst, DETACHED, true)
+    unschedule(inst)
   end
   instances[form] = nil
   ordered[form] = nil
@@ -1077,24 +1181,36 @@ function rt.advance(dt, game_dt)
   now_game = now_game + game_dt
 end
 
--- rt.tick calls OnTick on the instances due this tick, once per tick after the queue drains: group
--- by group in the order they were made, each slot in the order its instances were made.
+-- rt.tick calls OnTick on the active instances due this tick, once per tick after the queue drains.
 function rt.tick(dt)
   for i = 1, #rates do
     local g = groups[rates[i]]
     if not g.every then
       g.every = math.max(1, math.floor(rates[i] / dt + 0.5))
-      for j = 1, #g.waiting do place(g, g.waiting[j]) end
+      local w = g.waiting
       g.waiting = nil
+      for j = 1, #w do
+        local inst = w[j]
+        rawset(inst, TICK_LIST, nil)
+        rawset(inst, TICK_IDX, nil)
+        place(g, inst)
+      end
     end
     local list = g.slots[ticks % g.every]
-    if list then
-      local j = 1
-      while j <= #list do
-        local inst = list[j]
-        rt.event(inst, "OnTick")
-        if list[j] == inst then j = j + 1 end -- else its OnTick deleted its form and the rest moved down
+    if list and #list > 0 then
+      ticking_list, ticking_j, ticking_end = list, 1, #list
+      while ticking_j <= ticking_end do
+        local inst = list[ticking_j]
+        local cls = inst.class
+        if rawget(inst, TICK_GEN) ~= class_gen then sync_tick(inst) end
+        local f = rawget(inst, ONTICK)
+        if f then
+          local ok, err = run_handler(cls.__name, "OnTick", f, inst)
+          if not ok then warn(tostring(inst) .. " OnTick: " .. tostring(err)) end
+        end
+        ticking_j = ticking_j + 1
       end
+      ticking_list = nil
     end
   end
   ticks = ticks + 1
@@ -1369,6 +1485,7 @@ function rt.reset()
   groups = {}
   rates = {}
   ticks = 0
+  ticking_list = nil
   queue = {}
 end
 

@@ -28,6 +28,7 @@ import script ".."
 VM :: struct {
 	L:                 ^lua.State,
 	papyrus:           bool, // the Papyrus layer is on
+	rt_ref:            c.int, // pinned skymod.rt table in the registry; 0 until first push_rt_fn
 	ctx:               script.Call, // what the verbs work on
 	host_context:      runtime.Context, // captured per run so the "c"-callconv bridge can log/alloc
 	warned:            map[string]bool, // what warn_once logged

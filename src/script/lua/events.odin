@@ -520,17 +520,23 @@ call_rt :: proc(vm: ^VM, name: cstring, args: ..f64) -> int {
 	return int(lua.tointeger(L, -1))
 }
 
-// push_rt_fn pushes skymod.rt[name]; false in a VM without the Papyrus layer, where no form has a script
-// instance. It makes room for the caller's `args` too. The caller restores the stack.
+// push_rt_fn pushes skymod.rt and skymod.rt[name]; false in a VM without the Papyrus layer, where no
+// form has a script instance. Pins skymod.rt in the registry on first use and makes room for `args`.
 @(private)
 push_rt_fn :: proc(vm: ^VM, name: cstring, args := 0) -> bool {
 	if !vm.papyrus || !ensure_stack(vm, args) {return false}
 	L := vm.L
-	lua.getglobal(L, "require")
-	lua.pushstring(L, "skymod.rt")
-	if lua.pcall(L, 1, 1, 0) != 0 {
-		log.errorf("lua: require skymod.rt: %s", to_string(L, -1))
-		return false
+	if vm.rt_ref == 0 {
+		lua.getglobal(L, "require")
+		lua.pushstring(L, "skymod.rt")
+		if lua.pcall(L, 1, 1, 0) != 0 {
+			log.errorf("lua: require skymod.rt: %s", to_string(L, -1))
+			return false
+		}
+		lua.pushvalue(L, -1)
+		vm.rt_ref = lua.L_ref(L, lua.REGISTRYINDEX)
+	} else {
+		lua.rawgeti(L, lua.REGISTRYINDEX, lua.Integer(vm.rt_ref))
 	}
 	lua.getfield(L, -1, name)
 	return true

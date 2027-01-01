@@ -444,6 +444,66 @@ rt.tick(1 / 60)
 rt.tick(1 / 60)
 assert(fuse.calls == 1 and next_fuse.calls == 2, "a self-deleting OnTick does not skip or break the rest of its slot")
 
+-- state-gated and split-timer-gated OnTick: idle instances do not tick, and save/restore resumes them
+files.statewatcher = [[
+  local rt = require('skymod.rt')
+  local C = rt.class("StateWatcher", "ObjectReference")
+  C.__vars = { calls = rt.int(0), TickRate = rt.float(0) }
+  local Active = rt.state(C, "Active")
+  function Active:OnTick() self.calls = self.calls + 1 end
+  return C
+]]
+local sw = rt.instance(ref(0x3010), "StateWatcher")
+rt.tick(1 / 60)
+assert(sw.calls == 0, "state-gated OnTick stays idle in default state")
+rt.goto_state(sw, "Active")
+rt.tick(1 / 60)
+assert(sw.calls == 1, "entering Active subscribes OnTick")
+sw.vars["::state"] = ""
+rt.tick(1 / 60)
+assert(sw.calls == 1, "leaving Active unsubscribes OnTick")
+sw.vars["::state"] = "Active"
+local sw_saved = {}
+rt.save_vars(function(form, _, name, value) if name and form == ref(0x3010) then sw_saved[name] = value end end)
+rt.reset()
+local sw2 = rt.instance(ref(0x3010), "StateWatcher")
+for k, v in pairs(sw_saved) do rt.restore_var(ref(0x3010), "statewatcher", k, v) end
+rt.tick(1 / 60)
+assert(sw2.calls == 2, "restoring ::state re-subscribes state-gated OnTick")
+
+files.splitwaiter = [[
+  local rt = require('skymod.rt')
+  local C = rt.class("SplitWaiter", "ObjectReference")
+  C.__vars = { ["run.t"] = rt.timer_off(), calls = rt.int(0), done = rt.int(0), TickRate = rt.float(0) }
+  C.__fn["ontick"] = function(self)
+    self.vars.calls = self.vars.calls + 1
+    if self.vars["run.t"] == nil or self.vars["run.t"] > 0 then return end
+    self.vars["run.t"] = nil
+    self.vars.done = self.vars.done + 1
+  end
+  return C
+]]
+local sp = rt.instance(ref(0x3011), "SplitWaiter")
+rt.tick(1 / 60)
+rt.tick(1 / 60)
+assert(sp.vars.calls == 0, "split-wait OnTick does not run while all timers are nil")
+sp.vars["run.t"] = 0.05
+rt.advance(0.02, 0)
+rt.tick(1 / 60)
+assert(sp.vars.calls == 1 and sp.vars.done == 0, "arming a split timer subscribes OnTick")
+local sp_saved = {}
+rt.save_vars(function(form, _, name, value) if name and form == ref(0x3011) then sp_saved[name] = value end end)
+rt.reset()
+local sp2 = rt.instance(ref(0x3011), "SplitWaiter")
+for k, v in pairs(sp_saved) do rt.restore_var(ref(0x3011), "splitwaiter", k, v) end
+rt.advance(0.05, 0)
+rt.tick(1 / 60)
+assert(sp2.vars.done == 1 and sp2.vars["run.t"] == nil, "restored split timer finishes and clears itself")
+local calls_after = sp2.vars.calls
+rt.tick(1 / 60)
+rt.tick(1 / 60)
+assert(sp2.vars.calls == calls_after, "clearing the last split timer unsubscribes OnTick")
+
 -- timer_off starts a clock stopped; timer(nil) starts it at zero
 files.fuses = [[
   local rt = require('skymod.rt')
