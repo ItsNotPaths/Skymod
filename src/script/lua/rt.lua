@@ -1,6 +1,7 @@
 -- skymod.rt: the runtime every converted Papyrus script requires. The contract it serves is the
 -- `rt` table in mydocs/papyrus-transpiler.md. A Papyrus array is a Lua sequence (1 .. n); the rt.a*
 -- functions take and return Papyrus's 0-based positions.
+-- (hole rt-lua-split :tags script :sev struct) rt.lua holds class/state/clock runtime, Papyrus casts/arrays, argument defaults, event queue/tick scheduler, world definitions, and save/restore in one file; split world definitions and save/restore out after Wave 5.
 --
 -- Receivers are one of three things: a ref (engine userdata wrapping a form), a script instance
 -- (a table per form and attached script), or None (the engine sentinel; nil counts as None).
@@ -638,7 +639,9 @@ end
 
 function rt.afind(a, v, start)
   if is_none(a) then return -1 end
-  for i = start or 0, #a - 1 do
+  start = start or 0
+  if start < 0 or start >= #a then return -1 end
+  for i = start, #a - 1 do
     if a[i + 1] == v then return i end
   end
   return -1
@@ -648,6 +651,7 @@ function rt.arfind(a, v, start)
   if is_none(a) then return -1 end
   start = start or -1
   if start < 0 then start = #a + start end
+  if start < 0 or start >= #a then return -1 end
   for i = start, 0, -1 do
     if a[i + 1] == v then return i end
   end

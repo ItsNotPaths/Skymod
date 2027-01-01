@@ -244,6 +244,7 @@ read_num_field :: proc(L: ^lua.State, key: cstring, dst: ^f32) {
 	lua.settop(L, -2)
 }
 
+// (hole ui-num-index-helper :tags ui :sev struct) read_num_index and tree_lua.elem_num duplicate 1-based numeric Lua table reads in package ui; share one helper.
 // read_num_index reads numeric array element `i` of the table at the top of the stack into `dst`.
 read_num_index :: proc(L: ^lua.State, i: lua.Integer, dst: ^f32) {
 	lua.geti(L, -1, i)

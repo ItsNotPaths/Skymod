@@ -71,7 +71,7 @@ assert(rt.call(r, "Greet") == "base", "ref falls through to its script instance"
 assert(rt.call(None, "Anything") == None, "call on None")
 assert(rt.call(nil, "Anything") == None, "nil is None")
 
--- Papyrus `==` (build/lua-02-papyrus-eq.patch plus the metatables here and in ref.odin)
+-- Papyrus `==` (lua-03-strict-eq and lua-04-casefold-eq, plus the metatables here and in ref.odin)
 assert(inst == r and r == inst, "instance equals its form's ref, both orders")
 assert("ABC" == "abc" and "ABC" ~== "abc", "== folds case, === does not")
 assert(None == nil and nil == None, "None is nil")
@@ -79,7 +79,7 @@ assert(inst ~= nil and r ~= None, "a live form is not None")
 assert(r ~= ref(0x5678), "different forms differ")
 assert(ref(0) == None, "a null form is None")
 
--- None is falsy (build/lua-03-falsy-userdata.patch); refs and instances stay truthy
+-- None is falsy (build/lua-05-falsy-userdata.patch); refs and instances stay truthy
 assert(not None, "not None")
 assert((None or 5) == 5 and rawequal(None and 5, None), "and/or pick the right operand")
 if None then error("None took the branch") end
@@ -113,6 +113,7 @@ assert(a[3] == 5, "position 2 is Lua index 3")
 rt.aset(a, 0, 7)
 assert(rt.aget(a, 0) == 7 and rt.afind(a, 7) == 0 and rt.arfind(a, 7) == 0, "position 0 is the first element")
 assert(rt.afind(a, 7, 1) == -1 and rt.arfind(a, 5, 1) == -1, "a find starts at its 0-based start")
+assert(rt.afind(a, None, -2) == -1 and rt.arfind(a, None, 10) == -1, "out-of-range find start returns -1")
 assert(rt.aget(a, 3) == None and rt.aget(a, -1) == None, "out of range reads None")
 rt.aset(a, 3, 1)
 assert(#a == 3, "an out of range write is dropped")
