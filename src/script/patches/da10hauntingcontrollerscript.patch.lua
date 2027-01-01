@@ -2,7 +2,7 @@
 -- OnBeginState ran a `while hauntActive` loop, polling hauntingStage every loopTimer and reading
 -- GetCurrentRealTime() (a stub) for each stage's own sound/shake/ghost deadlines. Now OnTick in
 -- the running state does one pass per tick, and every deadline is a timer holding what remains.
--- Stage 8's own Utility.Wait(lightsBackOnTime) becomes a None-until-running timer, the same idiom
+-- Stage 8's own Utility.Wait(lightsBackOnTime) becomes a nil-until-running timer, the same idiom
 -- the S6 splitter uses for a single wait (see TeleportPlayerToSky in the converted class).
 local rt = require('skymod.rt')
 
@@ -13,7 +13,7 @@ return function(C)
 	C.__vars["::ghosttimer02_var"] = rt.timer(0.0)
 	C.__vars["::ghosttimer03_var"] = rt.timer(0.0)
 	C.__vars["currentshaketimer"] = rt.timer(0.0)
-	C.__vars.stage8Wait = rt.timer(rt.None)
+	C.__vars.stage8Wait = rt.timer_off()
 
 	local Run = rt.state(C, "running")
 
@@ -38,7 +38,7 @@ return function(C)
 			if self.NormalLightsON then
 				self.NormalLightsON = false
 				self.QSTDA10SpookyDistant:play(self.DA10SpookySoundMarker01)
-				self.NormalLights:GetReference():disable()
+				self.NormalLights:TryToDisable()
 			end
 			if self.currentSoundTimer <= 0 then
 				self.randomizerForStage3 = rt.static("Utility", "RandomInt", 0, 1)
@@ -60,8 +60,8 @@ return function(C)
 			end
 			if not self.PhaseOneLightsON then
 				self.PhaseOneLightsON = true
-				self.PhaseOneLights:GetReference():enable()
-				self.ChairEnableMarker:GetReference():Enable()
+				self.PhaseOneLights:TryToEnable()
+				self.ChairEnableMarker:TryToEnable()
 			end
 			if self.currentSoundTimer <= 0 then
 				self:GhostSoundPicker()
@@ -80,7 +80,7 @@ return function(C)
 			end
 			if not self.PhaseTwoLightsON then
 				self.PhaseTwoLightsON = true
-				self.PhaseTwoLights:GetReference():enable()
+				self.PhaseTwoLights:TryToEnable()
 			end
 			if self.currentSoundTimer <= 0 then
 				self:GhostSoundPicker()
@@ -116,19 +116,19 @@ return function(C)
 		elseif stage == 8 then
 			if self.PhaseTwoLightsON then
 				self.PhaseTwoLightsON = false
-				self.PhaseTwoLights:GetReference():disable()
+				self.PhaseTwoLights:TryToDisable()
 			end
 			if self.PhaseOneLightsON then
 				self.PhaseOneLightsON = false
-				self.PhaseOneLights:GetReference():disable()
+				self.PhaseOneLights:TryToDisable()
 			end
-			if self.stage8Wait == rt.None then
+			if self.stage8Wait == nil then
 				self.stage8Wait = self.lightsBackOnTime
 			elseif self.stage8Wait <= 0 then
-				self.stage8Wait = rt.None
+				self.stage8Wait = nil
 				if not self.NormalLightsON then
 					self.NormalLightsON = true
-					self.NormalLights:GetReference():enable()
+					self.NormalLights:TryToEnable()
 				end
 				if not self.ghostsStopped then
 					self.ghostsStopped = true

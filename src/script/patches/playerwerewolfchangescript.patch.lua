@@ -26,7 +26,7 @@ return function(C)
 			self.__shiftingBack = false
 			self:ActuallyShiftBackIfNecessary()
 		end
-		if self.back == B.Settling and self.vars["actuallyshiftbackifnecessary.t"] == rt.None then
+		if self.back == B.Settling and self.vars["actuallyshiftbackifnecessary.t"] == nil then
 			self.back = B.Idle
 		end
 	end

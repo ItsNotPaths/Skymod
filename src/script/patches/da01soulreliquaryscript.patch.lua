@@ -25,11 +25,11 @@ return function(C)
 		self.ButtonPressed = choice
 		if choice == 1 then
 			if player():GetItemCount(self.DA01LightofAzura) == 1 then
-				player():RemoveItem(self.DA01LightofAzura, 1, false, rt.None)
+				player():RemoveItem(self.DA01LightofAzura, 1, false, nil)
 				self.DA01LightMessageSuccess:Show()
 				self.MyQuest.StarCleansed = 1
 				player():MoveTo(self.DA01ReturnFromStar)
-				self.AzuraVoice:GetRef():MoveTo(self.Bavyna:GetRef())
+				self.AzuraVoice:TryToMoveTo(self.Bavyna:GetRef())
 				self.DA01:SetObjectiveCompleted(60, true)
 				self.ReliquaryUsed = 1
 			elseif player():GetItemCount(self.DA01LightofAzura) == 0 then
@@ -40,7 +40,7 @@ return function(C)
 				self.DA01BlackSoulSuccess:Show()
 				self.MyQuest.StarCorrupted = 1
 				player():MoveTo(self.DA01ReturnFromStar)
-				self.AzuraVoice:GetRef():MoveTo(self.Bavyna:GetRef())
+				self.AzuraVoice:TryToMoveTo(self.Bavyna:GetRef())
 				self.DA01:SetObjectiveCompleted(60, true)
 				self.ReliquaryUsed = 1
 			elseif player():GetItemCount(self.DA01MalynsBlackSoul) == 0 then

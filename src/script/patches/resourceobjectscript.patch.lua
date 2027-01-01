@@ -21,7 +21,7 @@ return function(C)
 			return self.RepairMessage:Show()
 		end
 		if self.readyForSabotage then
-			if triggerRef == player() then self.SabotageReadyMessage:Show() end
+			if triggerRef == player() and self.SabotageReadyMessage then self.SabotageReadyMessage:Show() end
 			return
 		end
 		if triggerRef ~= player() then

@@ -9,7 +9,8 @@ local rt = require('skymod.rt')
 local function hurt(a) return a and a:GetActorValuePercentage("health") < 0.25 end
 
 local function phase_wait(self, amount)
-	local companion = rt.cast(self.C01Script.Observer:GetReference(), "Actor")
+	local observer = self.C01Script and self.C01Script.Observer
+	local companion = observer and observer:GetActorReference()
 	if hurt(rt.static("Game", "GetPlayer")) or hurt(companion) then return amount end
 	return 0.0
 end

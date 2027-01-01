@@ -17,7 +17,7 @@ return function(C)
 
 	function Busy:OnTick()
 		if self.catapult and self.catapult.currentCatapultState == self.catapult.STATE_RELOADING then return end
-		self.catapult = rt.None
+		self.catapult = nil
 		self:GotoState("Ready")
 	end
 end

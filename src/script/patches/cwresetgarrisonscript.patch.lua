@@ -7,9 +7,9 @@ local rt = require('skymod.rt')
 return function(C)
 	function C:StartCWGovernmentQuestIfCapital()
 		if self.WaitingForCallBackFromCWGovernment then return end
-		local garrisonLoc = self.Garrison:GetLocation()
-		if not garrisonLoc:HasKeyword(self.CWs.CWCapital) then return end
+		local garrisonLoc, cws = self.Garrison:GetLocation(), self.CWs
+		if not (garrisonLoc and cws and garrisonLoc:HasKeyword(cws.CWCapital)) then return end
 		self.WaitingForCallBackFromCWGovernment = true
-		self.CWs.CWGovernmentStart:SendStoryEvent(garrisonLoc)
+		cws.CWGovernmentStart:SendStoryEvent(garrisonLoc)
 	end
 end

@@ -83,7 +83,7 @@ return function(C)
 			self:PlayAnimation("FullPull")
 		elseif self.step == S.SnakeWait then
 			done(self)
-			self.lQuest:SetStage(30)
+			if self.lQuest then self.lQuest:SetStage(30) end
 			self.puzzDoor:Activate(self.openMarker)
 		end
 	end

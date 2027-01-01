@@ -18,9 +18,9 @@ return function(C)
 
 	function Dead:OnTick()
 		local t = self.vars["ondeath.t"]
-		if t == rt.None or t > 0 then return end
+		if t == nil or t > 0 then return end
 		if self:checkForCleanup() then
-			self.vars["ondeath.t"] = rt.None
+			self.vars["ondeath.t"] = nil
 		else
 			wait_a_while(self)
 		end

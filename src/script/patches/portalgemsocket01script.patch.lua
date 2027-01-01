@@ -62,8 +62,10 @@ return function(C)
 		local i = index_of(self, self.CurrentlyPlacedGem)
 		if not i then return end
 		rt.static("Sound", "StopInstance", self.PortalLoopInstance)
-		slot(self, i):DisableNoWait()
-		self:GetLinkedRef():DisableNoWait()
+		local ref = slot(self, i)
+		if ref then ref:DisableNoWait() end
+		ref = self:GetLinkedRef()
+		if ref then ref:DisableNoWait() end
 		self.moving_gem = gem(self, i)
 		self.placing = false
 		self:RegisterForAnimationEvent(self, "Done")
@@ -73,16 +75,18 @@ return function(C)
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= "Done" or not self.moving_gem then return end
 		local g = self.moving_gem
-		self.moving_gem = rt.None
+		self.moving_gem = nil
 		if self.placing then
-			slot(self, index_of(self, g)):Enable()
+			local ref = slot(self, index_of(self, g))
+			if ref then ref:Enable() end
 			self.PortalLoopInstance = self.OBJParagonAmbienceLPMSD:Play(self:GetLinkedRef(self.LinkCustom10))
-			self:GetLinkedRef():Enable()
+			ref = self:GetLinkedRef()
+			if ref then ref:Enable() end
 			self.CurrentlyPlacedGem = g
 			self:GotoState("WaitingForPickup")
 		else
 			player():AddItem(g, 1)
-			self.CurrentlyPlacedGem = rt.None
+			self.CurrentlyPlacedGem = nil
 			self:GotoState("WaitingForPlacement")
 		end
 	end

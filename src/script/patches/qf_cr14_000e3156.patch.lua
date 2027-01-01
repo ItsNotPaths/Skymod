@@ -12,7 +12,8 @@ return function(C)
 	function C:Fragment_7()
 		if self:GetState() == "Swapping" then return end
 		self:SetObjectiveDisplayed(10, true)
-		self.Alias_Questgiver:GetActorRef():SetPlayerTeammate(true, false)
+		local actor = self.Alias_Questgiver:GetActorRef()
+		if actor then actor:SetPlayerTeammate(true, false) end
 		self:GotoState("Swapping")
 		parent(self):SwapFollowers()
 		self:OnTick()
@@ -22,6 +23,7 @@ return function(C)
 		if parent(self).FollowerScript:GetState() == "Dismissing" then return end
 		self:GotoState("")
 		local giver = self.Alias_Questgiver:GetActorReference()
+		if not giver then return end
 		giver:RemoveFromFaction(self.IsGuardFaction)
 		giver:RemoveFromFaction(self.PotentialFollowerFaction)
 		giver:EvaluatePackage()

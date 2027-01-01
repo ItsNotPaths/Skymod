@@ -15,8 +15,8 @@ return function(C)
 			self.RangedGateCompanion:ForceRefTo(self.Athis)
 		end
 
-		self.RangedGateCompanion:GetReference():MoveTo(self.GateSpot)
-		self.MeleeTreeCompanion:GetReference():MoveTo(self.TreeSpot)
+		self.RangedGateCompanion:TryToMoveTo(self.GateSpot)
+		self.MeleeTreeCompanion:TryToMoveTo(self.TreeSpot)
 
 		if self.Gawker1:GetReference() then self.Gawker1:GetReference():MoveTo(self.Gawker1Spot) end
 		if self.Gawker2:GetReference() then self.Gawker2:GetReference():MoveTo(self.Gawker2Spot) end
@@ -25,7 +25,10 @@ return function(C)
 
 		self.KodlakHammer:Disable()
 
-		self.Vilkas:GetActorReference():AddItem(self.VilkasHelmet, 1)
-		self.Vilkas:GetActorReference():EquipItem(self.VilkasHelmet)
+		local actor = self.Vilkas:GetActorReference()
+		if actor then
+			actor:AddItem(self.VilkasHelmet, 1)
+			actor:EquipItem(self.VilkasHelmet)
+		end
 	end
 end

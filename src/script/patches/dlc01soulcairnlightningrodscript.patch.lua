@@ -11,7 +11,7 @@ return function(C)
 	C.__vars.actronaut = rt.form("Actor")
 
 	function Waiting:OnActivate(actronaut)
-		if self.asking or self.vars["waiting.onactivate.t"] ~= rt.None then return end -- a call while it waits is dropped
+		if self.asking or self.vars["waiting.onactivate.t"] ~= nil then return end -- a call while it waits is dropped
 		if actronaut:GetItemCount(self.DLC01SoulcairnLRodGemList) < 1 then
 			return self.defaultLackTheItemMSG:Show()
 		end
@@ -33,13 +33,13 @@ return function(C)
 			i = i + 1
 		end
 		local gem = list:GetAt(i)
-		actronaut:RemoveItem(gem, 1, false, rt.None)
+		actronaut:RemoveItem(gem, 1, false, nil)
 		local gemToSacrifice = self:PlaceAtMe(gem, 1, false, false)
-		gemToSacrifice:BlockActivation(true)
+		if gemToSacrifice then gemToSacrifice:BlockActivation(true) end
 		self:BlockActivation(true)
-		gemToSacrifice:SetMotionType(self.Motion_Keyframed, true)
+		if gemToSacrifice then gemToSacrifice:SetMotionType(self.Motion_Keyframed, true) end
 		self.vars["waiting.onactivate.gemtosacrifice"] = gemToSacrifice
-		self.vars["waiting.onactivate.strikesource"] = rt.None
+		self.vars["waiting.onactivate.strikesource"] = nil
 		self.vars["waiting.onactivate.t"] = 1.5
 	end
 end

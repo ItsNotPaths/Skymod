@@ -8,6 +8,6 @@ return function(C)
 	rt.params(C, "StartMyScene", { { "WaitUntilSceneCompletes", false }, { "waitTimeMax", 600 } })
 
 	function C:StartMyScene(WaitUntilSceneCompletes, waitTimeMax)
-		self.myScene:Start()
+		if self.myScene then self.myScene:Start() end
 	end
 end

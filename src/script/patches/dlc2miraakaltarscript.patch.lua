@@ -64,20 +64,21 @@ return function(C)
 		if iPerkCount == 0 then return self.DLC2AltarNoPerksInThisSkillMSG:Show() end
 		self.confirmSkill, self.confirmCount = constellationID, iPerkCount
 		self.askingConfirm = true
-		confirm_message(self, constellationID, iPerkCount):Show(iPerkCount)
+		local ref = confirm_message(self, constellationID, iPerkCount)
+		if ref then ref:Show(iPerkCount) end
 	end
 
 	function C:OnTick()
 		if self.askingConfirm then
 			local msg = confirm_message(self, self.confirmSkill, self.confirmCount)
-			local confirmed = msg:Answer()
+			local confirmed = msg and msg:Answer() or 0
 			if confirmed < 0 then
 				msg:Show(self.confirmCount)
 			else
 				self.askingConfirm = false
 				if confirmed == 1 then
 					local player = rt.static("Game", "GetPlayer")
-					self.DLC2ApocryphaRewardSpell:Cast(player, rt.None)
+					self.DLC2ApocryphaRewardSpell:Cast(player, nil)
 					player:ModActorValue("DragonSouls", -1)
 					local iPerkPoints = self:CountPerks(self.confirmSkill, true)
 					rt.static("Game", "AddPerkPoints", iPerkPoints)

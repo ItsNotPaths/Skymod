@@ -28,7 +28,10 @@ return function(C)
 	end
 
 	local function raise_all(self, ...)
-		for _, w in ipairs({ ... }) do self.raise:Cast(w, w) end
+		for _, name in ipairs({ ... }) do
+			local dead = self[name]
+			if dead then self.raise:Cast(dead, dead) end
+		end
 	end
 
 	local function finish(self)
@@ -69,7 +72,7 @@ return function(C)
 			return
 		end
 		if self.step == S.RaiseTwo then
-			raise_all(self, self.waveA01, self.waveA02)
+			raise_all(self, "waveA01", "waveA02")
 			self.step = S.PhaseTwo
 		end
 		if self.step == S.PhaseTwo then
@@ -77,7 +80,7 @@ return function(C)
 			return
 		end
 		if self.step == S.RaiseThree then
-			raise_all(self, self.waveA01, self.waveA02, self.waveB01, self.waveB02, self.waveB03)
+			raise_all(self, "waveA01", "waveA02", "waveB01", "waveB02", "waveB03")
 			self.step = S.PhaseThree
 		end
 		if self.step == S.PhaseThree then

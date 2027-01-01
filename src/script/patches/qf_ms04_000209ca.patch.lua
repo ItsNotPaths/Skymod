@@ -35,12 +35,13 @@ return function(C)
 	local function ref(self, alias) return self["Alias_MS04" .. alias]:GetRef() end
 
 	local function move(self, who, markers)
-		for _, g in ipairs(who) do ref(self, g):MoveTo(ref(self, markers .. g .. "Marker")) end
+		for _, g in ipairs(who) do self["Alias_MS04" .. g]:TryToMoveTo(ref(self, markers .. g .. "Marker")) end
 	end
 
 	local function set_enabled(self, on, ...)
 		for _, a in ipairs({ ... }) do
-			if on then ref(self, a):Enable() else ref(self, a):Disable() end
+			local alias = self["Alias_MS04" .. a]
+			if on then alias:TryToEnable() else alias:TryToDisable() end
 		end
 	end
 
@@ -92,7 +93,8 @@ return function(C)
 		Fragment_61 = hide(offscreen(2, GHOSTS)),
 		Fragment_62 = hide(function(self)
 			offscreen(3, THREE)(self)
-			ref(self, "Drennen"):Disable()
+			local target = ref(self, "Drennen")
+			if target then target:Disable() end
 		end),
 		Fragment_63 = hide(offscreen(3, THREE)),
 		Fragment_64 = hide(offscreen(3, THREE)),
@@ -119,6 +121,7 @@ return function(C)
 
 	local function fade_ghost(self)
 		local g = ghost(self)
+		if not g then return end
 		if RUNS[self.fade.name].shown then g:FadeIn() else g:FadeOut() end
 	end
 

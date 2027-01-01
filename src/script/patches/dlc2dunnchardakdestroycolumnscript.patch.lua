@@ -25,7 +25,7 @@ return function(C)
 	function Done:OnTick()
 		if self.destroyed or self.destroyT > 0 then return end
 		self.destroyed = true
-		self.objnchardakcolumncrumble:Play(self.destructiblecolumn)
+		if self.objnchardakcolumncrumble then self.objnchardakcolumncrumble:Play(self.destructiblecolumn) end
 		self.destructiblecolumn:DamageObject(75)
 		self.destructiblecolumncollision:Disable()
 		self:Disable()

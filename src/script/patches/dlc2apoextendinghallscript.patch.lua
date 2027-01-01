@@ -86,7 +86,8 @@ return function(C)
 		if h == "opening" and asEventName == self.openEvent then
 			opened(self)
 		elseif h == "endcap" and asEventName == self.OpenEvent then
-			endcap(self):Disable(true)
+			local ref = endcap(self)
+			if ref then ref:Disable(true) end
 			settle(self, true)
 		elseif h == "closing" and asEventName == self.closeEvent then
 			settle(self, false)

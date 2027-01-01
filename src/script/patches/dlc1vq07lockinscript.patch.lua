@@ -11,7 +11,7 @@ return function(C)
 		if self:GetState() == "LockingIn" then return end
 		local player = rt.static("Game", "GetPlayer")
 		if akActivator ~= player or self.DLC1VQ07:GetStage() ~= 10 then return end
-		self.Serana:GetReference():MoveTo(player)
+		self.Serana:TryToMoveTo(player)
 		local follower = self.dfScript.pFollowerAlias:GetActorReference()
 		self:GotoState("LockingIn")
 		if self.dfScript.pPlayerFollowerCount:GetValueInt() > 0 and follower and follower ~= self.Serana:GetActorReference() then

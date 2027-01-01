@@ -1,6 +1,6 @@
 -- pex: fragment_8 ca1ddcaf
 -- Fragment_8 reopened and cycled the radiant quests after CompleteStoryQuest returned. That call
--- now returns at once, so the reopen waits in state "Completing" until C00's `endingStory` is None.
+-- now returns at once, so the reopen waits in state "Completing" until C00's `endingStory` is nil.
 local rt = require('skymod.rt')
 
 return function(C)
@@ -15,7 +15,7 @@ return function(C)
 		self.C01:SetStage(200)
 		rt.static("Game", "GetPlayer"):ModFactionRank(c00.CompanionsFaction, 1)
 		c00:UnShutup(self.Alias_Questgiver:GetActorReference())
-		self.Alias_Kodlak:GetActorReference():EvaluatePackage()
+		self.Alias_Kodlak:TryToEvaluatePackage()
 		self:GotoState("Completing")
 		c00:CompleteStoryQuest(rt.cast(self, "C02QuestScript"))
 		self:OnTick()

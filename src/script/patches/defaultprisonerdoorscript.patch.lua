@@ -11,9 +11,7 @@ return function(C)
 	C.__vars.evaluating = rt.form("Actor") -- the prisoner whose EvaluatePackage is due after its 0.1 s
 	local Waiting = rt.state(C, "WaitingToBeOpened")
 
-	local function prisoners(self)
-		return { self.prisoner01, self.prisoner02, self.prisoner03, self.prisoner04, self.prisoner05, self.prisoner06, self.prisonerlink }
-	end
+	local PRISONERS = { "prisoner01", "prisoner02", "prisoner03", "prisoner04", "prisoner05", "prisoner06", "prisonerlink" }
 
 	function Waiting:OnOpen(triggerRef)
 		if self.pi >= 0 then return end -- a second open during the walk is dropped
@@ -24,15 +22,14 @@ return function(C)
 	function Waiting:OnTick()
 		if self.pi < 0 or self.t > 0 then return end
 		if self.evaluating then
-			rt.cast(self.evaluating, "actor"):EvaluatePackage()
-			self.evaluating = rt.None
+			self.evaluating:EvaluatePackage()
+			self.evaluating = nil
 		end
-		local list = prisoners(self)
-		while self.pi < #list do
+		while self.pi < #PRISONERS do
 			self.pi = self.pi + 1
-			local p = list[self.pi]
+			local p = rt.cast(self[PRISONERS[self.pi]], "actor")
 			if p then
-				rt.cast(p, "actor"):RemoveFromFaction(self.dunprisonerfaction)
+				p:RemoveFromFaction(self.dunprisonerfaction)
 				self.evaluating = p
 				self.t = self.t + 0.1
 				return

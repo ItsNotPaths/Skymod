@@ -20,13 +20,15 @@ return function(C)
 		split_tick(self)
 		if self.stage == C.Stage.WaitBleedout then
 			local enemyLeaderActor = self.EnemyLeader:GetActorReference()
-			if not enemyLeaderActor:IsBleedingOut() then return end
+			if not (enemyLeaderActor and enemyLeaderActor:IsBleedingOut()) then return end
 			self:setStage(200)
 			local playerActor = rt.static("Game", "GetPlayer")
 			self.EnemyLeader:TryToRemoveFromFaction(self.CrimeFactionHaafingar)
 			self.EnemyLeader:TryToRemoveFromFaction(self.CrimeFactionEastmarch)
-			enemyLeaderActor:RemoveFromFaction(self.CWImperialFactionNPC)
-			enemyLeaderActor:RemoveFromFaction(self.CWSonsFactionNPC)
+			if enemyLeaderActor then
+				enemyLeaderActor:RemoveFromFaction(self.CWImperialFactionNPC)
+				enemyLeaderActor:RemoveFromFaction(self.CWSonsFactionNPC)
+			end
 			self:makeMeStopCombat(self.Leader)
 			self:makeMeStopCombat(self.Second)
 			self:makeMeStopCombat(self.EnemyLeader)

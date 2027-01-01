@@ -12,10 +12,11 @@ return function(C)
 
 	local function spawn(self, point, base, slot)
 		local a = point:PlaceActorAtMe(base, self.ReinforcementLevelMod, self.ReinforcementEncZone)
-		a:AddToFaction(self.SecureAreaFaction)
+		if a then a:AddToFaction(self.SecureAreaFaction) end
 		slot:ForceRefTo(a)
-		rt.cast(a, "dunMarkarthWizard_EVPReinforcements"):EVPReinforcement()
-		a:EvaluatePackage()
+		local ref = rt.cast(a, "dunMarkarthWizard_EVPReinforcements")
+		if ref then ref:EVPReinforcement() end
+		if a then a:EvaluatePackage() end
 		return a
 	end
 
@@ -32,8 +33,8 @@ return function(C)
 
 	function AllDone:OnTick()
 		if self.first and self.first.runEVPLoop then return end
-		self.first = rt.None
-		if self.SpawnPoint2 and self.ReinforcementSlot2:GetReference() == rt.None then
+		self.first = nil
+		if self.SpawnPoint2 and self.ReinforcementSlot2:GetReference() == nil then
 			spawn(self, self.SpawnPoint2, self.ReinforcementType2, self.ReinforcementSlot2)
 		end
 		self:GotoState("Done")

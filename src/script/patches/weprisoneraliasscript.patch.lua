@@ -9,7 +9,7 @@ return function(C)
 
 	function C:OnActivate(akActionRef)
 		local actor = self:GetActorReference()
-		if actor:IsDead() or actor:IsinCombat() then return end
+		if not actor or actor:IsDead() or actor:IsinCombat() then return end
 		if not self.bound then return end
 		self.ActorRef = actor
 		self.asking = true

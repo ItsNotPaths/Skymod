@@ -25,12 +25,12 @@ return function(C)
 	function C:playerLeftLocation()
 		if self.stopOwed or self.maxCountSoldiers == 0 then return end
 		local loc = self.Garrison:GetLocation()
-		if rt.static("Game", "GetPlayer"):IsInLocation(loc) then return end
+		if not loc or rt.static("Game", "GetPlayer"):IsInLocation(loc) then return end
 		if not lost_by_enemy(self, loc) then return stop(self) end
 		local cws = self.CWs
 		self.stopOwed = true
 		self:GotoState("Leaving")
-		cws:SetOwner(loc, cws.PlayerAllegiance, rt.None, rt.None, rt.None, rt.None, rt.None, rt.None, rt.None, true)
+		cws:SetOwner(loc, cws.PlayerAllegiance, nil, nil, nil, nil, nil, nil, nil, true)
 		self:OnTick()
 	end
 

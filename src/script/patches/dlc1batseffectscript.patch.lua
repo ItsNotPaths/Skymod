@@ -12,7 +12,7 @@ return function(C)
 
 	local function follow(self)
 		local fx, caster = self.MyBatsFXObjectRef, self.CasterActor
-		fx:TranslateToRef(caster, caster:GetDistance(fx) + self.fTranslationSpeed, 1)
+		if fx then fx:TranslateToRef(caster, caster:GetDistance(fx) + self.fTranslationSpeed, 1) end
 	end
 
 	function C:BattyLoops()
@@ -31,14 +31,16 @@ return function(C)
 				follow(self)
 				return
 			end
-			self.MyBatsFXObjectRef:TranslateToRef(self.CasterActor, self.fTranslationSpeed, 1)
+			if self.MyBatsFXObjectRef then self.MyBatsFXObjectRef:TranslateToRef(self.CasterActor, self.fTranslationSpeed, 1) end
 			self.bats = B.Returning
 			self.bats_sw = 0.0
 		elseif self.bats == B.Returning and self.bats_sw >= 0.25 then
 			self.bats = B.Idle
-			self.MyBatsFXObjectRef:Disable()
-			self.MyBatsFXObjectRef:Delete()
-			self.MyBatsFXObjectRef = rt.None
+			if self.MyBatsFXObjectRef then
+				self.MyBatsFXObjectRef:Disable()
+				self.MyBatsFXObjectRef:Delete()
+			end
+			self.MyBatsFXObjectRef = nil
 		end
 	end
 

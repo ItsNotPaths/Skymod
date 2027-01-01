@@ -13,7 +13,8 @@ return function(C)
 	function C:DisplayFish(akFish)
 		local theFish = self.plaquecontainer:DropObject(akFish, 1)
 		if not theFish then return end
-		self:GetLinkedRef(self.ccbgssse001_fishplaqueactivatorkw):MoveTo{ akTarget = self, abMatchRotation = false }
+		local ref = self:GetLinkedRef(self.ccbgssse001_fishplaqueactivatorkw)
+		if ref then ref:MoveTo{ akTarget = self, abMatchRotation = false } end
 		self:PositionFishAndDisablePhysics(theFish)
 	end
 
@@ -29,7 +30,7 @@ return function(C)
 		local f = self.pendingFish
 		if not f then return end
 		if not f:Is3DLoaded() then return end
-		self.pendingFish = rt.None
+		self.pendingFish = nil
 
 		f:SetMotionType(rt.get(self, "Motion_Keyframed"), false)
 		local akFishForm = f:GetBaseObject()

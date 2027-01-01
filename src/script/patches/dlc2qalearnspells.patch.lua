@@ -18,7 +18,7 @@ return function(C)
 		if akSource ~= self or asEventName ~= "done" or not self.presser then return end
 		local player = rt.static("Game", "GetPlayer")
 		local presser = self.presser
-		self.presser = rt.None
+		self.presser = nil
 		if presser ~= player then return end -- stays waiting, as before
 		self:PlayAnimation("Close")
 		while self.currentIndex < self.formSize do

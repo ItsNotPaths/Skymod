@@ -62,7 +62,7 @@ return function(C)
 		self:ResolveLeveledDamage()
 		self.t = 0.0
 		if not self.startSwung then
-			self.hitBase:GotoState("CanHit")
+			if self.hitBase then self.hitBase:GotoState("CanHit") end
 			self.WindupSound:Play(self)
 			self.t = self.initialDelay
 		end
@@ -92,7 +92,7 @@ return function(C)
 		if akSource ~= self then return end
 		if self.run == R.Attacking and asEventName == self.fireEvent then
 			self.hasPlayedAttackAnimOnce = true
-			self.hitBase:GotoState("CannotHit")
+			if self.hitBase then self.hitBase:GotoState("CannotHit") end
 			end_pass(self)
 		elseif self.run == R.Resetting and asEventName == self.resetEvent then
 			self.run = R.Clearing

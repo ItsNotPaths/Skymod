@@ -8,7 +8,8 @@ return function(C)
 	local Power, Animating = rt.state(C, "power"), rt.state(C, "animating")
 
 	local function finish(self)
-		self:GetLinkedRef():Enable()
+		local ref = self:GetLinkedRef()
+		if ref then ref:Enable() end
 		self:PlayAnimation("Stage2")
 		self.DLC2MQ04:SetStage(550)
 	end

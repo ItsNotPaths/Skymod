@@ -28,7 +28,7 @@ return function(C)
 			self:resetLimiter()
 			self:PlayAnimation("On")
 			if not self.concentrationcastloop then
-				self.magicweapon:Cast(self, rt.None)
+				if self.magicweapon then self.magicweapon:Cast(self, nil) end
 				self.concentrationcastloop = true
 			end
 			self.fire, self.fireT = Fire.Casting, 7.0

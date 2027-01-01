@@ -12,14 +12,15 @@ return function(C)
 
 	function C:FinishWaiting()
 		self.IsWaiting = false
-		self.RNPC:GetActorReference():SetAV("WaitingForPlayer", 0)
+		local actor = self.RNPC:GetActorReference()
+		if actor then actor:SetAV("WaitingForPlayer", 0) end
 		if self.CanBeDismissed then
 			self:DisengageFollowBehavior()
 			self:Dismiss()
 			self.packageOwed = true
 			self:OnTick()
 		else
-			self.RNPC:GetActorReference():EvaluatePackage() -- no dismissal started, so no wait either
+			self.RNPC:TryToEvaluatePackage() -- no dismissal started, so no wait either
 		end
 	end
 
@@ -28,6 +29,6 @@ return function(C)
 		if not self.packageOwed then return end
 		if rt.cast(self.DialogueFollower, "DialogueFollowerScript"):GetState() == "Dismissing" then return end
 		self.packageOwed = false
-		self.RNPC:GetActorReference():EvaluatePackage()
+		self.RNPC:TryToEvaluatePackage()
 	end
 end

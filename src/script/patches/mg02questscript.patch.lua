@@ -18,15 +18,17 @@ return function(C)
 		self.TolfdirUpdate = 3
 		self.MG02MonkSceneQuest:Start()
 		self.MG02VisionCollisionPlane:Enable()
-		self.MG02NerienAlias:GetReference():Enable()
-		self.MG02NerienAlias:GetActorReference():SetAlpha(0)
+		self.MG02NerienAlias:TryToEnable()
+		local actor = self.MG02NerienAlias:GetActorReference()
+		if actor then actor:SetAlpha(0) end
 		self.stage = C.Stage.AwaitLoad
 	end
 
 	function C:OnTick()
 		if self.stage == C.Stage.Idle then return end
 		if self.stage == C.Stage.AwaitLoad then
-			if not self.MG02NerienAlias:GetReference():Is3DLoaded() then return end
+			local nerien = self.MG02NerienAlias:GetReference()
+			if not (nerien and nerien:Is3DLoaded()) then return end
 			self.introFX:apply()
 			self.stage = C.Stage.Intro
 			self.t = self.FDelay
@@ -37,7 +39,8 @@ return function(C)
 			self.introFX:PopTo(self.LoopFX)
 			self.PSGD:apply(self.FadeInTime)
 			self.MGTeleportInEffect:Play(self.MG02NerienAlias:GetReference(), 3.6)
-			self.MG02NerienAlias:GetActorReference():SetAlpha(1, true)
+			local actor = self.MG02NerienAlias:GetActorReference()
+			if actor then actor:SetAlpha(1, true) end
 			self.stage = C.Stage.Outro
 			self.t = self.t + 1.5
 			return

@@ -74,9 +74,9 @@ return function(C)
 			self.opening = false
 			if self.showing then reveal(self) end
 		elseif asEventName == "Done" and self.showing and not self.opening then
-			self.RewardActivator01:Enable()
-			self.RewardActivator02:Enable()
-			self.RewardActivator03:Enable()
+			if self.RewardActivator01 then self.RewardActivator01:Enable() end
+			if self.RewardActivator02 then self.RewardActivator02:Enable() end
+			if self.RewardActivator03 then self.RewardActivator03:Enable() end
 			self.rewardsShown = true
 			self.showing = false
 		end

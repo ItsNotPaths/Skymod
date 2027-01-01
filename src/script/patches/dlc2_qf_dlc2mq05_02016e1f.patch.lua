@@ -17,7 +17,7 @@ return function(C)
 	function C:OnTick()
 		split_tick(self)
 		if not self.f29_pedestal or self.f29_pedestal:GetState() == "Busy" then return end
-		self.f29_pedestal = rt.None
+		self.f29_pedestal = nil
 		self.ReadingRoomDoorTrigger:Disable()
 	end
 end

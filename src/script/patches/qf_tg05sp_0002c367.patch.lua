@@ -32,7 +32,7 @@ return function(C)
 			if vampire(self).back.name ~= "Idle" then return end
 			self.arrow = A.Down
 			self.arrow_t = 7.0
-			self.Alias_TG05SPMercerAlias:GetActorRef():StopCombat()
+			self.Alias_TG05SPMercerAlias:TryToStopCombat()
 			rt.static("Game", "ForceFirstPerson")
 			self.pTG05ArrowHitRef:Enable()
 			self.pStrikeandFall:Apply()
@@ -44,8 +44,10 @@ return function(C)
 			self:GotoState("")
 			player():MoveTo(rt.cast(self, "TG05SPQuestScript").pTG05PlayerDownMarker)
 			local karliah = self.Alias_TG05SPKarliahAlias:GetActorRef()
-			karliah:Enable()
-			karliah:EvaluatePackage()
+			if karliah then
+				karliah:Enable()
+				karliah:EvaluatePackage()
+			end
 			self:SetStage(20)
 		end
 	end

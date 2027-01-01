@@ -17,7 +17,8 @@ return function(C)
 		if c03.CheckedInWithAela then self:SetObjectiveCompleted(25) else self:SetObjectiveFailed(25) end
 		self:SetObjectiveDisplayed(30)
 		self.AelaPostTransformScene:Stop()
-		self.Alias_Aela:GetActorReference():SetPlayerTeammate(true, false)
+		local actor = self.Alias_Aela:GetActorReference()
+		if actor then actor:SetPlayerTeammate(true, false) end
 		self:GotoState("Swapping")
 		central(self):SwapFollowers()
 		self:OnTick()
@@ -30,6 +31,7 @@ return function(C)
 		local aela = self.Alias_Aela:GetActorReference()
 		c00:Shutup(aela)
 		c00.CurrentFollower:ForceRefTo(self.Alias_Aela:GetRef())
+		if not aela then return end
 		aela:RemoveFromFaction(self.IsGuardFaction)
 		aela:EvaluatePackage()
 	end

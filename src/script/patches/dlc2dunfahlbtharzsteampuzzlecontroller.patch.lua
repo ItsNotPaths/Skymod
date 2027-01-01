@@ -37,7 +37,7 @@ return function(C)
 		self.light_i = self.CurrentSteamCharge
 		self.light_end = endCharge
 		self.light_down = self.CurrentSteamCharge >= endCharge
-		self.light_meter = rt.None
+		self.light_meter = nil
 		self.light_t = 0.0
 	end
 
@@ -45,14 +45,14 @@ return function(C)
 		if not self.lighting or self.light_t > 0 then return end
 		if self.light_meter then
 			if self.light_meter.filling ~= "" then return end
-			self.light_meter = rt.None
+			self.light_meter = nil
 			self.light_t = self.LightChangeRate
 			return
 		end
 		local i = self.light_i
 		if self.light_down and i > self.light_end then
-			local l = empty_light(self, i)
-			if l then rt.cast(l, "DLC2DweSteamMeterScript"):EmptyMeter() end
+			local meter = rt.cast(empty_light(self, i), "DLC2DweSteamMeterScript")
+			if meter then meter:EmptyMeter() end
 			self.light_i = i - 1
 			self.light_t = self.LightChangeRate
 		elseif not self.light_down and i < self.light_end then
@@ -61,12 +61,12 @@ return function(C)
 			local l = fill_light(self, i)
 			if i > 20 then
 				self.OBJFahlbtharzFail:Play(self.LightChain)
-				rt.static("Game", "ShakeCamera", rt.None, 1.0)
+				rt.static("Game", "ShakeCamera", nil, 1.0)
 				rt.static("Game", "ShakeController", self.ControllerShakeL, self.ControllerShakeR, self.ControllerShakeDuration)
 			end
 			if l then
 				self.light_meter = rt.cast(l, "DLC2DweSteamMeterScript")
-				self.light_meter:FillMeter()
+				if self.light_meter then self.light_meter:FillMeter() end
 			else
 				self.light_t = self.LightChangeRate
 			end
@@ -103,7 +103,7 @@ return function(C)
 			self:EndSteamVent()
 			self.steam = S.Ending
 			return
-		elseif self.vars["endsteamvent.t"] ~= rt.None then
+		elseif self.vars["endsteamvent.t"] ~= nil then
 			return -- isBusy holds through EndSteamVent's 2 s, as in Papyrus
 		end
 		self.steam = S.Idle

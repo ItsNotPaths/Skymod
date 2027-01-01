@@ -25,6 +25,7 @@ return function(C)
 
 	function C:PlaceLandingMarker(arTarget, asTargetNode)
 		local m = self.landingMarker
+		if not m then return end
 		if asTargetNode ~= "" then return m:MoveToNode(arTarget, asTargetNode) end
 		local function R(a, b) return rt.static("Utility", "RandomFloat", a, b) end
 		m:SetPosition(arTarget.X + R(-self.fPositionVarianceX, self.fPositionVarianceX),
@@ -35,6 +36,6 @@ return function(C)
 	end
 
 	function C:PlaceDummyMarker(arTarget, asTargetNode)
-		self.dummyMarker:MoveToNode(arTarget, asTargetNode)
+		if self.dummyMarker then self.dummyMarker:MoveToNode(arTarget, asTargetNode) end
 	end
 end

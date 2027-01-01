@@ -22,7 +22,7 @@ return function(C)
 			self:PlayAnimation(LOOP_ANIMS[self.MovementType + 1])
 			return
 		end
-		self.hitBase:GotoState("CannotHit")
+		if self.hitBase then self.hitBase:GotoState("CannotHit") end
 		if not self.isLoaded then
 			self.run = R.Idle -- isFiring stays set: OnCellAttach fires again
 			return
@@ -50,8 +50,8 @@ return function(C)
 		if self.run ~= R.Idle then return end -- a run happens once
 		self.isFiring = true
 		self:ResolveLeveledDamage()
-		self.hitBase:GotoState("CanHit")
-		self.WindupSound:Play(self)
+		if self.hitBase then self.hitBase:GotoState("CanHit") end
+		if self.WindupSound then self.WindupSound:Play(self) end
 		self.run = R.Windup
 		self.t = self.initialDelay
 		self:OnTick()

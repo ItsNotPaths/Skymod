@@ -23,7 +23,7 @@ return function(C)
 	function C:OnTick()
 		if self.t > 0 then return end
 		if self.stage == C.Stage.Waiting then
-			self.myfx:Disable()
+			if self.myfx then self.myfx:Disable() end
 			if self.broken == 1 then
 				self.stage = C.Stage.Waiting2
 				self.t = self.t + 3.0
@@ -31,7 +31,7 @@ return function(C)
 				self.stage = C.Stage.Idle
 			end
 		elseif self.stage == C.Stage.Waiting2 then
-			self.myfx:Disable()
+			if self.myfx then self.myfx:Disable() end
 			self.broken = 2
 			self.stage = C.Stage.Idle
 		end

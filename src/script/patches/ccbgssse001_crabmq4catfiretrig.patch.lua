@@ -17,7 +17,7 @@ return function(C)
 
 	function Busy:OnTick()
 		if self.catapult and self.catapult:GetState() == "Busy" then return end
-		self.catapult = rt.None
+		self.catapult = nil
 		self:GotoState("Ready")
 	end
 end

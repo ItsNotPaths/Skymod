@@ -11,7 +11,7 @@ function C:OnEffectStart(target, caster)
 end
 
 function C:OnEffectFinish(target, caster)
-  self.zone:Delete()
+  if self.zone then self.zone:Delete() end
 end
 
 return C

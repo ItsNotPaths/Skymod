@@ -19,6 +19,6 @@ return function(C)
 		if not self.packageOwed then return end
 		if rt.cast(self.MM.DialogueFollower, "DialogueFollowerScript"):GetState() == "Dismissing" then return end
 		self.packageOwed = false
-		self.Alias_Serana:GetActorRef():EvaluatePackage()
+		self.Alias_Serana:TryToEvaluatePackage()
 	end
 end

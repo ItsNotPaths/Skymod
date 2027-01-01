@@ -13,8 +13,12 @@ return function(C)
 	C.__vars.TickRate = rt.float(0.1)
 	local WaitingForHit = rt.state(C, "WaitingForHit")
 
-	local function steam(self) return self.ChimeMaster:GetLinkedRef(self.LinkCustom07) end
+	local function steam(self) return self.ChimeMaster and self.ChimeMaster:GetLinkedRef(self.LinkCustom07) end
 	local function master(self) return rt.cast(self.ChimeMaster, "dlc01dundbchimemasterscript") end
+	local function master_failing(self)
+		local m = master(self)
+		return m and m:GetState() == "Failing"
+	end
 
 	function WaitingForHit:OnHit(akAggressor, akSource, akProjectile, abPowerAttack, abSneakAttack, abBashAttack, abHitBlocked)
 		if self.AlreadyHit then return end
@@ -28,20 +32,23 @@ return function(C)
 	function C:OnAnimationEvent(akSource, asEventName)
 		if self.ring ~= Ring.Opening or akSource ~= self or asEventName ~= "done" then return end
 		self.ring = Ring.InMaster
-		steam(self):Enable()
-		local failing = master(self):GetState() == "Failing"
-		master(self):ChimeHit(self.ChimeNumber, self.form)
+		local ref = steam(self)
+		if ref then ref:Enable() end
+		local failing = master_failing(self)
+		ref = master(self)
+		if ref then ref:ChimeHit(self.ChimeNumber, self.form) end
 		-- a fail already under way is not this call's: the call returned at once (or was dropped)
 		if failing then self.ring, self.steamWait = Ring.Steaming, 1.0 else self:OnTick() end
 	end
 
 	function C:OnTick()
 		if self.ring == Ring.InMaster then
-			if master(self):GetState() == "Failing" then return end
+			if master_failing(self) then return end
 			self.ring, self.steamWait = Ring.Steaming, 1.0
 		elseif self.ring == Ring.Steaming and self.steamWait <= 0 then
 			self.ring = Ring.Idle
-			steam(self):Disable()
+			local ref = steam(self)
+			if ref then ref:Disable() end
 		end
 	end
 end

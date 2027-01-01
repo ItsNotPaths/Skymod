@@ -25,9 +25,9 @@ return function(C)
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= "Done" then return end
 		self.MoondialScript = rt.cast(self.DLC1VCMoondial, "DLC1VCMoondialScript")
-		self.MoondialScript:SetTilePlaced(self.TileNumber)
+		if self.MoondialScript then self.MoondialScript:SetTilePlaced(self.TileNumber) end
 		self:GotoState("done")
 		if self.placer then self.placer:RemoveItem(self.Tile, 1) end
-		self.placer = rt.None
+		self.placer = nil
 	end
 end

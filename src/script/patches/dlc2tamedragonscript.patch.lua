@@ -18,6 +18,7 @@ return function(C)
 
 	function C:RestrainDragon(bRestrain)
 		local dragon = self.dragonAlias:GetActorRef()
+		if not dragon then return end
 		if not (bRestrain and dragon:GetActorValue("variable01") ~= 99) then
 			dragon:SetRestrained(false)
 			return
@@ -29,7 +30,7 @@ return function(C)
 
 	function C:EndWait()
 		local dragon = self.dragonAlias:GetActorRef()
-		if not dragon:HasSpell(self.DLC2TameDragonNoFlyAbility) then return end -- not waiting: drop
+		if not (dragon and dragon:HasSpell(self.DLC2TameDragonNoFlyAbility)) then return end -- not waiting: drop
 		self.bAllowRestrain = false
 		self:RestrainDragon(false)
 		dragon:SetCrimeFaction(self.DLC2TameDragonFaction)
@@ -46,9 +47,9 @@ return function(C)
 
 	function C:ValidateWorldspace()
 		if self.DLC2TameDragonAllowedWorldspaces:HasForm(rt.static("Game", "GetPlayer"):GetWorldSpace()) then return end
-		local was_waiting = self.ewDragon ~= rt.None
+		local was_waiting = self.ewDragon ~= nil
 		self:EndWait()
-		if not was_waiting and self.ewDragon ~= rt.None then
+		if not was_waiting and self.ewDragon ~= nil then
 			self.vwReleaseOwed = true -- EndWait just started its tail; release once it settles
 		else
 			self:ReleaseDragon()
@@ -73,7 +74,7 @@ return function(C)
 		end
 		if self.ewDragon and self.ewT <= 0 then
 			local dragon = self.ewDragon
-			self.ewDragon = rt.None
+			self.ewDragon = nil
 			dragon:RemoveSpell(self.DLC2abCalmDragon)
 			if dragon:IsBeingRidden() then
 				if self.iDragonsRiddenCount == 0 then self:RegisterForSingleUpdate(8.0) end

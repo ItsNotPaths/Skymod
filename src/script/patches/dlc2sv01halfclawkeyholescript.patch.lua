@@ -21,7 +21,8 @@ return function(C)
 	function Unlocked:OnTick()
 		if self.hcStage == C.HC.Idle or self.hcT > 0 then return end
 		if self.hcStage == C.HC.Wait1 then
-			self:GetLinkedRef(self.LinkCustom04):EnableNoWait(1)
+			local ref = self:GetLinkedRef(self.LinkCustom04)
+			if ref then ref:EnableNoWait(1) end
 			if not self.hcSecondKey then
 				self.hcStage = C.HC.Idle
 				return
@@ -30,8 +31,10 @@ return function(C)
 			self.hcT = self.hcT + 0.5
 			return
 		end
-		self:GetLinkedRef(self.LinkCustom01):Activate(self)
-		self:GetLinkedRef(self.LinkCustom02):Activate(self)
+		local ref = self:GetLinkedRef(self.LinkCustom01)
+		if ref then ref:Activate(self) end
+		ref = self:GetLinkedRef(self.LinkCustom02)
+		if ref then ref:Activate(self) end
 		self.hcStage = C.HC.Idle
 	end
 end

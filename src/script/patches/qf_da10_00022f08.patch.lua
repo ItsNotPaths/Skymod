@@ -15,7 +15,8 @@ return function(C)
 		if self.frag87stage ~= S.Idle then return end -- a second start is dropped
 		self:SetObjectiveCompleted(60, true)
 		self:SetObjectiveDisplayed(70, true, false)
-		self.alias_altar:GetRef():PlayAnimation("Down")
+		local ref = self.alias_altar:GetRef()
+		if ref then ref:PlayAnimation("Down") end
 		self.frag87stage = S.Unequip
 		self.frag87t = 0.0
 		self:OnTick() -- Papyrus checked at once
@@ -31,7 +32,7 @@ return function(C)
 				self.frag87t = 1.0
 				return
 			end
-			player:RemoveItem(self.da10rustymace, 1, false, rt.None)
+			player:RemoveItem(self.da10rustymace, 1, false, nil)
 			player:AddItem(self.da10maceofmolagbal, 1, false)
 			player:EquipItem(self.da10maceofmolagbal, false, false)
 			self.achievementsquest:IncDaedricArtifacts()
@@ -42,7 +43,8 @@ return function(C)
 		if self.frag87stage == S.Waiting then
 			if self.frag87t > 0 then return end
 			local player = rt.static("Game", "GetPlayer")
-			self.alias_molagbalfinaltalking:GetRef():Activate(player, false)
+			local ref = self.alias_molagbalfinaltalking:GetRef()
+			if ref then ref:Activate(player, false) end
 			self.frag87stage = S.Done
 		end
 	end

@@ -34,11 +34,13 @@ end
 -- Papyrus redeclares afXAngle/afYAngle/afZAngle inside the While body, so they are 0 for the
 -- first TranslateTo of every link, never carried from the one before.
 
+local function z_of(ref) return ref and ref:GetPositionZ() or 0.0 end
+
 local function match_link(self)
     local link = self.matchLink
     if not link then return Match.Idle end
     self.matchPos.x, self.matchPos.y = link:GetPositionX(), link:GetPositionY()
-    self.matchPos.z = self.waterPlane:GetPositionZ()
+    self.matchPos.z = z_of(self.waterPlane)
     link:StopTranslation()
     self.matchWait = 0.2
     return Match.Stopping
@@ -60,7 +62,7 @@ local match_steps = {
     end,
     [Match.Settling] = function(self)
         local link, p = self.matchLink, self.matchPos
-        p.z = self.HeightTarget:GetPositionZ()
+        p.z = z_of(self.HeightTarget)
         link:TranslateTo(p.x, p.y, p.z, link:GetAngleX(), link:GetAngleY(), link:GetAngleZ(),
             self.afSpeed, self.afMaxRotationSpeed)
         self.matchLink = link:GetLinkedRef()
@@ -83,7 +85,7 @@ local stream_match_steps = {
     [StreamMatch.Settling] = function(self)
         local link, p = self.streamMatchLink, self.streamMatchPos
         -- sic: the original passes HeightTarget's Z POSITION as the Z ANGLE here
-        link:TranslateTo(p.x, p.y, p.z, link:GetAngleX(), link:GetAngleY(), self.HeightTarget:GetPositionZ(),
+        link:TranslateTo(p.x, p.y, p.z, link:GetAngleX(), link:GetAngleY(), z_of(self.HeightTarget),
             self.afSpeed, self.afMaxRotationSpeed)
         return StreamMatch.Idle
     end,
@@ -218,7 +220,7 @@ return function(C)
     V.syncStream = rt.bool(false) -- onActivate's MatchWaterStream, due once the splash match ends
 
     function C:TG08EnableLinkChain(link)
-        local top, last = link, rt.None
+        local top, last = link, nil
         while link do
             link:Enable(false)
             last = link
@@ -240,7 +242,7 @@ return function(C)
 
     function C:TG08EnableWaterStream(link)
         if self.stream ~= Stream.Idle then return end
-        self.streamLink, self.streamZ = link, self.waterPlane:GetPositionZ()
+        self.streamLink, self.streamZ = link, z_of(self.waterPlane)
         link:TranslateTo(link:GetPositionX(), link:GetPositionY(), self.streamZ,
             link:GetAngleX(), link:GetAngleY(), link:GetAngleZ(), self.waterFallSpeed, self.afMaxRotationSpeed)
         self.TG08EnableWaterStreamTimer = 8.0
@@ -250,7 +252,7 @@ return function(C)
     function C:TG08MatchWaterStream(link)
         if self.streamMatch ~= StreamMatch.Idle then return end -- dropped: one runs
         local p = self.streamMatchPos
-        p.x, p.y, p.z = link:GetPositionX(), link:GetPositionY(), self.waterPlane:GetPositionZ()
+        p.x, p.y, p.z = link:GetPositionX(), link:GetPositionY(), z_of(self.waterPlane)
         self.streamMatchLink = link
         link:StopTranslation()
         self.streamMatch, self.streamMatchWait = StreamMatch.Stopping, 0.2

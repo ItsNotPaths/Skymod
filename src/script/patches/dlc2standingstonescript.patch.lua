@@ -59,7 +59,8 @@ return function(C)
 		end
 		if self.wopStage == C.WOP.Furniture then
 			if self.wopT > 0 then return end
-			if self:GetLinkedRef():IsFurnitureInUse() then
+			local furniture = self:GetLinkedRef()
+			if furniture and furniture:IsFurnitureInUse() then
 				self.wopT = self.wopT + 1.0
 				return
 			end
@@ -80,7 +81,8 @@ return function(C)
 					self.DelayReady = self.GameDaysPassed:GetValue() + 0.75
 					self:PlayAnimation("stage3")
 					self.DLC2StoneActivateSound:Play(self)
-					rt.cast(akActionRef, "Actor"):AddSpell(self.DLC2SpellLearned, true)
+					local ref = rt.cast(akActionRef, "Actor")
+					if ref then ref:AddSpell(self.DLC2SpellLearned, true) end
 					self.DLC2SacredStoneSpell:Cast(akActionRef)
 				else
 					self.DLC2StandingStoneNotReadyMsg:Show()

@@ -16,10 +16,13 @@ return function(C)
 	local Waiting = rt.state(C, "Waiting")
 
 	local function player_near_leader(self)
-		local leader = self.CWs.AliasFactionLeader:GetReference()
+		local leader = self.CWs and self.CWs.AliasFactionLeader:GetReference()
+		local at = leader and leader:GetCurrentLocation()
 		local player = rt.static("Game", "GetPlayer")
-		return leader:GetCurrentLocation():IsSameLocation(player:GetCurrentLocation(), self.LocTypeHabitation)
+		return at and at:IsSameLocation(player:GetCurrentLocation(), self.LocTypeHabitation)
 	end
+
+	local function finishing(self) return self.CWs ~= nil and self.CWs.finishingCampaign end
 
 	local function advance(self, phaseToSetTo)
 		local phase = self.CWCampaignPhase
@@ -28,7 +31,7 @@ return function(C)
 		else
 			phase:SetValue(phase:GetValue() + 1)
 		end
-		local debugStart = self.CWs.debugStartingCampaignPhase
+		local debugStart = self.CWs and self.CWs.debugStartingCampaignPhase or 0
 		if debugStart ~= 0 and phase:GetValue() < debugStart then phase:SetValue(debugStart) end
 		local debugOn = self.DebugOn:GetValue() == 1
 		if debugOn then rt.static("Debug", "Notification", rt.concat("CWCampaignPhase: ", phase:GetValue())) end
@@ -42,7 +45,7 @@ return function(C)
 
 	-- True while an advance waits, or while the missions it started are resolving off screen.
 	function C:IsAdvancing()
-		return self.advancing or self.CWs.finishingCampaign
+		return self.advancing or finishing(self)
 	end
 
 	rt.params(C, "AdvanceCampaignPhase", { { "OptionalPhaseToSetTo", -1 } })
@@ -71,7 +74,7 @@ return function(C)
 	end
 
 	function C:stopTutorialMission()
-		self.CWMission00:Stop()
+		if self.CWMission00 then self.CWMission00:Stop() end
 	end
 
 	function Waiting:OnTick()
@@ -83,7 +86,7 @@ return function(C)
 				advance(self, -1)
 			end
 		end
-		if self.tutorialOwed and not self.CWs.finishingCampaign then
+		if self.tutorialOwed and not finishing(self) then
 			self.tutorialOwed = false
 			self:startTutorialMission()
 		end

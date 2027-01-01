@@ -12,9 +12,12 @@ return function(C)
 	local function side_with(self, rank)
 		if self.stopOwed then return end
 		local player = rt.static("Game", "GetPlayer")
-		self.Alias_Ainethach:GetActorRef():SetRelationshipRank(player, rank)
-		self.Alias_Lash:GetActorRef():SetRelationshipRank(player, rank)
-		self.Alias_Ragnar:GetActorRef():SetRelationshipRank(player, rank)
+		local actor = self.Alias_Ainethach:GetActorRef()
+		if actor then actor:SetRelationshipRank(player, rank) end
+		actor = self.Alias_Lash:GetActorRef()
+		if actor then actor:SetRelationshipRank(player, rank) end
+		actor = self.Alias_Ragnar:GetActorRef()
+		if actor then actor:SetRelationshipRank(player, rank) end
 		self:CompleteAllObjectives()
 		self.stopOwed = true
 		self:GotoState("Waiting")

@@ -15,7 +15,7 @@ return function(C)
 	function C:fireTrap()
 		if self.swing ~= S.Idle then return end -- a run happens once
 		self:ResolveLeveledDamage()
-		self.hitBase:GotoState("CanHit")
+		if self.hitBase then self.hitBase:GotoState("CanHit") end
 		self.isFiring = true
 		self.WindupSound:Play(self)
 		self.swing = S.Windup
@@ -32,7 +32,7 @@ return function(C)
 		self.swing = S.Idle
 		if self.isLoaded then
 			self.isFiring = false
-			self.hitBase:GotoState("CannotHit")
+			if self.hitBase then self.hitBase:GotoState("CannotHit") end
 			self:GotoState("Reset")
 		end
 	end

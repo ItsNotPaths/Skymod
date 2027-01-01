@@ -12,7 +12,8 @@ return function(C)
 	local split_tick = C.__fn.ontick
 
 	local function dismiss_love_interest(self, iMessage)
-		if self.Alias_LoveInterest:GetActorRef():IsInFaction(self.CurrentFollowerFaction) then
+		local lover = self.Alias_LoveInterest:GetActorRef()
+		if lover and lover:IsInFaction(self.CurrentFollowerFaction) then
 			self.DialogueFollower:DismissFollower(iMessage)
 		end
 	end
@@ -29,14 +30,16 @@ return function(C)
 		local player = rt.static("Game", "GetPlayer")
 		rt.static("Game", "AddAchievement", 33)
 		self.RelationshipMarriage:SetStage(100)
-		lover:RemoveFromFaction(self.RelationshipCourtingFaction)
-		lover:RemoveFromFaction(self.PotentialHireling)
-		lover:SetRelationshipRank(player, 4)
-		lover:AddToFaction(self.PlayerFaction)
-		lover:AddToFaction(self.PlayerMarriedFaction)
+		if lover then
+			lover:RemoveFromFaction(self.RelationshipCourtingFaction)
+			lover:RemoveFromFaction(self.PotentialHireling)
+			lover:SetRelationshipRank(player, 4)
+			lover:AddToFaction(self.PlayerFaction)
+			lover:AddToFaction(self.PlayerMarriedFaction)
+		end
 		player:AddToFaction(self.PlayerMarriedFaction)
 		player:AddItem(self.MarriageRingBondsofMatrimony, 1)
-		lover:AddItem(self.MarriageRingBondsofMatrimony, 1)
+		if lover then lover:AddItem(self.MarriageRingBondsofMatrimony, 1) end
 		rt.cast(self, "RelationshipMarriageWeddingScript"):UnregisterForUpdate()
 		self.finOwed = true
 		dismiss_love_interest(self, 0)
@@ -51,20 +54,21 @@ return function(C)
 	local function take_places(self)
 		for _, p in ipairs(places) do
 			local alias = self["Alias_" .. p[1]]
-			if not alias:GetActorRef():IsInLocation(self.RiftenTempleofMaraLocation) then
-				alias:GetActorReference():MoveTo(self[p[2]])
+			local guest = alias:GetActorRef()
+			if guest and not guest:IsInLocation(self.RiftenTempleofMaraLocation) then
+				alias:TryToMoveTo(self[p[2]])
 			end
 		end
-		self.Alias_TemplePriest:GetActorRef():EvaluatePackage()
-		self.Alias_Briehl:GetActorRef():EvaluatePackage()
-		self.Alias_Dinya:GetActorRef():EvaluatePackage()
+		self.Alias_TemplePriest:TryToEvaluatePackage()
+		self.Alias_Briehl:TryToEvaluatePackage()
+		self.Alias_Dinya:TryToEvaluatePackage()
 		if self:GetStage() < 100 then self.WeddingScene:Start() end
 	end
 
 	local function start_fin(self)
 		local lover = self.Alias_LoveInterest:GetActorRef()
 		self.RelationshipMarriageFIN:SendStoryEvent{ akRef1 = lover }
-		lover:EvaluatePackage()
+		if lover then lover:EvaluatePackage() end
 		self:SetStage(500)
 	end
 

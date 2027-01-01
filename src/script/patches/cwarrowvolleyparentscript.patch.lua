@@ -48,7 +48,7 @@ return function(C)
 
 	local function setup_child(self, child)
 		self.fireSetup = true
-		if child:GetParentCell() == rt.None or not child:Is3DLoaded() then
+		if child:GetParentCell() == nil or not child:Is3DLoaded() then
 			self.fireValid = false
 			self.fireT = 0.0
 			return
@@ -79,12 +79,12 @@ return function(C)
 			start_volley(self)
 			return
 		end
-		local countRefs = self:countLinkedRefChain(rt.None, 100) - 1
+		local countRefs = self:countLinkedRefChain(nil, 100) - 1
 		while self.fireIdx <= countRefs do
 			local child = self:GetNthLinkedRef(self.fireIdx)
-			if not self.fireSetup then setup_child(self, child) end
+			if child and not self.fireSetup then setup_child(self, child) end
 			if self.fireT > 0 then return end -- only a real per-child wait stops the pass
-			if self.fireValid then
+			if child and self.fireValid then
 				self.WeaponToFire:fire(child, self.AmmoToFire)
 			end
 			self.fireIdx = self.fireIdx + 1

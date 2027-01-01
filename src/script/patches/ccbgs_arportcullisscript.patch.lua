@@ -12,21 +12,25 @@ return function(C)
 		return self.bCanActorsOpen or not rt.cast(akActionRef:GetBaseObject(), "ActorBase")
 	end
 
+	local function refuse(self)
+		if self.MessageToShow then self.MessageToShow:Show() end
+	end
+
 	function Up:OnActivate(akActionRef)
-		if not may_open(self, akActionRef) then return self.MessageToShow:Show() end
+		if not may_open(self, akActionRef) then return refuse(self) end
 		self:GotoState("Busy")
 		self.lowering = true
-		self.SoundOpen:Play(self)
+		if self.SoundOpen then self.SoundOpen:Play(self) end
 		self:RegisterForAnimationEvent(self, "TransitionComplete")
 		self:PlayAnimation("Stage2")
 	end
 
 	function Down:OnActivate(akActionRef)
-		if not may_open(self, akActionRef) then return self.MessageToShow:Show() end
+		if not may_open(self, akActionRef) then return refuse(self) end
 		self:GotoState("Busy")
 		self.lowering = false
 		self:EnableLinkedRef()
-		self.SoundClose:Play(self)
+		if self.SoundClose then self.SoundClose:Play(self) end
 		self:RegisterForAnimationEvent(self, "TransitionComplete")
 		self:PlayAnimation("Stage1")
 	end

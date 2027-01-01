@@ -22,15 +22,18 @@ return function(C)
 	local function mission(self) return rt.cast(self, "CWFortSiegeMissionScript") end
 	local function resetting(self) return kmy(self).CWs.resettingGarrisons end
 
-	-- The aliases named prefix1..prefixN, in order, then None up to `slots`.
+	-- The aliases named prefix1..prefixN, in order, then nil up to `slots`.
 	local function aliases(self, prefix, n, slots)
 		local t = {}
-		for i = 1, slots or n do t[i] = i <= n and self[prefix .. i] or rt.None end
+		for i = 1, slots or n do t[i] = i <= n and self[prefix .. i] or nil end
 		return table.unpack(t, 1, slots or n)
 	end
 
 	local function each(self, prefix, n, fn, ...)
-		for i = 1, n do rt.call(self[prefix .. i], fn, ...) end
+		for i = 1, n do
+			local alias = self[prefix .. i]
+			if alias then rt.call(alias, fn, ...) end
+		end
 	end
 
 	local function register_reinforcements(self)
@@ -55,9 +58,9 @@ return function(C)
 		if m.SpecialNonFortSiege == 1 then -- the final attack inside Solitude or Windhelm: accept at once
 			q.CWs:StartCWCitizensFlee(fort)
 			self:SetStage(10)
-			self.Alias_CWFortSiegeClutterToggle:GetReference():Enable()
-			self.Alias_CWFortSiegeClutterEnableForever:GetReference():Enable()
-			self.Alias_CWFortSiegeClutterDisableForever:GetReference():Disable()
+			self.Alias_CWFortSiegeClutterToggle:TryToEnable()
+			self.Alias_CWFortSiegeClutterEnableForever:TryToEnable()
+			self.Alias_CWFortSiegeClutterDisableForever:TryToDisable()
 		end
 	end
 
@@ -97,7 +100,7 @@ return function(C)
 		end
 		q.CWBattlePhase:SetValue(0)
 		q.CWs.CWThreatCombatBarksS:RegisterBattlePhaseChanged()
-		self.Alias_MapMarker:GetReference():Enable()
+		self.Alias_MapMarker:TryToEnable()
 		self.shutdown = D.AwaitPlayerGone
 		self:GotoState("Waiting")
 		self:OnTick()
@@ -107,11 +110,11 @@ return function(C)
 	local function hand_over(self)
 		local q, m, cws = kmy(self), mission(self), kmy(self).CWs
 		local door = self.Alias_JarlsHouseDoor:GetReference()
-		if rt.cast(door, "bool") then door:BlockActivation(false) end
+		if door then door:BlockActivation(false) end
 		cws:UnregisterEventHappening(self.Alias_Fort:GetLocation())
 		local enemies = cws:GetPlayerAllegianceEnemyFaction(true)
-		self.Alias_Jarl:GetActorReference():RemoveFromFaction(enemies)
-		self.Alias_Housecarl:GetActorReference():RemoveFromFaction(enemies)
+		self.Alias_Jarl:TryToRemoveFromFaction(enemies)
+		self.Alias_Housecarl:TryToRemoveFromFaction(enemies)
 		rt.cast(self.Alias_Jarl, "DefaultAliasModAggression"):ResetAggression()
 		rt.cast(self.Alias_HouseCarl, "DefaultAliasModAggression"):ResetAggression()
 		q:DisableAllAliases()
@@ -120,7 +123,7 @@ return function(C)
 		self.shutdown = D.AwaitGarrisons
 		if m.SpecialNonFortSiege == 1 or m.SpecialCapitalResolutionFortSiege == 1 then
 			cws:StopCWCitizensFlee()
-			self.Alias_CWFortSiegeClutterToggle:GetReference():Disable()
+			self.Alias_CWFortSiegeClutterToggle:TryToDisable()
 			if m.SpecialCapitalResolutionFortSiege == 1 then
 				cws:WinHoldAndSetOwner(self.Alias_Hold:GetLocation(), true, false) -- assumes the attackers won
 			end

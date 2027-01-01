@@ -28,20 +28,24 @@ return function(C)
 		local k, p = katria(self), player()
 		if self:GetStageDone(30) then
 			self.f32 = F32.CatchingUp
-			k:CatchUp(p:GetDistance(self.KatriaMoveTarget13) > 768 and p or self.KatriaMoveTarget13)
+			if k then k:CatchUp(p:GetDistance(self.KatriaMoveTarget13) > 768 and p or self.KatriaMoveTarget13) end
 		elseif p:GetDistance(self.KatriaPuzzleChairMarker) > 768 then
 			self.f32 = F32.Waiting
 			self.f32_t = 0.5
-			k:Disable(false)
-			k:MoveTo(p)
-			k:FadeInNoWait()
+			if k then
+				k:Disable(false)
+				k:MoveTo(p)
+				k:FadeInNoWait()
+			end
 		else
 			self.f32 = F32.Fading
 			self:SetStage(76)
-			k:Disable()
-			k:EvaluatePackage()
-			k:MoveToPackageLocation()
-			k:FadeIn()
+			if k then
+				k:Disable()
+				k:EvaluatePackage()
+				k:MoveToPackageLocation()
+				k:FadeIn()
+			end
 		end
 		self:OnTick()
 	end
@@ -63,22 +67,24 @@ return function(C)
 		rt.cast(self, "DLC1LD_D2QuestScript"):StopScenes()
 		if not self:GetStageDone(30) then return end
 		local k = katria(self)
-		if k:IsInCombat() then return end -- Papyrus checked again at once, with the same answer
+		if k and k:IsInCombat() then return end -- Papyrus checked again at once, with the same answer
 		self.f50 = F50.Warping
-		k:Warp(self.KatriaMoveTarget7)
+		if k then k:Warp(self.KatriaMoveTarget7) end
 	end
 
 	local function f50_tick(self)
 		if self.f50 ~= F50.Warping or not katria_settled(self) then return end
 		self.f50 = F50.Idle
-		if katria(self):IsInCombat() then return end
+		local k = katria(self)
+		if k and k:IsInCombat() then return end
 		self.DLC1LD_07_KatriaCommentSealedDoor:Start()
 		rt.cast(self.DoorSuccessTrigger, "DLC1LD_DoorTriggerToggleScript"):EnableDoorTrigger()
 	end
 
 	-- the fade-out, move and fade-in were its last lines
 	function C:Fragment_80()
-		if not self:GetStageDone(22) then katria(self):Warp(self.KatriaMoveTarget3) end
+		local k = katria(self)
+		if k and not self:GetStageDone(22) then k:Warp(self.KatriaMoveTarget3) end
 	end
 
 	function C:OnTick()

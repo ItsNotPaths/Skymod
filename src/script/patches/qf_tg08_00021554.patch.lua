@@ -27,7 +27,8 @@ return function(C)
 			self.f36_t = 0.5
 			self:SetObjectiveCompleted(40, true)
 			self:SetObjectiveDisplayed(45, true)
-			self.Alias_MercerAlias:GetReference():PlaceAtMe(q.TG08BShockwaveExplosion)
+			local ref = self.Alias_MercerAlias:GetReference()
+			if ref then ref:PlaceAtMe(q.TG08BShockwaveExplosion) end
 		elseif self.f36 == F.Shockwave and self.f36_t <= 0 then
 			self.f36 = F.Idle
 			q.pTG08BRisingWaterRef:Activate(q.pTG08BRisingWaterRef)

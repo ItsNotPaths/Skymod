@@ -16,7 +16,7 @@ return function(C)
 		if self.isfiring then return end -- a second start while firing is dropped
 		self.isfiring = true
 		self:ResolveLeveledWeapon()
-		self.windupsound:play(self)
+		if self.windupsound then self.windupsound:play(self) end
 		self.firestage = S.Windup
 		self.firesw = self.initialdelay
 	end

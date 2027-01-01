@@ -44,13 +44,16 @@ return function(C)
 		if akSource ~= self or asEventName ~= "done" then return end
 		if self.hit_opening then
 			self.hit_opening = false
-			self:GetLinkedRef():SetOpen()
+			local ref = self:GetLinkedRef()
+			if ref then ref:SetOpen() end
 		elseif self.loop == L.Opening then
-			self:GetLinkedRef():SetOpen()
+			local ref = self:GetLinkedRef()
+			if ref then ref:SetOpen() end
 			self.loop = L.Hold
 			self.t = 2.0
 		elseif self.loop == L.Closing then
-			self:GetLinkedRef():SetOpen(false)
+			local ref = self:GetLinkedRef()
+			if ref then ref:SetOpen(false) end
 			self:GotoState("sWaitingForHit")
 			next_cycle(self)
 		end
@@ -59,7 +62,8 @@ return function(C)
 	function C:OnTick()
 		if self.loop == L.Idle or self.t > 0 then return end
 		if self.loop == L.Delay then
-			steam(self):EnableNoWait(true)
+			local ref = steam(self)
+			if ref then ref:EnableNoWait(true) end
 			self.loop = L.Steam
 			self.t = self.t + 0.25
 		elseif self.loop == L.Steam then
@@ -75,7 +79,8 @@ return function(C)
 				self:PlayAnimation("open")
 			end
 		elseif self.loop == L.Hold then
-			steam(self):DisableNoWait(true)
+			local ref = steam(self)
+			if ref then ref:DisableNoWait(true) end
 			self.loop = L.Back
 			self.t = self.t + self.fDelayBeforeLoopingBack
 		elseif self.loop == L.Back then

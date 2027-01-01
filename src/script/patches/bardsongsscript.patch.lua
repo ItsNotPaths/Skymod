@@ -38,7 +38,8 @@ return function(C)
         if ChangeSettings == true then self:StopAllSongs() end
         self.Playing = 1
 
-        if rt.cast(Bard, "actor"):IsInFaction(self.CurrentFollowerFaction) then
+        local singer = rt.cast(Bard, "actor")
+        if singer and singer:IsInFaction(self.CurrentFollowerFaction) then
             self.Playing = 0
             return abort(self)
         end
@@ -56,7 +57,7 @@ return function(C)
             self.SavedPlayContinuous = PlayContinuous
         end
 
-        if rt.cast(Bard, "actor"):GetActorBase() == self.TalsgarTheWanderer then
+        if singer and singer:GetActorBase() == self.TalsgarTheWanderer then
             self.SavedPlayContinuous = false
         end
 
@@ -74,7 +75,7 @@ return function(C)
 
         if SongToPlay == 0 then SongToPlay = self:GetRandomSong(Bard) end
 
-        if rt.cast(Bard, "actor"):IsInFaction(self.CurrentFollowerFaction) then
+        if singer and singer:IsInFaction(self.CurrentFollowerFaction) then
             self.Playing = 0
             return abort(self)
         end

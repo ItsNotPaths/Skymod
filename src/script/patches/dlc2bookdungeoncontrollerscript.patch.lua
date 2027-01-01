@@ -47,7 +47,7 @@ return function(C)
 			and (not bRequireRewardsShownToMove or bRewardsShown)
 		if book.myQuest then book.myQuest:SetStage(book.myQuestStage) end
 		local myBook = rt.cast(book:GetLinkedRef(self.DLC2ApocryphaBookLink), "DLC2BlackBookScript")
-		if myBook and moving then self:ReadBook(myBook, rt.None) end
+		if myBook and moving then self:ReadBook(myBook, nil) end
 		if bShowRewardsOnActivation and not bRewardsShown then
 			self.rewards_book = book
 			self:OnTick()
@@ -58,7 +58,7 @@ return function(C)
 	function C:ReadBook(pDataBook, pRealBook)
 		if self.read ~= R.Idle then return false end
 		local p = player()
-		self.read_book, self.read_real = pDataBook, pRealBook or rt.None
+		self.read_book, self.read_real = pDataBook, pRealBook or nil
 		self.read_unequip = (p:GetEquippedItemType(0) > 0 or p:GetEquippedItemType(1) > 0) and p:IsWeaponDrawn()
 		self.read = R.Opening
 		self.read_t = 1.5 -- the book's opening animation (WaitMenuMode)
@@ -77,7 +77,8 @@ return function(C)
 		local base = book:GetBaseObject()
 		if rt.cast(base, "Book") and p:GetItemCount(base) == 0 and self.read_real then
 			self:TakeBook(book)
-			book:GetLinkedRef(self.DLC2LinkBlackBookSound):Disable()
+			local ref = book:GetLinkedRef(self.DLC2LinkBlackBookSound)
+			if ref then ref:Disable() end
 			p:AddItem(self.read_real)
 		end
 		controls(false, book.DisableLooking)
@@ -102,7 +103,7 @@ return function(C)
 		local book = self.read_book
 		if self.read == R.Opening then return read_opened(self) end
 		if self.read == R.Refused then
-			game("ShakeCamera", rt.None, 0.5, 1.5)
+			game("ShakeCamera", nil, 0.5, 1.5)
 			self.AMBBlackBookShakeMarker:Play(player())
 			menu_only(true)
 			self.read = R.Idle
@@ -211,7 +212,8 @@ return function(C)
 		self.bHMIntroScenePlayed = true
 		self.intro_index = index
 		self.HermaeusMoraTA:MoveTo(player())
-		rt.aget(self.HermaeusMoraIntroFX, index):ChangeState(true)
+		local ref = rt.aget(self.HermaeusMoraIntroFX, index)
+		if ref then ref:ChangeState(true) end
 		self.intro = I.Appearing
 		self.intro_t = 1.0
 	end
@@ -242,7 +244,8 @@ return function(C)
 			if scene:IsPlaying() then return end
 		end
 		self.intro = I.Idle
-		rt.aget(self.HermaeusMoraIntroFX, self.intro_index):ChangeState(false)
+		local ref = rt.aget(self.HermaeusMoraIntroFX, self.intro_index)
+		if ref then ref:ChangeState(false) end
 		self.HermaeusMoraTA:Disable()
 	end
 
@@ -281,9 +284,9 @@ return function(C)
 	local function rewards_tick(self)
 		if not self.rewards_book or self.read ~= R.Idle then return end
 		local book = self.rewards_book
-		self.rewards_book = rt.None
-		local reward = rt.cast(book, "DLC2ApocryphaBookRewardScript")
-		if reward then reward:ShowRewards() else rt.cast(book, "DLC2MiraakAltarScript"):ShowRewards() end
+		self.rewards_book = nil
+		local reward = rt.cast(book, "DLC2ApocryphaBookRewardScript") or rt.cast(book, "DLC2MiraakAltarScript")
+		if reward then reward:ShowRewards() end
 	end
 
 	-- callees first, so a caller sees a callee that finished this tick

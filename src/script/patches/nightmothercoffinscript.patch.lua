@@ -25,7 +25,8 @@ return function(C)
 
 	-- the DB10 block runs right after the DB04 block ends, as in the one Papyrus handler
 	local function db10Start(self)
-		if self.pNazirAlias:GetActorRef():IsInCombat() then return false end
+		local nazir = self.pNazirAlias:GetActorRef()
+		if nazir and nazir:IsInCombat() then return false end
 		if self.DB10:GetStage() ~= 50 or self.pCoffinEscape ~= 0 then return false end
 		enterBox(self)
 		return true
@@ -40,9 +41,9 @@ return function(C)
 		end, L.Db04Sealed },
 		[L.Db04Sealed] = { 1.25, function(self)
 			self.db04:SetStage(20)
-			self.pNazirAlias:GetActorRef():StopCombat()
+			self.pNazirAlias:TryToStopCombat()
 			player():StopCombatAlarm()
-			self.pCiceroAlias:GetRef():MoveTo(self.pCiceroOutChamberMarker, 0.0, 0.0, 0.0, true)
+			self.pCiceroAlias:TryToMoveTo(self.pCiceroOutChamberMarker)
 			self.pCiceroNightMotherScene:Start()
 			self.pInCoffin = 1
 		end, L.Done },
@@ -59,11 +60,11 @@ return function(C)
 		[L.Db10Wake] = { 2.0, function(self) self.Body:PlayAnimation("playanim01") end, L.Db10Flood },
 		[L.Db10Flood] = { 5.0, function(self)
 			self.NMCoffinFullBlackIS:ApplyCrossfade(0.25)
-			self.pBabetteAlias:GetReference():Enable(false)
+			self.pBabetteAlias:TryToEnable()
 			self.NightMotherCoffinWater:Enable(false)
 			self.NightMotherCorpseWater:Enable(false)
-			self.pNazirAlias:GetReference():MoveTo(self.NazirLakeMarker, 0.0, 0.0, 0.0, true)
-			self.pBabetteAlias:GetReference():MoveTo(self.BabetteLakeMarker, 0.0, 0.0, 0.0, true)
+			self.pNazirAlias:TryToMoveTo(self.NazirLakeMarker)
+			self.pBabetteAlias:TryToMoveTo(self.BabetteLakeMarker)
 			self.DB10:SetStage(55)
 			self.DBSanc_NMCoffinLightToggle:Disable(false)
 		end, L.Db10Lake },

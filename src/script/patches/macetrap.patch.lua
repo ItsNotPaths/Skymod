@@ -14,7 +14,7 @@ return function(C)
 		if self.fire ~= C.Fire.Idle then return end -- doOnce
 		self.fire, self.fireClock = C.Fire.Windup, self.initialdelay
 		trace(self, "windup, hits in " .. self.initialdelay .. "s")
-		self.hitbase:GotoState("CanHit")
+		if self.hitbase then self.hitbase:GotoState("CanHit") end
 		self:SetMotionType(1, true)
 		self.windupsound:play(self)
 		self:ResolveLeveledDamage()
@@ -33,7 +33,7 @@ return function(C)
 			end
 		elseif self.fire == C.Fire.HitWindow then
 			trace(self, "hit window closes")
-			self.hitbase:GotoState("CannotHit")
+			if self.hitbase then self.hitbase:GotoState("CannotHit") end
 			self.fire = C.Fire.Done
 		end
 	end

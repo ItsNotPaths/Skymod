@@ -89,12 +89,12 @@ return function(C)
 		if rt.alen(self.resetLocs) == 0 then
 			self.resetLocs, self.resetFactions = rt.array(0, "Location"), rt.array(0, "Int")
 		end
-		self.resetLocs[#self.resetLocs + 1] = loc
-		self.resetFactions[#self.resetFactions + 1] = faction
+		rt.apush(self.resetLocs, loc)
+		rt.apush(self.resetFactions, faction)
 	end
 
 	local function take_first(self)
-		return table.remove(self.resetLocs, 1), table.remove(self.resetFactions, 1)
+		return rt.aremove(self.resetLocs, 0), rt.aremove(self.resetFactions, 0)
 	end
 
 	-- a flag set by anything, even an old save, is timed from resetStarted (0 when never started here)
@@ -286,7 +286,7 @@ return function(C)
 			return
 		end
 		local loc = self.fleeLocation
-		self.fleeLocation = rt.None
+		self.fleeLocation = nil
 		self.CWCitizensFleeStart:SendStoryEvent(loc)
 	end
 

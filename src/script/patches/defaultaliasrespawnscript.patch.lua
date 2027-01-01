@@ -5,7 +5,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.respawn_t = rt.timer(rt.None)
+	C.__vars.respawn_t = rt.timer_off()
 	C.__vars.respawn_quest = rt.form("defaultquestrespawnscript")
 	local Normal = rt.state(C, "normal")
 
@@ -14,18 +14,18 @@ return function(C)
 		local myQuest = rt.cast(self:GetOwningQuest(), "defaultquestrespawnscript")
 		self:GotoState("respawning")
 		myQuest:TryToRespawn(self)
-		if self.respawn_t == rt.None then
+		if self.respawn_t == nil then
 			self:GotoState("normal")
 		end
 	end
 
 	function C:OnTick()
-		if self.respawn_t == rt.None or self.respawn_t > 0 then return end
-		self.respawn_t = rt.None
+		if self.respawn_t == nil or self.respawn_t > 0 then return end
+		self.respawn_t = nil
 		local myQuest = self.respawn_quest
 		self.respawn_quest = nil
 		if self.brespawningon then
-			myQuest:Respawn(self)
+			if myQuest then myQuest:Respawn(self) end
 		end
 		self:GotoState("normal")
 	end

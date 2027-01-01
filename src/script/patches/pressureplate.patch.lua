@@ -11,7 +11,8 @@ return function(C)
 		self:GotoState("DoNothing")
 		if self.vars["::storedtriggertype_var"] == 1 then self.vars["::type_var"] = 3 end
 		self:Activate(self)
-		rt.call(self.vars["::triggersound_var"], "play", self)
+		local sound = self.vars["::triggersound_var"]
+		if sound then sound:Play(self) end
 		self:playAnimation("Down")
 		if self.objectsInTrigger == 0 then
 			self:GotoState("Inactive")

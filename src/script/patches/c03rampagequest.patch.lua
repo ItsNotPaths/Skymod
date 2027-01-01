@@ -45,7 +45,8 @@ return function(C)
 		player:RemoveFromFaction(self.PlayerWerewolfFaction)
 		player:RemoveFromFaction(self.WerewolfFaction)
 		for i = 0, self.CrimeFactions:GetSize() - 1 do
-			rt.cast(self.CrimeFactions:GetAt(i), "faction"):SetPlayerEnemy(false)
+			local ref = rt.cast(self.CrimeFactions:GetAt(i), "faction")
+			if ref then ref:SetPlayerEnemy(false) end
 		end
 		rt.static("Game", "SetPlayerReportCrime", true)
 		rt.static("Game", "EnableFastTravel", true)

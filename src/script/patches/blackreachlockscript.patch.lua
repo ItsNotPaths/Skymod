@@ -21,11 +21,11 @@ return function(C)
     local Busy = rt.state(C, "busy")
     function Busy:OnTick()
         if self.openT > 0 then return end
-        self.DweBREntranceStair:Activate(self.DweBREntranceStair, false)
+        if self.DweBREntranceStair then self.DweBREntranceStair:Activate(self.DweBREntranceStair, false) end
         self:GotoState("done")
         self.isAnimating = false
         local abls = rt.cast(self, "alftandblackreachlockscript")
-        if abls ~= rt.cast(rt.None, "alftandblackreachlockscript") then
+        if abls then
             abls.isOpen = true
         end
     end

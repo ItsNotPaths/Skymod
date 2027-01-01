@@ -20,7 +20,7 @@ return function(C)
 		if self.frag1 ~= Frag1.Idle then return end -- a run happens once
 		local player = rt.static("Game", "GetPlayer")
 		player:RemoveItem(self.alias_karstaagskullitem:GetReference())
-		self.alias_karstaagskullstatic:GetReference():Enable()
+		self.alias_karstaagskullstatic:TryToEnable()
 		self.ambrumbleshake:Play(player)
 		self.frag1cur = self.alias_karstaagskullstatic:GetReference()
 		self.frag1, self.frag1T = Frag1.Chain, 0.0
@@ -39,7 +39,7 @@ return function(C)
 
 	function C:OnTick()
 		if self.frag1 == Frag1.Chain then
-			if self.frag1cur == rt.None then
+			if self.frag1cur == nil then
 				self.frag1, self.frag1T = Frag1.Settle, 2.0
 			elseif self.frag1T <= 0 then
 				rt.cast(self.frag1cur, "dlc2dunkarstaagbonefxscript"):TriggerBones()
@@ -48,18 +48,21 @@ return function(C)
 			end
 		elseif self.frag1 == Frag1.Settle and self.frag1T <= 0 then
 			rt.static("Game", "ShakeController", 0.75, 0.75, 3)
-			rt.static("Game", "ShakeCamera", rt.None, 0.5, 3)
+			rt.static("Game", "ShakeCamera", nil, 0.5, 3)
 			self.ambrumbleshake:Play(rt.static("Game", "GetPlayer"))
 			local karstaagRef = self.alias_karstaag:GetReference()
-			karstaagRef:PlaceAtMe(self.summontargetfxactivator)
-			karstaagRef:Enable(true)
+			if karstaagRef then
+				karstaagRef:PlaceAtMe(self.summontargetfxactivator)
+				karstaagRef:Enable(true)
+			end
 			self.frag1 = Frag1.Idle
 		end
 
 		if self.frag2 == Frag2.Waiting and self.frag2T <= 0 then
 			local player = rt.static("Game", "GetPlayer")
 			player:AddSpell(self.dlc2conjurekarstaag, true)
-			rt.cast(self.alias_karstaag:GetActorRef(), "dlc2dunkarstaagghostscript"):DissolveKarstaag()
+			local ref = rt.cast(self.alias_karstaag:GetActorRef(), "dlc2dunkarstaagghostscript")
+			if ref then ref:DissolveKarstaag() end
 			self.frag2 = Frag2.Idle
 		end
 	end

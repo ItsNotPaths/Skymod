@@ -28,7 +28,8 @@ return function(C)
 		if self:IsDead() then
 			self.bPlaceOil = false
 		elseif self:IsInCombat() then
-			self:PlaceAtMe(self.OilPool):SetAngle(0, 0, 0)
+			local ref = self:PlaceAtMe(self.OilPool)
+			if ref then ref:SetAngle(0, 0, 0) end
 		end
 		self.placeT = self.placeT + self.fTimeBetweenPlacement
 	end

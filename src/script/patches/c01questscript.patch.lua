@@ -7,22 +7,23 @@ local rt = require('skymod.rt')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.5)
-	C.__vars.transformFallback = rt.timer(rt.None)
+	C.__vars.transformFallback = rt.timer_off()
 	local converted_tick = C.__fn.ontick -- the FightStart kill sequence's own split tick
 
 	function C:ObserverDoTransform()
+		self.transformFallback = 10.0
 		local obs = self.Observer:GetActorReference()
+		if not obs then return end
 		self.__observerOriginalRace = obs:GetActorBase():GetRace()
 		obs:GetActorBase():SetInvulnerable(true)
 		self.WerewolfChangeFX:Cast(obs)
 		self:RegisterForAnimationEvent(obs, "SetRace")
-		self.transformFallback = 10.0
 	end
 
 	function C:OnTick()
 		converted_tick(self)
-		if self.transformFallback == rt.None or self.transformFallback > 0 then return end
-		self.transformFallback = rt.None
+		if self.transformFallback == nil or self.transformFallback > 0 then return end
+		self.transformFallback = nil
 		self:ObserverActuallyTransform()
 	end
 end

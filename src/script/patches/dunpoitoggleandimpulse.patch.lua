@@ -50,7 +50,8 @@ return function(C)
 		while self.toggleIdx >= 0 and self.toggleT <= 0 do
 			local i = self.toggleIdx
 			if rt.aget(self.toggleWasDisabled, i) then
-				rt.aget(self.toggleObj, i):ApplyHavokImpulse(0, 0, 1, 1)
+				local ref = rt.aget(self.toggleObj, i)
+				if ref then ref:ApplyHavokImpulse(0, 0, 1, 1) end
 			end
 			self.toggleIdx = i - 1
 			self.toggleT = (self.toggleIdx >= 0 and rt.aget(self.toggleWasDisabled, self.toggleIdx)) and 0.01 or 0.0

@@ -7,11 +7,11 @@ local rt = require('skymod.rt')
 return function(C)
 	local split_tick = C.__fn.ontick
 	C.__vars.goAwayPending = rt.bool(false)
-	C.__vars.crossfadeT = rt.timer(rt.None) -- None: no crossfade wait pending
+	C.__vars.crossfadeT = rt.timer_off() -- nil: no crossfade wait pending
 	C.__vars.TickRate = rt.float(0.5)
 
 	function C:GoAway()
-		if self.goAwayPending or self.crossfadeT ~= rt.None then return end -- a second start is dropped
+		if self.goAwayPending or self.crossfadeT ~= nil then return end -- a second start is dropped
 		self.goAwayPending = true
 	end
 
@@ -20,13 +20,13 @@ return function(C)
 		if self.goAwayPending and self:GetState() ~= "playing" then
 			self.goAwayPending = false
 			self:GotoState("goingaway")
-			self.learnwordfadeloop02:ApplyCrossfade(0.5)
+			if self.learnwordfadeloop02 then self.learnwordfadeloop02:ApplyCrossfade(0.5) end
 			self:PlayAnimation("Away")
 			self.crossfadeT = 1.5
 			return
 		end
-		if self.crossfadeT == rt.None or self.crossfadeT > 0 then return end
-		self.crossfadeT = rt.None
+		if self.crossfadeT == nil or self.crossfadeT > 0 then return end
+		self.crossfadeT = nil
 		rt.static("ImageSpaceModifier", "RemoveCrossFade", 0.5)
 	end
 end

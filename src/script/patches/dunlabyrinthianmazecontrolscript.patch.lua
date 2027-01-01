@@ -13,6 +13,7 @@ local steps = {}
 steps[S.PortalOn] = function(self)
 	self.myPortal:PlayAnimation("playAnim02")
 	self.dremora = self.dremoraPoint:PlaceAtMe(self.lvlDremoraMelee)
+	if not self.dremora then return S.Done end
 	self.dremora:AddItem(self.dunLabyrinthianMazeCircletReward, 1)
 	self.dremora:EquipItem(self.dunLabyrinthianMazeCircletReward, true)
 	return S.AwaitPlayer

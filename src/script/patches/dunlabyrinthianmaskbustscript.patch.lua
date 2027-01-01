@@ -11,7 +11,8 @@ return function(C)
 
 	local function move(self, anim)
 		self.anim = anim
-		self:GetLinkedRef():PlayAnimation(anim)
+		local ref = self:GetLinkedRef()
+		if ref then ref:PlayAnimation(anim) end
 		self:GotoState("Moving")
 		self:OnTick()
 	end
@@ -34,7 +35,8 @@ return function(C)
 	function Moving:OnActivate(actronaut) end -- blocked, as before
 
 	function Moving:OnTick()
-		if self:GetLinkedRef():IsAnimRunning(self.anim) then return end
+		local mask = self:GetLinkedRef()
+		if mask and mask:IsAnimRunning(self.anim) then return end
 		self.anim = ""
 		self:GotoState("")
 		self:updateMaster()

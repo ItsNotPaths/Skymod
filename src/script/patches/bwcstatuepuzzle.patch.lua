@@ -44,8 +44,8 @@ return function(C)
 		self[string.lower(mine) .. "Flame"]:Disable()
 		self["brightLight" .. mine]:Disable()
 		if not self[string.lower(other) .. "Sound"]:IsDisabled() then
-			self.brightLightBack:Disable()
-			self.puzzDoor:Activate(self.doorMarker)
+			if self.brightLightBack then self.brightLightBack:Disable() end
+			if self.puzzDoor then self.puzzDoor:Activate(self.doorMarker) end
 		end
 		finish(self)
 	end

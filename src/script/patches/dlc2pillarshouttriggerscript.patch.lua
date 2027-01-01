@@ -26,9 +26,11 @@ return function(C)
 	end
 
 	function C:MonsterAppears()
-		self.myMonster:RegisterPillarShoutTrigger(self)
-		self.myMonster:Enable()
-		self.myMonster:Activate(self)
+		if self.myMonster then
+			self.myMonster:RegisterPillarShoutTrigger(self)
+			self.myMonster:Enable()
+			self.myMonster:Activate(self)
+		end
 		if not self.QuestMonsterAlias then
 			self.phStage = C.Stage.Idle
 			return self:__finishAppear()
@@ -59,12 +61,15 @@ return function(C)
 			self.phStage = C.Stage.Idle
 			self.DLC2PillarDestroyedStart:SendStoryEventAndWait{ akRef1 = self, akRef2 = self.gsMonster }
 			self:StoneExplodes()
-			self.myLinkedStone.Freed = true
-			self.myLinkedStone:SetDestroyed(false)
+			if self.myLinkedStone then
+				self.myLinkedStone.Freed = true
+				self.myLinkedStone:SetDestroyed(false)
+			end
 			self:MonsterAppears()
 		elseif self.phStage == C.Stage.Appearing then
 			if self.maT > 0 then return end
-			if self.QuestMonsterAlias:GetReference() ~= self.myMonster or self.maCount < 5 then
+			local monster = self.QuestMonsterAlias and self.QuestMonsterAlias:GetReference()
+			if monster ~= self.myMonster or self.maCount < 5 then
 				self.maCount = self.maCount + 1
 				self.maT = self.maT + 1.0
 				return
@@ -84,8 +89,8 @@ return function(C)
 		self.DoOnce = true
 		local myLinkedToggle = self:GetLinkedRef(self.DLC2LinkPillarToggle)
 		self.myLinkedStone = self:GetLinkedRef(self.DLC2LinkPillarStandingStone)
-		self.myLinkedStone:SetDestroyed(true)
-		myLinkedToggle:Disable()
+		if self.myLinkedStone then self.myLinkedStone:SetDestroyed(true) end
+		if myLinkedToggle then myLinkedToggle:Disable() end
 		self:GatherSpectators()
 	end
 end

@@ -29,10 +29,11 @@ return function(C)
 		trace("Set New Home called from actor proxy")
 		self:WaitForPlayer(false)
 		self.MovingTogglePackageOn = true
-		self.PetRefAlias:GetActorReference():EvaluatePackage()
+		self.PetRefAlias:TryToEvaluatePackage()
 		self.PetHomeMarker:ForceRefTo(newLocation:GetReference())
 		if dismiss then
-			self.PetRefAlias:GetActorReference():SetFactionRank(self.PetFramework_PetFollowingFaction, 0)
+			local who = self.PetRefAlias:GetActorReference()
+			if who then who:SetFactionRank(self.PetFramework_PetFollowingFaction, 0) end
 		end
 		self.pendingHome, self.pendingWarp = newLocation, doWarp
 		self.homeStage = S.Toggling
@@ -43,7 +44,7 @@ return function(C)
 		if self.homeStage == S.Idle or self.homeT > 0 then return end
 		if self.homeStage == S.Toggling then
 			self.MovingTogglePackageOn = false
-			self.PetRefAlias:GetActorReference():EvaluatePackage()
+			self.PetRefAlias:TryToEvaluatePackage()
 			if self.pendingWarp then
 				self.homeStage = S.Warping
 				self.homeT = self.homeT + 0.01
@@ -52,7 +53,8 @@ return function(C)
 			self.homeStage = S.Idle
 			return finish(self)
 		end
-		self.PetRefAlias:GetReference():MoveTo(self.pendingHome:GetReference(), 0.0, 0.0, 0.0, false)
+		local ref = self.PetRefAlias:GetReference()
+		if ref then ref:MoveTo(self.pendingHome:GetReference(), 0.0, 0.0, 0.0, false) end
 		self.homeStage = S.Idle
 		finish(self)
 	end

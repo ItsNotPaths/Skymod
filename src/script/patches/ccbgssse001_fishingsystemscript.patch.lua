@@ -294,12 +294,18 @@ return function(C)
 		local catch, supplies, m = self.catchRef, self.currentFishingSupplies, marker(self)
 		self.fanfare = FF.Showing
 		self.fanfare_t = self.fanfare_t + self.DURATION_SUCCESSVIEW
-		catch:SetMotionType(catch.Motion_Keyframed)
-		catch:Disable()
-		self.fanfareLight = supplies:PlaceAtMe{ akFormToPlace = self.ccBGSSSE001_CatchSuccessLight, abInitiallyDisabled = true }
-		self.fanfareLight:MoveToNode(m, "LightNode")
+		if catch then
+			catch:SetMotionType(catch.Motion_Keyframed)
+			catch:Disable()
+		end
+		local light = supplies:PlaceAtMe{ akFormToPlace = self.ccBGSSSE001_CatchSuccessLight, abInitiallyDisabled = true }
+		self.fanfareLight = light
+		if light then
+			light:MoveToNode(m, "LightNode")
+			light:EnableNoWait(false)
+		end
+		if not catch then return end
 		catch:MoveToNode(m, self.nextCatchData.successNodeName)
-		self.fanfareLight:EnableNoWait(false)
 		catch:EnableNoWait(true)
 		self.PlayerRef:AddItem(catch:GetBaseObject())
 	end
@@ -307,18 +313,22 @@ return function(C)
 	local function fanfare_tick(self)
 		if self.fanfare == FF.Idle or self.fanfare_t > 0 then return end
 		if self.fanfare == FF.Loading then
-			if not self.catchRef:Is3DLoaded() then
+			if self.catchRef and not self.catchRef:Is3DLoaded() then
 				self.fanfare_t = 0.2
 				return
 			end
 			return fanfare_loaded(self)
 		end
 		self.fanfare = FF.Idle
-		self.fanfareLight:DisableNoWait()
-		self.catchRef:DisableNoWait()
-		self.fanfareLight:Delete()
-		self.catchRef:Delete()
-		self.fanfareLight, self.catchRef = rt.None, rt.None
+		if self.fanfareLight then
+			self.fanfareLight:DisableNoWait()
+			self.fanfareLight:Delete()
+		end
+		if self.catchRef then
+			self.catchRef:DisableNoWait()
+			self.catchRef:Delete()
+		end
+		self.fanfareLight, self.catchRef = nil, nil
 		self.ccBGSSSE001_CatchSuccessDOF:Remove()
 		if self.currentSystemState ~= self.SYSTEMSTATE_CATCH_RESOLVE then
 			game("EnablePlayerControls") -- failsafe: we shouldn't have been able to get here

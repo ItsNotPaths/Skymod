@@ -7,7 +7,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.off_t = rt.timer(rt.None)
+	C.__vars.off_t = rt.timer_off()
 	local Off, Left, Right, Busy = rt.state(C, "OFFpos"), rt.state(C, "LEFTpos"), rt.state(C, "RIGHTpos"), rt.state(C, "busyState")
 	local split_tick = C.__fn.ontick
 
@@ -41,8 +41,8 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.off_t == rt.None or self.off_t > 0 then return end
-		self.off_t = rt.None
+		if self.off_t == nil or self.off_t > 0 then return end
+		self.off_t = nil
 		self:GotoState("OFFpos")
 	end
 end

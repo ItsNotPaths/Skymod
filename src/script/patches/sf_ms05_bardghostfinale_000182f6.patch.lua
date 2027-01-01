@@ -11,15 +11,17 @@ return function(C)
 	function C:Fragment_4()
 		if self:GetState() == "Fading" then return end
 		self.ghost = self.Bard:GetActorRef()
-		self.ghost:FadeOut()
+		if self.ghost then self.ghost:FadeOut() end
 		self:GotoState("Fading")
 	end
 
 	function Fading:OnTick()
-		if self.ghost and self.ghost.fading ~= rt.None then return end
+		if self.ghost and self.ghost.fading ~= nil then return end
 		self:GotoState("")
 		local player = rt.static("Game", "GetPlayer")
-		self.BardScene10MistOffMarker:GetReference():Activate(player)
-		self.BardScene10BeamOffMarker:GetReference():Activate(player)
+		local ref = self.BardScene10MistOffMarker:GetReference()
+		if ref then ref:Activate(player) end
+		ref = self.BardScene10BeamOffMarker:GetReference()
+		if ref then ref:Activate(player) end
 	end
 end

@@ -24,7 +24,7 @@ return function(C)
 	function Arriving:OnTick()
 		if self.arrivalT > 0 then return end
 		self:GotoState("")
-		self.Alias_Odahviing:GetRef():Enable()
+		self.Alias_Odahviing:TryToEnable()
 		rt.static("Game", "GetPlayer"):SetVoiceRecoveryTime(0)
 		self:SetStage(150)
 		self.DragonAttackStage = 2

@@ -37,7 +37,7 @@ return function(C)
 		if self.TrapDisarmed or self.fire ~= S.Idle then return end
 		self.isFiring = true
 		if not self.weaponResolved then self:ResolveLeveledWeapon() end
-		self.WindupSound:Play(self)
+		if self.WindupSound then self.WindupSound:Play(self) end
 		self.fire = S.Windup
 		self.t = self.initialDelay
 		self:OnTick()

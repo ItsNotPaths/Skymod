@@ -8,16 +8,16 @@ local rt = require('skymod.rt')
 return function(C)
 	C.__vars.wwticking = rt.bool(false)
 	C.__vars.wwclean = rt.bool(true)
-	C.__vars.learnt = rt.timer(rt.None)
+	C.__vars.learnt = rt.timer_off()
 
 	local function finish_learned(self)
-		self.wordwall:playAnimation("Learned")
+		if self.wordwall then self.wordwall:playAnimation("Learned") end
 		self.finishedimod02 = false
 		self.finishedimod03 = false
 		rt.static("Game", "TeachWord", self.myword)
-		self.shoutglobal.value = self.shoutglobal.value + 1
-		self.wordsound:disableNoWait(false)
-		self.soundwallwhisper:disableNoWait(false)
+		if self.shoutglobal then self.shoutglobal.value = self.shoutglobal.value + 1 end
+		if self.wordsound then self.wordsound:disableNoWait(false) end
+		if self.soundwallwhisper then self.soundwallwhisper:disableNoWait(false) end
 		if self.myquest then self.myquest:setStage(self.mystage) end
 		if self.myenabler then self.myenabler:enableNoWait(false) end
 		if self.mylocrefmarker then self.mylocrefmarker:disableNoWait(false) end
@@ -35,26 +35,26 @@ return function(C)
 			return
 		end
 		if dist < self.middleradius and dist >= self.innerradius then
-			self.wordsound:enableNoWait(false)
-			self.soundwallwhisper:enableNoWait(false)
+			if self.wordsound then self.wordsound:enableNoWait(false) end
+			if self.soundwallwhisper then self.soundwallwhisper:enableNoWait(false) end
 			if not self.finishedimod03 and not player:IsInCombat() then
 				self.imodloop03:ApplyCrossFade(0.25)
 				self.finishedimod02 = false
 				self.finishedimod03 = true
 			end
 			if not self.finishedwordanim03 then
-				self.wordwall:playAnimation("Dark3Wild")
+				if self.wordwall then self.wordwall:playAnimation("Dark3Wild") end
 				self.finishedwordanim02 = true
 				self.finishedwordanim03 = true
 			end
 			return
 		end
 		if dist < self.outerradius and dist >= self.middleradius then
-			self.wordsound:disableNoWait(false)
-			self.soundwallwhisper:disableNoWait(false)
+			if self.wordsound then self.wordsound:disableNoWait(false) end
+			if self.soundwallwhisper then self.soundwallwhisper:disableNoWait(false) end
 			if self.finishedimod03 then
 				self.finishedwordanim03 = false
-				self.wordwall:playAnimation("Dark3ExitWild")
+				if self.wordwall then self.wordwall:playAnimation("Dark3ExitWild") end
 				self.finishedwordanim02 = true
 			end
 			if not self.finishedimod02 and not player:IsInCombat() then
@@ -63,7 +63,7 @@ return function(C)
 				self.finishedimod02 = true
 			end
 			if not self.finishedwordanim02 then
-				self.wordwall:playAnimation("Dark2Wild")
+				if self.wordwall then self.wordwall:playAnimation("Dark2Wild") end
 				self.finishedwordanim02 = true
 				self.finishedwordanim03 = false
 			end
@@ -71,7 +71,7 @@ return function(C)
 		end
 		if dist < 2000 and dist >= self.outerradius then
 			if self.finishedimod02 or self.finishedimod03 then
-				self.wordwall:playAnimation("Dark2ExitWild")
+				if self.wordwall then self.wordwall:playAnimation("Dark2ExitWild") end
 				rt.static("ImageSpaceModifier", "RemoveCrossFade", 0.5)
 				self.finishedimod02 = false
 				self.finishedimod03 = false
@@ -89,9 +89,9 @@ return function(C)
 	end
 
 	function C:OnTick()
-		if self.learnt ~= rt.None then
+		if self.learnt ~= nil then
 			if self.learnt > 0 then return end
-			self.learnt = rt.None
+			self.learnt = nil
 			finish_learned(self)
 			return
 		end
@@ -113,7 +113,7 @@ return function(C)
 			self.wwclean = true
 		elseif not self.doonce then
 			self.doonce = true
-			self.wordwall:playAnimation("DarkXWild")
+			if self.wordwall then self.wordwall:playAnimation("DarkXWild") end
 		end
 	end
 end

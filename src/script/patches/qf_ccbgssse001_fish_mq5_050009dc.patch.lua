@@ -5,7 +5,7 @@ local rt = require('skymod.rt')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
-	C.__vars.t = rt.timer(nil)
+	C.__vars.t = rt.timer_off()
 	local Waiting = rt.state(C, "Waiting")
 
 	function C:Fragment_2()

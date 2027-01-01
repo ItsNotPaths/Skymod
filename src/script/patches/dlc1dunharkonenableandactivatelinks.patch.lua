@@ -34,7 +34,7 @@ return function(C)
 			if self.actT > 0 then return end
 			self.actWaiting = false
 			local target = link_target(self, self.actIdx)
-			if target ~= rt.None then
+			if target ~= nil then
 				target:Enable()
 				target:Activate(self.actObj)
 			end
@@ -42,7 +42,8 @@ return function(C)
 		end
 		while self.actIdx <= IDX_MAX do
 			local target = link_target(self, self.actIdx)
-			if target ~= rt.None and not rt.cast(target, "Actor"):IsDead() then
+			local actor = rt.cast(target, "Actor")
+			if target ~= nil and not (actor and actor:IsDead()) then
 				self.actT = rt.static("Utility", "RandomFloat", 0.0, 0.5)
 				self.actWaiting = true
 				return

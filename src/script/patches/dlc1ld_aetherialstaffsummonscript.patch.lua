@@ -30,8 +30,10 @@ return function(C)
 				while junk > 0 do
 					local idx = rt.static("Utility", "RandomInt", 0, list:GetSize() - 1)
 					local scrap = self:PlaceAtMe(list:GetAt(idx))
-					scrap:ApplyHavokImpulse(rt.static("Utility", "RandomFloat", -1.0, 1.0),
-						rt.static("Utility", "RandomFloat", -1.0, 1.0), 1, rt.static("Utility", "RandomFloat", 5, 25))
+					if scrap then
+						scrap:ApplyHavokImpulse(rt.static("Utility", "RandomFloat", -1.0, 1.0),
+							rt.static("Utility", "RandomFloat", -1.0, 1.0), 1, rt.static("Utility", "RandomFloat", 5, 25))
+					end
 					junk = junk - 1
 				end
 				self:Disable()

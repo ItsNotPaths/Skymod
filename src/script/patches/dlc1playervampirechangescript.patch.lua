@@ -7,6 +7,12 @@
 -- OnAnimationEvent needs no change: its TransformToHuman branch is the only one that starts the run.
 local rt = require('skymod.rt')
 
+local REMOVED = { "LeveledDrainSpell", "LeveledAbility", "LeveledRaiseDeadSpell", "DLC1VampiresGrip",
+	"DLC1ConjureGargoyleLeftHand", "DLC1CorpseCurse", "DLC1VampireDetectLife", "DLC1VampireMistForm",
+	"DLC1VampireBats", "DLC1SupernaturalReflexes", "DLC1NightCloak", "DLC1Revert", "DLC1VampireLordSunDamage" }
+local DISPELLED = { "DLC1VampireDetectLife", "DLC1VampireMistForm", "DLC1SupernaturalReflexes", "DLC1Revert", "VampireHuntersSight" }
+local JEWELRY = { "pDLC1nVampireNecklaceBats", "pDLC1nVampireNecklaceGargoyle", "pDLC1nVampireRingBeast", "pDLC1nVampireRingErudite" }
+
 return function(C)
 	C.Back = rt.sequence("Idle", "Synced", "Progressing", "Settling")
 	local B = C.Back
@@ -57,17 +63,15 @@ return function(C)
 		else
 			generic.LastPower = p:GetEquippedSpell(2)
 		end
-		for _, s in ipairs({ self.LeveledDrainSpell, self.LeveledAbility, self.LeveledRaiseDeadSpell, self.DLC1VampiresGrip,
-			self.DLC1ConjureGargoyleLeftHand, self.DLC1CorpseCurse, self.DLC1VampireDetectLife, self.DLC1VampireMistForm,
-			self.DLC1VampireBats, self.DLC1SupernaturalReflexes, self.DLC1NightCloak, self.DLC1Revert, self.DLC1VampireLordSunDamage }) do
-			p:RemoveSpell(s)
+		for _, name in ipairs(REMOVED) do
+			if self[name] then p:RemoveSpell(self[name]) end
 		end
-		for _, s in ipairs({ self.DLC1VampireDetectLife, self.DLC1VampireMistForm, self.DLC1SupernaturalReflexes, self.DLC1Revert, self.VampireHuntersSight }) do
-			p:DispelSpell(s)
+		for _, name in ipairs(DISPELLED) do
+			if self[name] then p:DispelSpell(self[name]) end
 		end
 		p:RemoveSpell(self.DLC1AbVampireFloatBodyFX)
-		for _, g in ipairs({ self.pDLC1nVampireNecklaceBats, self.pDLC1nVampireNecklaceGargoyle, self.pDLC1nVampireRingBeast, self.pDLC1nVampireRingErudite }) do
-			g:SetValue(0)
+		for _, name in ipairs(JEWELRY) do
+			if self[name] then self[name]:SetValue(0) end
 		end
 		self.PlayerVampireQuest:VampireProgression(p, self.PlayerVampireQuest.VampireStatus)
 	end
@@ -86,7 +90,8 @@ return function(C)
 		self.HunterFaction:SetPlayerEnemy(false)
 		p:RemoveFromFaction(self.PlayerVampireFaction)
 		for i = 0, self.CrimeFactions:GetSize() - 1 do
-			rt.cast(self.CrimeFactions:GetAt(i), "Faction"):SetPlayerEnemy(false)
+			local ref = rt.cast(self.CrimeFactions:GetAt(i), "Faction")
+			if ref then ref:SetPlayerEnemy(false) end
 		end
 		rt.static("Game", "SetPlayerReportCrime", true)
 	end

@@ -7,7 +7,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.settle_t = rt.timer(rt.None)
+	C.__vars.settle_t = rt.timer_off()
 	C.__vars.first_target = rt.form("Actor")
 	local split_tick = C.__fn.ontick
 
@@ -16,7 +16,8 @@ return function(C)
 		mare["xSpawn" .. i]:PlaceAtMe(self.visualExplosion)
 		nightmare:MoveTo(mare["xSpawn" .. i])
 		nightmare:Enable()
-		rt.cast(nightmare, "Actor"):SetAV("health", 5000)
+		local ref = rt.cast(nightmare, "Actor")
+		if ref then ref:SetAV("health", 5000) end
 	end
 
 	-- nightmare i fixed: it becomes dream i
@@ -54,8 +55,8 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.settle_t == rt.None or self.settle_t > 0 then return end
-		self.settle_t = rt.None
+		if self.settle_t == nil or self.settle_t > 0 then return end
+		self.settle_t = nil
 		dispatch(self, self.first_target)
 	end
 

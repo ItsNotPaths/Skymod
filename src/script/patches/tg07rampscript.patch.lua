@@ -16,7 +16,7 @@ return function(C)
 		if akSource ~= self or asEventName ~= "Done" then return end
 		self:GotoState("done")
 		if self.pTG07Done == 0 and self.pTG07Quest:GetStageDone(48) == false then
-			self.pTG07Vald:GetActorRef():AddToFaction(self.pTG07ValdFaction)
+			self.pTG07Vald:TryToAddToFaction(self.pTG07ValdFaction)
 			self.pTG07Done = 1
 		end
 	end

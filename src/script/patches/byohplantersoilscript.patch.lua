@@ -23,11 +23,14 @@ return function(C)
 		self.asking = false
 		self.ClearPlanterChoice = choice
 		if choice ~= 1 then return end
-		self.PlanterContainer.PlantedFloraRef:Delete()
-		self.PlanterContainer.PlantedFloraRef = rt.None
-		self.PlanterContainer.PlantedFloraBase = rt.None
+		local planter = self.PlanterContainer
+		if planter then
+			if planter.PlantedFloraRef then planter.PlantedFloraRef:Delete() end
+			planter.PlantedFloraRef = nil
+			planter.PlantedFloraBase = nil
+		end
 		self:PlayAnimation("PlayAnim01")
 		self:GotoState("empty")
-		self.PlanterContainer:Activate(player(), false)
+		if self.PlanterContainer then self.PlanterContainer:Activate(player(), false) end
 	end
 end

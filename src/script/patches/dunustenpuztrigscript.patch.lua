@@ -33,9 +33,11 @@ return function(C)
 	function Triggered:OnTriggerLeave(triggerRef)
 		if self.dunustengravqst:GetStageDone(50) then return end
 		if triggerRef ~= rt.static("Game", "GetPlayer") then return end
-		self.dragonstone01:PlayAnimation("stop")
-		self.dragonstone01:PlayAnimation("quickstop")
-		self.dragonstonelight01:Disable()
+		if self.dragonstone01 then
+			self.dragonstone01:PlayAnimation("stop")
+			self.dragonstone01:PlayAnimation("quickstop")
+		end
+		if self.dragonstonelight01 then self.dragonstonelight01:Disable() end
 		start_close(self, false)
 	end
 

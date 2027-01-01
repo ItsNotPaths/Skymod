@@ -30,8 +30,8 @@ return function(C)
 		if self.startUp == 2 then
 			if self.Open then
 				self.anders:Disable(true)
-				self.TrapDoor:PlayAnimation("open")
-				self.TrapDoorCap:Enable(1)
+				if self.TrapDoor then self.TrapDoor:PlayAnimation("open") end
+				if self.TrapDoorCap then self.TrapDoorCap:Enable(1) end
 				self.startUp = 3
 				self.twT = self.twT + self.waitTimeForFall
 				return

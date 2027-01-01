@@ -26,7 +26,7 @@ return function(C)
 		if self.myFlora then self.myFloraRef = self:PlaceAtMe(self.myFlora, 1, false, true) end
 		if self.myIngredient then
 			self.myIngredientRef = self:PlaceAtMe(self.myIngredient)
-			self.myIngredientRef:MoveToNode(self, self.myLocationOffset)
+			if self.myIngredientRef then self.myIngredientRef:MoveToNode(self, self.myLocationOffset) end
 		end
 		self.hit = S.Placed
 		self.hit_t = 0.01

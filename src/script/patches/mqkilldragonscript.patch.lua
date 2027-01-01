@@ -7,12 +7,12 @@ return function(C)
     function C:DeathSequence(dragon, absorber, miraakAppears)
         local player = rt.static("Game", "GetPlayer")
         if player:IsInLocation(self.DLC2ApocryphaLocation) or player:GetWorldSpace() == self.DLC2ApocryphaWorld then
-            if absorber == rt.None then
+            if absorber == nil then
                 self:MQ06DeathSequence(dragon, self.DLC2MiraakMQ06Ref, false)
                 return
             end
         else
-            if absorber == rt.None then absorber = player end
+            if absorber == nil then absorber = player end
             if miraakAppears then
                 self.DLC2SoulSteal:MiraakAppears(dragon)
                 return
@@ -20,7 +20,7 @@ return function(C)
         end
         if dragon:IsInFaction(self.NoDragonAbsorb) then return end
         local d = rt.cast(dragon, "dragonactorscript")
-        if d == rt.None then
+        if d == nil then
             rt.static("Debug", "Trace", "DeathSequence: " .. tostring(dragon) .. " has no dragonActorSCRIPT")
             return
         end

@@ -20,7 +20,7 @@ return function(C)
 		if self.ptsPending and self.ptsT <= 0 then
 			self.ptsPending, self.ptsAbsorbing = false, true
 			self:AbsorbSoulFromMiraak(self.Miraak:GetActorReference())
-		elseif self.ptsAbsorbing and self.vars["absorbsoulfrommiraak.t"] == rt.None then
+		elseif self.ptsAbsorbing and self.vars["absorbsoulfrommiraak.t"] == nil then
 			self.ptsAbsorbing = false -- AbsorbSoulFromMiraak's 7 s are over, as Papyrus waited
 			rt.static("Game", "GetPlayer"):modActorValue("dragonsouls", 1)
 			self:ModDLC2SoulStealCount(-1)

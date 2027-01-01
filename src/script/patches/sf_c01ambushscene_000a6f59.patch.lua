@@ -9,6 +9,7 @@ return function(C)
 	function C:Fragment_3()
 		local quest = rt.cast(self:GetOwningQuest(), "c01questscript")
 		quest:ObserverDoTransform()
-		self.Observer:GetActorRef():ClearLookAt()
+		local actor = self.Observer:GetActorRef()
+		if actor then actor:ClearLookAt() end
 	end
 end

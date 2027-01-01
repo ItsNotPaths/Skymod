@@ -18,9 +18,11 @@ return function(C)
 		local ancano = self.Ancano
 		if Effect == self.StaffEffect then
 			self.EyeReady = 0
-			ancano:GetActorReference():SetGhost(false)
+			local actor = ancano:GetActorReference()
+			if actor then actor:SetGhost(false) end
 			self.AncanoEffect:Stop(ancano:GetReference())
-			self:GetReference():PlayAnimation("Close")
+			local ref = self:GetReference()
+			if ref then ref:PlayAnimation("Close") end
 			self.eye, self.eyeWait = Eye.Closed, 10.0
 		elseif Effect == self.MG08AncanoSpellEffect then
 			self.EyeReady = 0
@@ -40,11 +42,13 @@ return function(C)
 			local marker = ({ self.CreatureMarker1, self.CreatureMarker2, self.CreatureMarker3 })[self.CreatureSpawnInt + 1]
 			marker:PlaceAtMe(self.EncMagicAnomaly, 1, false, false)
 			local ancano = self.Ancano
-			ancano:GetActorReference():SetGhost()
+			local actor = ancano:GetActorReference()
+			if actor then actor:SetGhost() end
 			self.AncanoEffect:Play(ancano:GetReference(), -1.0)
-			ancano:GetActorReference():EvaluatePackage()
+			ancano:TryToEvaluatePackage()
 			quest(self).AncanoShield = 1
-			self:GetReference():PlayAnimation("Open")
+			local ref = self:GetReference()
+			if ref then ref:PlayAnimation("Open") end
 		elseif self.eye == Eye.Opened then
 			self.EyeReady = 1
 			self.eye = Eye.Idle

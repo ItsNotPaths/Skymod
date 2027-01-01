@@ -134,22 +134,22 @@ return function(C)
 			self.disease = D.Owed
 			return settle(self)
 		end
-		if self.diseaseQSpell == rt.None then
+		if self.diseaseQSpell == nil then
 			self.diseaseQSpell = rt.array(0, "Spell")
 			self.diseaseQEffect = rt.array(0, "ActiveMagicEffect")
 			self.diseaseQTarget = rt.array(0, "Actor")
 		end
-		self.diseaseQSpell[#self.diseaseQSpell + 1] = akDisease
-		self.diseaseQEffect[#self.diseaseQEffect + 1] = akEffectToDispel
-		self.diseaseQTarget[#self.diseaseQTarget + 1] = akTarget
+		rt.apush(self.diseaseQSpell, akDisease)
+		rt.apush(self.diseaseQEffect, akEffectToDispel)
+		rt.apush(self.diseaseQTarget, akTarget)
 	end
 
 	-- pops the oldest owed disease into the active fields; false if none is waiting
 	local function next_disease(self)
 		local qs, qe, qt = self.diseaseQSpell, self.diseaseQEffect, self.diseaseQTarget
-		if qs == rt.None or #qs == 0 then return false end
+		if qs == nil or #qs == 0 then return false end
 		self.diseaseSpell, self.diseaseEffect, self.diseaseTarget =
-			table.remove(qs, 1), table.remove(qe, 1), table.remove(qt, 1)
+			rt.aremove(qs, 0), rt.aremove(qe, 0), rt.aremove(qt, 0)
 		return true
 	end
 
@@ -173,7 +173,7 @@ return function(C)
 		self:RemoveAllNeedSpells()
 		self.effectOwed = true
 		self.effectSpell = stageSpell
-		self.effectMessage = rt.None
+		self.effectMessage = nil
 		if not self.firstUpdate then
 			if increasing and stageMessage then
 				self.effectMessage = stageMessage

@@ -21,7 +21,7 @@ return function(C)
 		local angle = player:GetAngleZ()
 		local xoffset = -(self.mtbpUnitsBehind * rt.static("Math", "Sin", angle))
 		local yoffset = -(self.mtbpUnitsBehind * rt.static("Math", "Cos", angle))
-		self.mtbpTarget:MoveTo(player, xoffset, yoffset, 0.0, true)
+		if self.mtbpTarget then self.mtbpTarget:MoveTo(player, xoffset, yoffset, 0.0, true) end
 	end
 
 	function C:MoveToBehindPlayer(ThingToMove, unitsBehind, waitForPlayerWeaponsDrawn)
@@ -68,9 +68,12 @@ return function(C)
 			self.DLC2RieklingNextAllowedDay:setValue(self.GameDaysPassed:GetValue() + 0.5)
 			return
 		end
-		local curActor = rt.aget(self.RieklingAliasArray, self.raIndex):getActorReference()
+		local riekling = rt.aget(self.RieklingAliasArray, self.raIndex)
+		local curActor = riekling and riekling:GetActorReference()
 		self.raIndex = self.raIndex + 1
-		curActor:Reset()
-		self:MoveToBehindPlayer(curActor)
+		if curActor then
+			curActor:Reset()
+			self:MoveToBehindPlayer(curActor)
+		end
 	end
 end

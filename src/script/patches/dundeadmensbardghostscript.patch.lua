@@ -1,10 +1,10 @@
 -- pex: fadeout 157ce86f
 -- FadeOut stopped the shader, faded the ghost out and disabled it 0.1 s later. Now `fading` is
--- that 0.1 s, None when idle; the scene fragments wait for it to be None.
+-- that 0.1 s, nil when idle; the scene fragments wait for it to be nil.
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.fading = rt.timer(rt.None)
+	C.__vars.fading = rt.timer_off()
 	local split_tick = C.__fn.ontick
 
 	function C:FadeOut()
@@ -15,8 +15,8 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.fading == rt.None or self.fading > 0 then return end
-		self.fading = rt.None
+		if self.fading == nil or self.fading > 0 then return end
+		self.fading = nil
 		self:Disable()
 	end
 end

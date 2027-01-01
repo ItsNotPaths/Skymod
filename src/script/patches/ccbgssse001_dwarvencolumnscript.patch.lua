@@ -32,12 +32,17 @@ return function(C)
 		elseif self.riseStage == S.Move then
 			self.rumble2:Play(self)
 			local objectOnColumn = self:GetLinkedRef()
-			local objectTargetZPos = (objectOnColumn:GetPositionZ() - self:GetPositionZ()) + self.targetzpos
-			objectOnColumn:BlockActivation(true)
+			local objectTargetZPos
+			if objectOnColumn then
+				objectTargetZPos = (objectOnColumn:GetPositionZ() - self:GetPositionZ()) + self.targetzpos
+				objectOnColumn:BlockActivation(true)
+			end
 			self:TranslateTo(self:GetPositionX(), self:GetPositionY(), self.targetzpos,
 				self:GetAngleX(), self:GetAngleY(), self:GetAngleZ(), 50.0)
-			objectOnColumn:TranslateTo(objectOnColumn:GetPositionX(), objectOnColumn:GetPositionY(), objectTargetZPos,
-				objectOnColumn:GetAngleX(), objectOnColumn:GetAngleY(), objectOnColumn:GetAngleZ(), 50.0)
+			if objectOnColumn then
+				objectOnColumn:TranslateTo(objectOnColumn:GetPositionX(), objectOnColumn:GetPositionY(), objectTargetZPos,
+					objectOnColumn:GetAngleX(), objectOnColumn:GetAngleY(), objectOnColumn:GetAngleZ(), 50.0)
+			end
 			self.riseStage = S.Settle
 			self.riseT = self.riseT + 2.0
 		elseif self.riseStage == S.Settle then

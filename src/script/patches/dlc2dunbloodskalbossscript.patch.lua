@@ -12,13 +12,13 @@ return function(C)
 		self.killedOnce = true
 		self.ExitDoor = self.DLC2BloodskalBossExitPortullis
 		self.EntranceDoor = self.DLC2BloodskalBossEntrancePortcullis
-		self.ExitDoor:SetOpen(true)
+		if self.ExitDoor then self.ExitDoor:SetOpen(true) end
 		self:GotoState("Opening")
 	end
 
 	function Opening:OnTick()
-		if self.ExitDoor.isAnimating then return end
+		if self.ExitDoor and self.ExitDoor.isAnimating then return end
 		self:GotoState("")
-		self.EntranceDoor:SetOpen(true)
+		if self.EntranceDoor then self.EntranceDoor:SetOpen(true) end
 	end
 end

@@ -10,13 +10,13 @@ return function(C)
 	local B = C.Bats
 	C.__vars.bats = B.Idle
 	C.__vars.bats_sw = rt.stopwatch(0.0)
-	C.__vars.stop_t = rt.timer(rt.None)
+	C.__vars.stop_t = rt.timer_off()
 	C.__vars.TickRate = rt.float(0.1)
 	local split_tick = C.__fn.ontick
 	local function pairs_of(self)
 		return { { self.MyBatsFXObjectRef, self.OldHarkon }, { self.MyBatsFXObjectRef2, self.NewHarkon } }
 	end
-	local function clear(self) self.MyBatsFXObjectRef, self.MyBatsFXObjectRef2 = rt.None, rt.None end
+	local function clear(self) self.MyBatsFXObjectRef, self.MyBatsFXObjectRef2 = nil, nil end
 
 	local function blend(actor)
 		actor:SetSubGraphFloatVariable("fdampRate", 0.02)
@@ -33,9 +33,12 @@ return function(C)
 		if not self.bAnimDidHappen then
 			blend(self.OldHarkon)
 			blend(self.NewHarkon)
-			for _, h in ipairs({ self.OldHarkon, self.NewHarkon }) do
-				self.DLC1VampireBatsReformFXS:Play(h, 0.2)
-				self.DLC1VampireBatsReformBATSFXS:Play(h, 0.2)
+			for _, name in ipairs({ "OldHarkon", "NewHarkon" }) do
+				local harkon = self[name]
+				if harkon then
+					self.DLC1VampireBatsReformFXS:Play(harkon, 0.2)
+					self.DLC1VampireBatsReformBATSFXS:Play(harkon, 0.2)
+				end
 			end
 		end
 		self.stop_t = 2.0
@@ -73,8 +76,8 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.stop_t ~= rt.None and self.stop_t <= 0 then
-			self.stop_t = rt.None
+		if self.stop_t ~= nil and self.stop_t <= 0 then
+			self.stop_t = nil
 			self.bBatsLoopContinue = false
 		end
 		bats_tick(self)

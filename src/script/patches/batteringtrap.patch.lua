@@ -29,7 +29,7 @@ return function(C)
 			self:PlayAnimation("reset") -- nothing followed its wait
 			return
 		end
-		self.hitBase:GotoState("CanHit")
+		if self.hitBase then self.hitBase:GotoState("CanHit") end
 		self.swing = S.Swinging
 		self:RegisterForAnimationEvent(self, "BackSwing")
 		self:PlayAnimation("Trigger")
@@ -52,7 +52,7 @@ return function(C)
 	function C:OnAnimationEvent(akSource, asEventName)
 		converted_event(self, akSource, asEventName)
 		if self.swing == S.Swinging and akSource == self and asEventName == "BackSwing" then
-			self.hitBase:GotoState("CannotHit")
+			if self.hitBase then self.hitBase:GotoState("CannotHit") end
 			self.swing = S.AwaitReset
 			self:OnTick()
 		end

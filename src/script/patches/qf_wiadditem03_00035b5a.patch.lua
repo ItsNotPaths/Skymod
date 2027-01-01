@@ -13,23 +13,23 @@ return function(C)
 		self.shutdownPending = true
 		-- WIs is WorldInteractionsScript's property, reached through the sibling script on the form
 		local faction = rt.cast(self.form, "wiadditem03script").WIs.WIPlayerEnemyFaction
-		self.Alias_Thug1:GetActorReference():AddToFaction(faction)
-		self.Alias_Thug2:GetActorReference():AddToFaction(faction)
-		self.Alias_Thug3:GetActorReference():AddToFaction(faction)
+		self.Alias_Thug1:TryToAddToFaction(faction)
+		self.Alias_Thug2:TryToAddToFaction(faction)
+		self.Alias_Thug3:TryToAddToFaction(faction)
 		self:OnTick() -- Papyrus checked at once
 	end
 
 	function C:OnTick()
 		if not self.shutdownPending then return end
-		if self.Alias_Thug1:GetActorReference():Is3DLoaded()
-			or self.Alias_Thug2:GetActorReference():Is3DLoaded()
-			or self.Alias_Thug3:GetActorReference():Is3DLoaded() then
-			return
+		for i = 1, 3 do
+			local thug = self["Alias_Thug" .. i]:GetActorReference()
+			if thug and thug:Is3DLoaded() then return end
 		end
 		self.shutdownPending = false
-		self.Alias_Thug1:GetActorReference():DeleteWhenAble()
-		self.Alias_Thug2:GetActorReference():DeleteWhenAble()
-		self.Alias_Thug3:GetActorReference():DeleteWhenAble()
+		for i = 1, 3 do
+			local thug = self["Alias_Thug" .. i]:GetActorReference()
+			if thug then thug:DeleteWhenAble() end
+		end
 		self:Stop()
 	end
 end

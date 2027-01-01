@@ -23,8 +23,10 @@ return function(C)
 		end
 		local fishRef = self:PlaceAtMe(self.FishType)
 		local fish = rt.cast(fishRef, "TestFish")
-		fish.Spawner = self
-		fish:Start()
+		if fish then
+			fish.Spawner = self
+			fish:Start()
+		end
 		self.count = self.count + 1
 		self.wait = 0.2
 	end

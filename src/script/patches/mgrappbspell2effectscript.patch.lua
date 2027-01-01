@@ -25,7 +25,8 @@ return function(C)
 		local n = q.Spell2Cast
 		if n < 0 or n > 3 then return end
 		if n == 0 then q.SavedRace = player():GetRace() end
-		current(self, n):PlaceAtMe(self.SummonTargetFXActivator, 1)
+		local ref = current(self, n)
+		if ref then ref:PlaceAtMe(self.SummonTargetFXActivator, 1) end
 		self.form_was = n
 		self.step = S.Flash
 		self.step_t = 0.3
@@ -38,16 +39,13 @@ return function(C)
 		if self.step_t > 0 then return end
 		local n = self.form_was
 		if self.step == S.Flash then
-			if n == 0 then
-				player():SetAlpha(0)
-			else
-				current(self, n):Disable()
-			end
-			if n < 3 then
-				self["Creature" .. (n + 1)]:ForceRefTo(current(self, n):PlaceAtMe(self[next_creature[n + 1]], 1))
-			else
-				player():MoveTo(current(self, 3))
+			local ref = current(self, n)
+			if n == 0 then player():SetAlpha(0) elseif ref then ref:Disable() end
+			if n == 3 then
+				if ref then player():MoveTo(ref) end
 				player():SetAlpha(1)
+			elseif ref then
+				self["Creature" .. (n + 1)]:ForceRefTo(ref:PlaceAtMe(self[next_creature[n + 1]], 1))
 			end
 			self.step = S.Settle
 			self.step_t = self.step_t + 0.2

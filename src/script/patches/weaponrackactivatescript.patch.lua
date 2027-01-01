@@ -11,7 +11,7 @@ return function(C)
 
 	function C:HandleWeaponPlacement(ForStartingWeapon)
 		place(self, ForStartingWeapon)
-		while self.vars["handleweaponplacement.t"] ~= rt.None do
+		while self.vars["handleweaponplacement.t"] ~= nil do
 			self.vars["handleweaponplacement.t"] = 0
 			wait(self)
 		end

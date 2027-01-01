@@ -34,7 +34,8 @@ return function(C)
     end
 
     local function reregister(self, which)
-        leader_alias(self, which):GetReference():RegisterForSingleUpdateGameTime(self.CampTime)
+        local ref = leader_alias(self, which):GetReference()
+        if ref then ref:RegisterForSingleUpdateGameTime(self.CampTime) end
     end
 
     function C:UpdateCaravan(WhichCaravan, CallingForm, LeaderRef, WeAreEnablingCamp, WeAreDisablingCamp)

@@ -87,7 +87,7 @@ return function(C)
 			self:Disable()
 			if self.warp_to then
 				local to = self.warp_to
-				self.warp_to = rt.None
+				self.warp_to = nil
 				self:MoveTo(to)
 			end
 			if self.shown then fade_in(self, self.fade_t) end

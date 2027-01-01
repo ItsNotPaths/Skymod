@@ -24,6 +24,6 @@ return function(C)
 		if choice ~= 0 then return end
 		self:GotoState("done")
 		rt.static("Game", "GetPlayer"):RemoveItem(self.WitchHead, 1, false)
-		self.WolfSpirit:GetReference():Enable(false)
+		self.WolfSpirit:TryToEnable()
 	end
 end

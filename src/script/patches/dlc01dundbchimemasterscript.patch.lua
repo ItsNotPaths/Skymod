@@ -14,8 +14,10 @@ local function link(self, n) return self:GetLinkedRef(self["LinkCustom0" .. n]) 
 local function reset_chimes(self)
 	for n = 1, 5 do
 		local chime = rt.cast(link(self, n), "dlc01dundbchimescript")
-		chime:StopGlow()
-		chime.AlreadyHit = false
+		if chime then
+			chime:StopGlow()
+			chime.AlreadyHit = false
+		end
 	end
 end
 local function aim(self, n)
@@ -24,6 +26,7 @@ local function aim(self, n)
 end
 local function light(self, b, on)
 	local l = b:GetLinkedRef(self.LinkCustom04)
+	if not l then return end
 	if on then l:EnableNoWait() else l:DisableNoWait() end
 end
 
@@ -33,12 +36,15 @@ local steps = {
 	Spheres = { 2.0, function(self) self.Sphere01:Activate(self.Sphere01); self.Sphere02:Activate(self.Sphere02) end, true },
 	Centurion = { 2.0, function(self)
 		local centurion = self:GetLinkedRef()
-		rt.cast(centurion, "Actor"):SetGhost(false)
+		local ref = rt.cast(centurion, "Actor")
+		if ref then ref:SetGhost(false) end
 		local gate = link(self, 6)
-		gate:BlockActivation(false)
-		gate:Lock(false)
-		gate:Activate(gate)
-		centurion:Activate(centurion)
+		if gate then
+			gate:BlockActivation(false)
+			gate:Lock(false)
+			gate:Activate(gate)
+		end
+		if centurion then centurion:Activate(centurion) end
 	end, true },
 	Light1 = { 1.0, function(self) light(self, self.Ballista01, true) end },
 	Light2 = { 0.25, function(self) light(self, self.Ballista02, true) end },
@@ -57,7 +63,7 @@ return function(C)
 	C.__vars.fail = Fail.Idle
 	C.__vars.failClock = rt.stopwatch(0.0)
 	C.__vars.setup = rt.int(0)
-	C.__vars.setupClock = rt.timer(rt.None)
+	C.__vars.setupClock = rt.timer_off()
 	C.__vars.TickRate = rt.float(0.05) -- the volley's shortest wait is 0.25 s
 	local SettingUp, Failing = rt.state(C, "SettingUp"), rt.state(C, "Failing")
 
@@ -69,34 +75,40 @@ return function(C)
 	end
 
 	function C:SetupChimes(akLink)
-		self.setupClock = rt.None
+		self.setupClock = nil
 		self:RegisterForAnimationEvent(self, "done")
 		self:PlayAnimation("open")
 	end
 
 	function SettingUp:OnAnimationEvent(akSource, asEventName)
-		if akSource ~= self or asEventName ~= "done" or self.setupClock ~= rt.None then return end
+		if akSource ~= self or asEventName ~= "done" or self.setupClock ~= nil then return end
 		self.setupClock = rt.static("Utility", "RandomFloat", 0.0, 1.0)
 	end
 
 	function SettingUp:OnTick()
-		if self.setupClock == rt.None or self.setupClock > 0 then return end
-		self.setupClock = rt.None
+		if self.setupClock == nil or self.setupClock > 0 then return end
+		self.setupClock = nil
 		self:PlayAnimation("close")
-		rt.cast(link(self, self.setup), "dlc01dundbchimescript").ChimeMaster = self.form
+		local ref = rt.cast(link(self, self.setup), "dlc01dundbchimescript")
+		if ref then ref.ChimeMaster = self.form end
 		if self.setup < 5 then
 			self.setup = self.setup + 1
 			return self:SetupChimes(link(self, self.setup))
 		end
 		self.setup = 0
-		rt.cast(self:GetLinkedRef(), "Actor"):SetGhost()
-		for _, n in ipairs({ 6, 8, 9 }) do link(self, n):BlockActivation() end
+		ref = rt.cast(self:GetLinkedRef(), "Actor")
+		if ref then ref:SetGhost() end
+		for _, n in ipairs({ 6, 8, 9 }) do
+			local blocked = link(self, n)
+			if blocked then blocked:BlockActivation() end
+		end
 		self.DoOnce = true
 		self:GotoState("")
 	end
 
 	local function right(self, n, chimeRef)
-		chimeRef:GetLinkedRef():EnableNoWait()
+		local ref = chimeRef:GetLinkedRef()
+		if ref then ref:EnableNoWait() end
 		if n < 5 then
 			self.NextCorrectChime = self.NextCorrectChime + 1
 			local next = self.NextCorrectChime
@@ -110,9 +122,11 @@ return function(C)
 			self.DLC1ArkgnthamzRumbleGlobal:SetValue(0)
 			for _, n2 in ipairs({ 8, 9 }) do
 				local door = link(self, n2)
-				door:BlockActivation(false)
-				door:Lock(false)
-				door:Activate(link(self, 6))
+				if door then
+					door:BlockActivation(false)
+					door:Lock(false)
+					door:Activate(link(self, 6))
+				end
 			end
 			self.DLC1LD_Arkngthamz:SetStage(90)
 			self.AlreadySolved = true

@@ -8,15 +8,15 @@ return function(C)
 	C.__vars.asking = rt.bool(false)
 
 	local function eligible(self, akActionRef)
-		local quest = self:GetOwningQuest()
-		return self:GetActorRef():IsDead()
+		local quest, verulus = self:GetOwningQuest(), self:GetActorRef()
+		return verulus and verulus:IsDead()
 			and quest:GetStage() == 60
 			and not quest:GetStageDone(100)
 			and akActionRef == rt.static("Game", "GetPlayer")
 	end
 
 	function C:OnActivate(akActionRef)
-		if self.asking or self.vars["onactivate.t"] ~= rt.None then return end -- a call while it waits is dropped
+		if self.asking or self.vars["onactivate.t"] ~= nil then return end -- a call while it waits is dropped
 		if not eligible(self, akActionRef) then return end
 		self.asking = true
 		self.CorpseMessage:Show()

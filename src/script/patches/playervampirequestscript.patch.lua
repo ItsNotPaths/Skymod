@@ -104,7 +104,7 @@ return function(C)
 		self.VampireTransformIncreaseISMD:ApplyCrossFade(2.0)
 		local marker = Target:PlaceAtMe(self.Xmarker)
 		self.MAGVampireTransform01:Play(marker)
-		marker:Disable()
+		if marker then marker:Disable() end
 	end
 
 	local function turn(self, target)
@@ -165,7 +165,8 @@ return function(C)
 		p:SetAttackActorOnSight(false)
 		self.CrimeFactions = self.DLC1CrimeFactions
 		for i = 0, self.CrimeFactions:GetSize() - 1 do
-			rt.cast(self.CrimeFactions:GetAt(i), "Faction"):SetPlayerEnemy(false)
+			local ref = rt.cast(self.CrimeFactions:GetAt(i), "Faction")
+			if ref then ref:SetPlayerEnemy(false) end
 		end
 		self:UnregisterForUpdateGameTime()
 		self:RegisterForUpdateGameTime(12)

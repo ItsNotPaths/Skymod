@@ -14,9 +14,10 @@ return function(C)
 		self:SetObjectiveCompleted(20, true)
 		player:AddItem(self.FavorRewardGoldLarge)
 		local pavo = self.Alias_Pavo:GetActorRef()
-		pavo:SetRelationshipRank(player, 1)
-		self.Alias_Gat:GetActorRef():SetRelationshipRank(player, 1)
-		pavo:AddToFaction(self.FavorJobsMineOreFaction) -- Pavo now buys ore
+		if pavo then pavo:SetRelationshipRank(player, 1) end
+		local actor = self.Alias_Gat:GetActorRef()
+		if actor then actor:SetRelationshipRank(player, 1) end
+		if pavo then pavo:AddToFaction(self.FavorJobsMineOreFaction) end -- Pavo now buys ore
 		self.stopOwed = true
 		self:GotoState("Waiting")
 		self.CWQuest:AddGarrisonBackToWar(self.KolskeggrLocation, 0, false)

@@ -18,8 +18,10 @@ end
 local function finish(self)
     if self.isLoaded then
         self.isFiring = false
-        self.myHazardRef:Disable(false)
-        self.myHazardRef:Delete()
+        if self.myHazardRef then
+            self.myHazardRef:Disable(false)
+            self.myHazardRef:Delete()
+        end
     end
     self:GotoState("Reset")
 end

@@ -20,11 +20,13 @@ return function(C)
 	local function setup(self)
 		self:RegisterForAnimationEvents()
 		if self.currentCatapultState == self.STATE_FIRED then
-			self:GetLinkedRef():PlayAnimation(self.ANIM_START_FIRED)
+			local ref = self:GetLinkedRef()
+			if ref then ref:PlayAnimation(self.ANIM_START_FIRED) end
 			self:DisableFireTriggers()
 			self:EnableReloadTriggers()
 		elseif self.currentCatapultState == self.STATE_LOADED then
-			self:GetLinkedRef():PlayAnimation(self.ANIM_RELOAD)
+			local ref = self:GetLinkedRef()
+			if ref then ref:PlayAnimation(self.ANIM_RELOAD) end
 			self:DisableReloadTriggers()
 			self:EnableFireTriggers()
 		end
@@ -38,13 +40,15 @@ return function(C)
 	function C:SetReloadingState()
 		self.currentCatapultState = self.STATE_RELOADING
 		self:DisableReloadTriggers()
-		self:GetLinkedRef():PlayAnimation(self.ANIM_RELOAD)
+		local ref = self:GetLinkedRef()
+		if ref then ref:PlayAnimation(self.ANIM_RELOAD) end
 	end
 
 	function C:SetFiringState()
 		self.currentCatapultState = self.STATE_FIRING
 		self:DisableFireTriggers()
-		self:GetLinkedRef():PlayAnimation(self.ANIM_FIRE)
+		local ref = self:GetLinkedRef()
+		if ref then ref:PlayAnimation(self.ANIM_FIRE) end
 	end
 
 	function C:Reload(akActivator)
@@ -89,7 +93,8 @@ return function(C)
 
 	function C:OnTick()
 		if split_tick then split_tick(self) end
-		if self.setupOwed and self:GetLinkedRef():Is3DLoaded() then
+		local linked = self.setupOwed and self:GetLinkedRef()
+		if linked and linked:Is3DLoaded() then
 			self.setupOwed = false
 			setup(self)
 		end

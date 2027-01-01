@@ -25,13 +25,17 @@ return function(C)
 
 	function C:TeleportAway()
 		self.teleportBusy = true
-		self.SelfActor:PlaceAtMe(self.DLC2MiraakAwayExplosion)
-		self.SelfActor:moveto(self.DLC2MQ06MiraakSaferoom)
+		if self.SelfActor then
+			self.SelfActor:PlaceAtMe(self.DLC2MiraakAwayExplosion)
+			self.SelfActor:moveto(self.DLC2MQ06MiraakSaferoom)
+		end
 		if self.runningMiraakDeathEvent then
-			self.SelfActor:EquipItem(self.DLC2MiraakSkeleton)
-			self.SelfActor:RemoveSpell(self.DLC2MiraakEtherealFXSpell)
+			if self.SelfActor then
+				self.SelfActor:EquipItem(self.DLC2MiraakSkeleton)
+				self.SelfActor:RemoveSpell(self.DLC2MiraakEtherealFXSpell)
+			end
 			self.DLC2MiraakStreakE:Stop(self.SelfActor)
-			self.SelfActor:MoveTo(self.MQ06MiraakDeathMarker)
+			if self.SelfActor then self.SelfActor:MoveTo(self.MQ06MiraakDeathMarker) end
 			self.DLC2MQ06:SetStage(500)
 			self.teleportBusy = false
 		elseif self.runningDragonKillEvent then
@@ -49,12 +53,14 @@ return function(C)
 		split_tick(self)
 		if self.awayPhase == C.Away.PollDragon then
 			if self.awayT > 0 then return end
-			if self.DragonToKill:IsFlying() and not self.DragonToKill:IsDead() then
+			local dragon = self.DragonToKill
+			if dragon and dragon:IsFlying() and not dragon:IsDead() then
 				self.awayT = self.awayT + 1.0
 				return
 			end
 			self.awayPhase = C.Away.Idle
-			self:GetActorRef():AddSpell(self.DLC2MiraakFakeShoutSpell)
+			local actor = self:GetActorRef()
+			if actor then actor:AddSpell(self.DLC2MiraakFakeShoutSpell) end
 			self.waitingForDragonKillSceneToEnd = true
 			self.DLC2MQ06MiraakKillDragonScene:Start()
 			self:TeleportMiraak(self.DLC2MiraakFightTeleportMarkerMid)
@@ -66,14 +72,15 @@ return function(C)
 		end
 		if self.tmPending and self.tmT <= 0 then
 			self.tmPending = false
-			self.SelfActor:MoveTo(self.tmTarget)
-			if not self.SelfActor:IsDead() then
-				self.SelfActor:PlaySubgraphAnimation("SkinFadeIn")
+			local miraak = self.SelfActor
+			if miraak then
+				miraak:MoveTo(self.tmTarget)
+				if not miraak:IsDead() then miraak:PlaySubgraphAnimation("SkinFadeIn") end
 			end
 			self.teleportBusy = false
 			if self.tmOffCliffTail then
 				self.tmOffCliffTail = false
-				if not self.SelfActor:IsDead() then
+				if not (miraak and miraak:IsDead()) then
 					self.DLC2MQ06MiraakFallRecoveryScene:Start()
 				end
 				self.teleportBusy = false

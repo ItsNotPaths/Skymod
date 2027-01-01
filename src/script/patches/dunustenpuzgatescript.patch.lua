@@ -18,7 +18,7 @@ return function(C)
 		if not self.closing or self.closeT > 0 then return end
 		self.closing = false
 		local myLink = self:GetLinkedRef()
-		myLink:Enable()
+		if myLink then myLink:Enable() end
 		self:PlayAnimation("close")
 		if self.resetsshoutonclose then
 			rt.static("Game", "GetPlayer"):SetVoiceRecoveryTime(0.0)

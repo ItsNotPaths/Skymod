@@ -42,8 +42,8 @@ return function(C)
         if self.death ~= Death.Idle then return end
         self.death, self.deathClock = Death.Started, 0.0
         self:AddItem(q.DragonUnderskin, 1, false)
-        q.FXDragonDeathLHandBits:Play(self, 12.0, rt.None)
-        q.FXDragonDeathRHandBits:Play(self, 12.0, rt.None)
+        q.FXDragonDeathLHandBits:Play(self, 12.0, nil)
+        q.FXDragonDeathRHandBits:Play(self, 12.0, nil)
     end
 
     function Dead:OnTick()
@@ -70,8 +70,8 @@ return function(C)
         end
         if due(self, Death.Bits, 3.75, Death.Blood) then
             self:PlaySubGraphAnimation("BloodFade")
-            q.FXDragonDeathRHandFire:Play(self, 12.0, rt.None)
-            q.FXDragonDeathLHandFire:Play(self, 12.0, rt.None)
+            q.FXDragonDeathRHandFire:Play(self, 12.0, nil)
+            q.FXDragonDeathLHandFire:Play(self, 12.0, nil)
         end
         if due(self, Death.Blood, 1.0, Death.Magic) then
             q.DragonHolesMagicFXS:Play(self, -1.0)

@@ -13,10 +13,12 @@ return function(C)
 	function C:Fragment_0()
 		if self.frag0Stage ~= S.Idle then return end -- a second start is dropped
 		local steam = self.alias_steam:GetRef()
-		steam:Enable(true)
+		if steam then steam:Enable(true) end
 		self.revealmusic:Add()
-		self.alias_stairs:GetRef():PlayAnimation("Raise")
-		rt.cast(self.alias_columnchest:GetRef(), "ccbgssse001_dwarvencolumnscript"):Rise()
+		local ref = self.alias_stairs:GetRef()
+		if ref then ref:PlayAnimation("Raise") end
+		ref = rt.cast(self.alias_columnchest:GetRef(), "ccbgssse001_dwarvencolumnscript")
+		if ref then ref:Rise() end
 		self.frag0Steam = steam
 		self.frag0Stage = S.Rising
 	end
@@ -25,7 +27,7 @@ return function(C)
 		if self.frag0Stage == S.Idle or self.frag0Stage == S.Done then return end
 		if self.frag0Stage == S.Rising then
 			local column = rt.cast(self.alias_columnchest:GetRef(), "ccbgssse001_dwarvencolumnscript")
-			if column.riseStage < column.riseStage.seq.Done then return end
+			if column and column.riseStage < column.riseStage.seq.Done then return end
 			self.frag0Stage = S.Holding
 			self.frag0T = 3.0
 			return
@@ -34,12 +36,16 @@ return function(C)
 			if self.frag0T > 0 then return end
 			self:CompleteAllObjectives()
 			self.miscquests:SetQuestComplete(rt.cast(self, "Quest"), false)
-			self.frag0Steam:Disable(true)
+			if self.frag0Steam then self.frag0Steam:Disable(true) end
 			local player = rt.static("Game", "GetPlayer")
-			self.alias_spider1ambush1:GetRef():Activate(player, false)
-			self.alias_spider1ambush2:GetRef():Activate(player, false)
-			rt.cast(self.alias_dynamoholder1:GetRef(), "ccbgssse001_dynamotriggerscript"):AllowItemRemoval()
-			rt.cast(self.alias_dynamoholder2:GetRef(), "ccbgssse001_dynamotriggerscript"):AllowItemRemoval()
+			local ref = self.alias_spider1ambush1:GetRef()
+			if ref then ref:Activate(player, false) end
+			ref = self.alias_spider1ambush2:GetRef()
+			if ref then ref:Activate(player, false) end
+			ref = rt.cast(self.alias_dynamoholder1:GetRef(), "ccbgssse001_dynamotriggerscript")
+			if ref then ref:AllowItemRemoval() end
+			ref = rt.cast(self.alias_dynamoholder2:GetRef(), "ccbgssse001_dynamotriggerscript")
+			if ref then ref:AllowItemRemoval() end
 			self.frag0Stage = S.Done
 		end
 	end

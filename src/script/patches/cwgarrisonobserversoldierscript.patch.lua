@@ -10,8 +10,8 @@ return function(C)
 	-- true once the quest took the death
 	local function report(self)
 		local observers = rt.cast(self:GetOwningQuest(), "cwgarrisonobserverscript")
-		if not rt.get(observers, "DoneSettingInitialCount") then return false end
-		rt.call(observers, "ProcessSoldierDeath", self:GetActorReference())
+		if not (observers and observers.DoneSettingInitialCount) then return false end
+		observers:ProcessSoldierDeath(self:GetActorReference())
 		return true
 	end
 
@@ -26,7 +26,7 @@ return function(C)
 	function Waiting:OnTick()
 		if self.vars["ondeath.t"] > 0 then return end
 		if report(self) then
-			self.vars["ondeath.t"] = rt.None
+			self.vars["ondeath.t"] = nil
 			self:GotoState("")
 		else
 			self.vars["ondeath.t"] = 1.0

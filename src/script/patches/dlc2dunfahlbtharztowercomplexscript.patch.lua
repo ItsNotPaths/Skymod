@@ -68,7 +68,7 @@ return function(C)
 	local Waiting = rt.state(C, "waiting")
 	function Waiting:OnActivate(akActivator)
 		local tracker = rt.cast(akActivator, "dlc2defaulttrackingintscript")
-		if tracker ~= rt.None then
+		if tracker ~= nil then
 			self:ManageBridges(tracker.trackingnumber)
 		end
 	end

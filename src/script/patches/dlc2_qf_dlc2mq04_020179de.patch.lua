@@ -12,13 +12,13 @@ return function(C)
 	function C:Fragment_4()
 		if self.f4_book then return end
 		self.f4_book = self.Alias_Book2Apocrypha:GetRef()
-		self.f4_book:OpenBook()
+		if self.f4_book then self.f4_book:OpenBook() end
 		self:OnTick()
 	end
 
 	function C:OnTick()
 		if not self.f4_book or self.f4_book.opening then return end
-		self.f4_book = rt.None
+		self.f4_book = nil
 		rt.cast(self, "DLC2MQ05Script"):EnableHM(true)
 		self.DLC2MQ05HermaeusMoraScene:Start()
 	end

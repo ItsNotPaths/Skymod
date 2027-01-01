@@ -14,7 +14,7 @@ return function(C)
 
 	local pass
 	local function end_loop(self)
-		self.myHazardBase:GotoState("CannotHit")
+		if self.myHazardBase then self.myHazardBase:GotoState("CannotHit") end
 		self.resetSpeedString = self.resetAnim
 		self:SetAnimationVariableFloat(self.resetSpeedString, self.ReturnSpeed)
 		self.run = R.Returning
@@ -44,7 +44,7 @@ return function(C)
 	function C:fireTrap()
 		if self.run ~= R.Idle then return end -- a run happens once
 		self.isFiring = true
-		self.myHazardBase:GotoState("CanHit")
+		if self.myHazardBase then self.myHazardBase:GotoState("CanHit") end
 		self.WindupSound:Play(self)
 		self:ResolveLeveledDamage()
 		self:SetResetAnim()

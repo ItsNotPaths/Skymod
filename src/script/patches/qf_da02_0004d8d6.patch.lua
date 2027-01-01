@@ -8,8 +8,8 @@ return function(C)
 	C.__vars.frag11_stopping = rt.bool(false)
 
 	local function finish(self, kmyQuest)
-		kmyQuest:resurrectCounduit(rt.None)
-		self.alias_boethiahsconduit:GetActorReference():EvaluatePackage()
+		kmyQuest:resurrectCounduit(nil)
+		self.alias_boethiahsconduit:TryToEvaluatePackage()
 		if self:GetStageDone(15) then self:SetObjectiveCompleted(15) end
 		self:SetObjectiveDisplayed(101)
 	end

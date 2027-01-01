@@ -4,7 +4,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.rest = rt.timer(rt.None)
+	C.__vars.rest = rt.timer_off()
 	C.__vars.TickRate = rt.float(1.0)
 	local Waiting, Busy = rt.state(C, "waiting"), rt.state(C, "busy")
 
@@ -18,13 +18,13 @@ return function(C)
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
-		if akSource ~= self or asEventName ~= "End" or self.rest ~= rt.None then return end
+		if akSource ~= self or asEventName ~= "End" or self.rest ~= nil then return end
 		self.rest = rt.static("Utility", "RandomInt", 20, 30)
 	end
 
 	function Busy:OnTick()
-		if self.rest == rt.None or self.rest > 0 then return end
-		self.rest = rt.None
+		if self.rest == nil or self.rest > 0 then return end
+		self.rest = nil
 		self:GotoState("waiting")
 	end
 end

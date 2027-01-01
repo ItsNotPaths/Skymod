@@ -18,9 +18,15 @@ return function(C)
 	local function player() return rt.static("Game", "GetPlayer") end
 	local function crest(self) return self.CrestPedestal:GetReference() end
 
+	local function crest_playing(self, anim)
+		local ref = crest(self)
+		return ref and ref:IsAnimRunning(anim)
+	end
+
 	local function play(self, anim)
 		self.crest_anim = anim
-		crest(self):PlayAnimation(anim)
+		local ref = crest(self)
+		if ref then ref:PlayAnimation(anim) end
 	end
 
 	-- the next shard the player can place, as the four ifs of one activation pass
@@ -49,8 +55,9 @@ return function(C)
 			self.DLC1LD_PedestalFailMessage:Show()
 			return done(self)
 		end
-		if self.animState == 5 and not player():IsInCombat() and not self.Katria:GetActorRef():IsInCombat() then
-			self:GetReference():Disable()
+		local katria = self.Katria:GetActorRef()
+		if self.animState == 5 and not player():IsInCombat() and not (katria and katria:IsInCombat()) then
+			self:TryToDisable()
 			self.DLC1LD:SetStage(179)
 			play(self, "take")
 			self.hasPerformedAction = true
@@ -62,7 +69,7 @@ return function(C)
 
 	local function activation_tick(self)
 		local anim = self.crest_anim
-		if anim == "" or crest(self):IsAnimRunning(anim) then return end
+		if anim == "" or crest_playing(self, anim) then return end
 		if anim == "take" then
 			self.DLC1LD:SetStage(180)
 			self.animState = 6
@@ -89,13 +96,17 @@ return function(C)
 				return
 			end
 			if crest(self) and self.DLC1LD:IsRunning() and not crest(self):Is3DLoaded() then return end
-		elseif crest(self):IsAnimRunning(REPLAY[self.replay][2]) then
+		elseif crest_playing(self, REPLAY[self.replay][2]) then
 			return
 		end
 		while self.replay < #REPLAY do
 			self.replay = self.replay + 1
 			local step = REPLAY[self.replay]
-			if self.animState >= step[1] then return crest(self):PlayAnimation(step[2]) end
+			if self.animState >= step[1] then
+				local ref = crest(self)
+				if ref then ref:PlayAnimation(step[2]) end
+				return
+			end
 		end
 		self.replay = -1
 	end

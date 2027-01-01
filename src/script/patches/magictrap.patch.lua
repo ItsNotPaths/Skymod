@@ -33,8 +33,9 @@ return function(C)
 	function C:FireTrap()
 		self.isfiring = true
 		self.overrideloop = false
-		if not self.gemtested and self:GetLinkedRef():isEnabled() then
-			self:TestRefIsSoulGem(self.trapself:GetLinkedRef())
+		local gem = self:GetLinkedRef()
+		if not self.gemtested and gem and gem:IsEnabled() then
+			self:TestRefIsSoulGem(self.trapself and self.trapself:GetLinkedRef())
 		end
 		self:ResetLimiter() -- finishedFiring = false
 		if not alive(self) then

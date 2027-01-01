@@ -10,9 +10,11 @@ return function(C)
 	function C:OnDying(akKiller)
 		if not self.vars["::disintegrateonload_var"] then return end
 		local actor = self:GetActorReference()
-		actor:SetAlpha(0.0, false)
-		actor:SetCriticalStage(actor.CritStage_DisintegrateEnd)
-		actor:AttachAshPile(self.vars["::defaultashpile1_var"])
+		if actor then
+			actor:SetAlpha(0.0, false)
+			actor:SetCriticalStage(actor.CritStage_DisintegrateEnd)
+			actor:AttachAshPile(self.vars["::defaultashpile1_var"])
+		end
 		self.vars["ondying.t"] = 1.65
 		self:GotoState("Disintegrating")
 	end
@@ -21,9 +23,9 @@ return function(C)
 
 	function Disintegrating:OnTick()
 		if self.vars["ondying.t"] > 0 then return end
-		self.vars["ondying.t"] = rt.None
+		self.vars["ondying.t"] = nil
 		local actor = self:GetActorReference()
-		actor:SetCriticalStage(actor.CritStage_DisintegrateEnd)
+		if actor then actor:SetCriticalStage(actor.CritStage_DisintegrateEnd) end
 		self:GotoState("")
 	end
 end

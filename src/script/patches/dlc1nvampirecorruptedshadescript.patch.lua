@@ -22,11 +22,9 @@ return function(C)
 	function C:createAshPile()
 		if self.ash ~= Ash.Idle then return end -- a run happens once
 		local list = self.pdisintegrationmainimmunitylist
-		local immune
-		if not list then
-			immune = false
-		else
-			local base = rt.cast(self.victim:GetBaseObject(), "actorbase")
+		local base = list and rt.cast(self.victim:GetBaseObject(), "actorbase")
+		local immune = false
+		if base then
 			self.victimrace = base:GetRace()
 			immune = list:HasForm(self.victimrace) or list:HasForm(base)
 		end

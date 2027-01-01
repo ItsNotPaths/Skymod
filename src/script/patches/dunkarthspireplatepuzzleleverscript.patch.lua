@@ -18,8 +18,9 @@ return function(C)
 	function C:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= "FullPushedUp" or not self.pushing then return end
 		self.pushing = false
-		for _, f in ipairs({ self.flameA, self.flameB, self.flameC, self.flameD, self.flameE }) do
-			f:SetAnimationVariableFloat("fToggleBlend", 1)
+		for _, letter in ipairs({ "A", "B", "C", "D", "E" }) do
+			local flame = self["flame" .. letter]
+			if flame then flame:SetAnimationVariableFloat("fToggleBlend", 1) end
 		end
 	end
 end

@@ -7,7 +7,7 @@ return function(C)
 	function C:TryToAddMudcrabAlly(akTarget, akCaster)
 		local aliases = self.crabAliases
 		local n = rt.alen(aliases)
-		if self.mudcrabAllyCount >= n then return rt.None end
+		if self.mudcrabAllyCount >= n then return nil end
 		self.AnimalAllyFXS:Play(akTarget)
 		akTarget:StopCombat()
 		akCaster:StopCombat()
@@ -15,11 +15,11 @@ return function(C)
 		akTarget:SetPlayerTeammate(true, false)
 		for i = 0, n - 1 do
 			local a = rt.aget(aliases, i)
-			if not a:GetActorRef() then
+			if a and not a:GetActorRef() then
 				a:ForceRefTo(akTarget)
 				return a
 			end
 		end
-		return rt.None
+		return nil
 	end
 end

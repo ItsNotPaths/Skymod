@@ -21,7 +21,7 @@ return function(C)
 	end
 
 	function Waiting:OnActivate(akActivator)
-		if self.QuestScript == rt.None then self.QuestScript = self.DLC2Book01PuzzleQst end
+		if self.QuestScript == nil then self.QuestScript = self.DLC2Book01PuzzleQst end
 		if akActivator ~= player() then return end
 		self:GotoState("busy")
 		self.asking = true
@@ -37,18 +37,20 @@ return function(C)
 		if self.BookNumberPlaced == 0 then
 			self.BookNumberPlaced = choice
 		elseif choice == 1 then
-			self.QuestScript:GiveBookToPlayer(self.BookNumberPlaced)
+			if self.QuestScript then self.QuestScript:GiveBookToPlayer(self.BookNumberPlaced) end
 			self.BookNumberPlaced = 0
 		end
 		if self.BookNumberPlaced ~= 0 then
-			self:GetLinkedRef():Enable(false)
-			self.QuestScript:TakeBookFromPlayer(self.BookNumberPlaced)
+			local ref = self:GetLinkedRef()
+			if ref then ref:Enable(false) end
+			if self.QuestScript then self.QuestScript:TakeBookFromPlayer(self.BookNumberPlaced) end
 		end
 		if self.BookNumberPlaced == self.CorrectBookNumber then
-			self.MyController:BookPlaced(self.CorrectBookNumber)
+			if self.MyController then self.MyController:BookPlaced(self.CorrectBookNumber) end
 		elseif self.BookNumberPlaced == 0 then
-			self.MyController:BookRemoved(self.CorrectBookNumber)
-			self:GetLinkedRef():Disable(false)
+			if self.MyController then self.MyController:BookRemoved(self.CorrectBookNumber) end
+			local ref = self:GetLinkedRef()
+			if ref then ref:Disable(false) end
 		end
 		self:GotoState("Waiting")
 	end

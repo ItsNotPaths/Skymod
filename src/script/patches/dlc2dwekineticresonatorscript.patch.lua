@@ -18,7 +18,8 @@ return function(C)
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or (asEventName ~= "Trans01" and asEventName ~= "Trans02") then return end
-		self:GetLinkedRef(self.LinkKeyword):Activate(self)
+		local ref = self:GetLinkedRef(self.LinkKeyword)
+		if ref then ref:Activate(self) end
 		self:GotoState(asEventName == "Trans01" and "Active" or "Inactive")
 	end
 end

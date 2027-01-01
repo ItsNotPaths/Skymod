@@ -59,13 +59,13 @@ return function(C)
 		if self.slot == Slot.Inserting then
 			-- the tail of OnActivate; its wait on the lock's Unlock01 was its last line
 			go(self, Slot.Inserted)
-			self.myLock:PlayAnimation("Unlock01")
+			if self.myLock then self.myLock:PlayAnimation("Unlock01") end
 			if not self.armed then return end
 		end
 		if self.armed and self.slot == Slot.Inserted then
 			go(self, Slot.Pause1)
 		elseif self.slot == Slot.Unlocking then
-			self.myLock:PlayAnimation("Unlock02")
+			if self.myLock then self.myLock:PlayAnimation("Unlock02") end
 			if self.lastUnlocked then self.myQuest:SetStage(self.stageSetOnUnlock) end
 			go(self, Slot.Pause2)
 		elseif self.slot == Slot.Releasing then

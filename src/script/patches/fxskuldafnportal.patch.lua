@@ -5,7 +5,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.openT = rt.timer(rt.None)
+	C.__vars.openT = rt.timer_off()
 	C.__vars.quickOpen = rt.bool(false)
 	C.__vars.TickRate = rt.float(0.1)
 
@@ -15,13 +15,13 @@ return function(C)
 		if self:GetState() == "busy" then return end -- dropped, not queued: Papyrus's own call also gets stuck busy here
 		self:GotoState("busy")
 		if abOpen and (not self.isOpen or abQuickOpen) then
-			self.myStaff:Enable()
+			if self.myStaff then self.myStaff:Enable() end
 			if triggerRef == player() then player():RemoveItem(self.MQ303DragonPriestStaff, 1) end
 			self.QSTSovengardePortalOpenRef:Enable()
 			self.quickOpen = abQuickOpen
 			self.openT = 1.0
 		elseif not abOpen and self.isOpen then
-			self.myStaff:Disable()
+			if self.myStaff then self.myStaff:Disable() end
 			if triggerRef == player() then player():AddItem(self.MQ303DragonPriestStaff, 1) end
 			self:RegisterForAnimationEvent(self.seal, "done") -- ClosePortal (converted) finishes the close
 		elseif not abOpen and not self.isOpen and abQuickOpen then
@@ -33,15 +33,15 @@ return function(C)
 	local split_tick = C.__fn.ontick
 	function C:OnTick()
 		split_tick(self)
-		if self.openT == rt.None or self.openT > 0 then return end
-		self.openT = rt.None
+		if self.openT == nil or self.openT > 0 then return end
+		self.openT = nil
 		self.QSTSovengardePortalOn2DLPMREF:Enable()
 		self.QSTSovengardePortalFarLPMREF:Enable()
 		self.QSTSovengardePortalOnMonoLPMREF:Enable()
 		self:PlayAnimation("PlayAnim02")
-		if self.quickOpen then self.seal:PlayAnimation("StartOpen") else self.seal:PlayAnimation("Open") end
+		if self.seal then self.seal:PlayAnimation(self.quickOpen and "StartOpen" or "Open") end
 		self.myLight:Enable()
-		self.myDoor:Enable()
+		if self.myDoor then self.myDoor:Enable() end
 		self.isOpen = true
 		self:GotoState("waiting")
 	end

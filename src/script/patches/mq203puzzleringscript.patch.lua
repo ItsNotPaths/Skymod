@@ -43,7 +43,7 @@ return function(C)
 
 	function C:RingFinish()
 		if self.ring ~= S.Idle then return end -- a run happens once
-		self.BloodSealEffect:PlayAnimation("playanim01")
+		if self.BloodSealEffect then self.BloodSealEffect:PlayAnimation("playanim01") end
 		self.mainScript:RingShift(1)
 		self.mainScript:RingShift(2)
 		self.mainScript:RingShift(3)
@@ -85,7 +85,7 @@ return function(C)
 			if self.ring == S.Wait1 then
 				self.ring = S.Wait2
 				self.ringT = 3.0
-				self.BloodSealEffect:PlayAnimation("playanim02")
+				if self.BloodSealEffect then self.BloodSealEffect:PlayAnimation("playanim02") end
 				self.mainScript:RingShift(1)
 				self.mainScript:RingShift(2)
 			elseif self.ring == S.Wait2 then
@@ -93,10 +93,10 @@ return function(C)
 				self.ringT = 6.0
 				self.mainScript:RingShift(1)
 				self.MQ203:SetStage(200)
-				self.LightEnabler:Enable(false)
+				if self.LightEnabler then self.LightEnabler:Enable(false) end
 			else
 				self.ring = S.Idle
-				self.BloodSealEffect:PlayAnimation("playanim03")
+				if self.BloodSealEffect then self.BloodSealEffect:PlayAnimation("playanim03") end
 			end
 		end
 		if self.shiftPending and self.shiftT <= 0 then

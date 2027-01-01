@@ -35,7 +35,7 @@ return function(C)
 				self.finishedIMOD03 = true
 			end
 			if not self.finishedWordAnim03 then
-				self.wordWall:PlayAnimation("Dark3Wild")
+				if self.wordWall then self.wordWall:PlayAnimation("Dark3Wild") end
 				self.finishedWordAnim02 = true
 				self.finishedWordAnim03 = true
 			end
@@ -44,7 +44,7 @@ return function(C)
 		if d < self.outerRadius and d >= self.middleRadius then
 			if self.finishedIMOD03 then
 				self.finishedWordAnim03 = false
-				self.wordWall:PlayAnimation("Dark3ExitWild")
+				if self.wordWall then self.wordWall:PlayAnimation("Dark3ExitWild") end
 				self.finishedWordAnim02 = true
 			end
 			if not self.finishedIMOD02 and not player:IsInCombat() then
@@ -53,7 +53,7 @@ return function(C)
 				self.finishedIMOD02 = true
 			end
 			if not self.finishedWordAnim02 then
-				self.wordWall:PlayAnimation("Dark2Wild")
+				if self.wordWall then self.wordWall:PlayAnimation("Dark2Wild") end
 				self.finishedWordAnim02 = true
 				self.finishedWordAnim03 = false
 			end
@@ -61,7 +61,7 @@ return function(C)
 		end
 		if d < 2000 and d >= self.outerRadius then
 			if self.finishedIMOD02 or self.finishedIMOD03 then
-				self.wordWall:PlayAnimation("Dark2ExitWild")
+				if self.wordWall then self.wordWall:PlayAnimation("Dark2ExitWild") end
 				rt.static("ImageSpaceModifier", "RemoveCrossFade", 0.5)
 				self.finishedIMOD02 = false
 				self.finishedIMOD03 = false
@@ -89,7 +89,7 @@ return function(C)
 			self:StopFX()
 		elseif not self.doOnce then
 			self.doOnce = true
-			self.wordWall:PlayAnimation("DarkXWild")
+			if self.wordWall then self.wordWall:PlayAnimation("DarkXWild") end
 		end
 	end
 
@@ -99,13 +99,13 @@ return function(C)
 		if self:GetState() == "updating" then trigger_loop(self) end
 		if self.sfPending and self.sfT <= 0 then
 			self.sfPending = false
-			self.wordWall:PlayAnimation("Learned")
+			if self.wordWall then self.wordWall:PlayAnimation("Learned") end
 			self.finishedIMOD02 = false
 			self.finishedIMOD03 = false
 			rt.static("Game", "TeachWord", self.myWord)
-			self.shoutGlobal.value = self.shoutGlobal.value + 1
-			self.wordSound:DisableNoWait()
-			self.soundWallWhisper:DisableNoWait()
+			if self.shoutGlobal then self.shoutGlobal.value = self.shoutGlobal.value + 1 end
+			if self.wordSound then self.wordSound:DisableNoWait() end
+			if self.soundWallWhisper then self.soundWallWhisper:DisableNoWait() end
 			if self.myQuest then self.myQuest:SetStage(self.myStage) end
 			if self.myEnabler then self.myEnabler:EnableNoWait() end
 			if self.myLocRefMarker then self.myLocRefMarker:DisableNoWait() end

@@ -17,15 +17,15 @@ return function(C)
 
 	local function play(self)
 		local rand = rt.static("Utility", "RandomInt", 1, 2)
-		self.webActor:SetAV("Variable03", rand)
+		if self.webActor then self.webActor:SetAV("Variable03", rand) end
 		self:PlayWebAnimations(rand)
 	end
 
 	function C:PlayWebAnimations(iRand)
 		if iRand == 1 and not self.stopCondition then
-			self.webActor:PlayIdle(self.idleWebThrashShort)
+			if self.webActor then self.webActor:PlayIdle(self.idleWebThrashShort) end
 		elseif iRand == 2 and not self.stopCondition then
-			self.webActor:PlayIdle(self.idleWebThrashShort2)
+			if self.webActor then self.webActor:PlayIdle(self.idleWebThrashShort2) end
 		end
 		self.loop = S.PlayWait
 		self.webT = 5.0

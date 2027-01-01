@@ -20,7 +20,7 @@ return function(C)
 		if self.delayT > 0 then return end
 		self.bRunning = self:IsEnabled()
 		if not (self.bRunning and self:Is3DLoaded()) then return self:GotoState("") end
-		self.SoundDescriptor:Play(self)
+		if self.SoundDescriptor then self.SoundDescriptor:Play(self) end
 		self.delayT = self.delayT + rt.static("Utility", "RandomFloat", self.delayMin, self.delayMax)
 	end
 end

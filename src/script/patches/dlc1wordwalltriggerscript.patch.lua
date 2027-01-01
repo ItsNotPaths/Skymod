@@ -35,7 +35,7 @@ return function(C)
 				self.finishedimod02, self.finishedimod03 = false, true
 			end
 			if not self.finishedwordanim03 then
-				self.wordwall:PlayAnimation("Dark3Wild")
+				if self.wordwall then self.wordwall:PlayAnimation("Dark3Wild") end
 				self.finishedwordanim02, self.finishedwordanim03 = true, true
 			end
 			return
@@ -43,7 +43,7 @@ return function(C)
 		if dist < self.outerradius and dist >= self.middleradius then
 			if self.finishedimod03 then
 				self.finishedwordanim03 = false
-				self.wordwall:PlayAnimation("Dark3ExitWild")
+				if self.wordwall then self.wordwall:PlayAnimation("Dark3ExitWild") end
 				self.finishedwordanim02 = true
 			end
 			if not self.finishedimod02 and not player:IsInCombat() then
@@ -51,14 +51,14 @@ return function(C)
 				self.finishedimod03, self.finishedimod02 = false, true
 			end
 			if not self.finishedwordanim02 then
-				self.wordwall:PlayAnimation("Dark2Wild")
+				if self.wordwall then self.wordwall:PlayAnimation("Dark2Wild") end
 				self.finishedwordanim02, self.finishedwordanim03 = true, false
 			end
 			return
 		end
 		if dist < 2000 and dist >= self.outerradius then
 			if self.finishedimod02 or self.finishedimod03 then
-				self.wordwall:PlayAnimation("Dark2ExitWild")
+				if self.wordwall then self.wordwall:PlayAnimation("Dark2ExitWild") end
 				rt.static("ImageSpaceModifier", "RemoveCrossFade", 0.5)
 				self.finishedimod02, self.finishedimod03 = false, false
 				self.finishedwordanim02, self.finishedwordanim03 = false, false
@@ -77,7 +77,7 @@ return function(C)
 				self.fxOn = false
 			elseif not self.doonce then
 				self.doonce = true
-				self.wordwall:PlayAnimation("DarkXWild")
+				if self.wordwall then self.wordwall:PlayAnimation("DarkXWild") end
 			end
 		else
 			-- the loop's tail: learning the word moved StartFX to "done", and the fx still clears
@@ -88,12 +88,12 @@ return function(C)
 			if updating then self:GotoState("") end
 		end
 		if self.learn == Learn.Waiting and self.learnT <= 0 then
-			self.wordwall:PlayAnimation("Learned")
+			if self.wordwall then self.wordwall:PlayAnimation("Learned") end
 			self.finishedimod02, self.finishedimod03 = false, false
 			rt.static("Game", "teachWord", self.myword)
-			self.shoutglobal.value = self.shoutglobal.value + 1
-			self.wordsound:DisableNoWait()
-			self.soundwallwhisper:DisableNoWait()
+			if self.shoutglobal then self.shoutglobal.value = self.shoutglobal.value + 1 end
+			if self.wordsound then self.wordsound:DisableNoWait() end
+			if self.soundwallwhisper then self.soundwallwhisper:DisableNoWait() end
 			if self.myquest then self.myquest:SetStage(self.mystage) end
 			if self.myenabler then self.myenabler:EnableNoWait() end
 			if self.mylocrefmarker then self.mylocrefmarker:DisableNoWait() end

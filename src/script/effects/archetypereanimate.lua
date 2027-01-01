@@ -12,7 +12,7 @@ function C:OnEffectStart(target, caster)
 end
 
 function C:OnEffectFinish(target, caster)
-  self.raised:Kill()
+  if self.raised then self.raised:Kill() end
 end
 
 return C

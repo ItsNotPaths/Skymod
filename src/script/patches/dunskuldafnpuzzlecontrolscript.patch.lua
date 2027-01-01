@@ -8,7 +8,7 @@ local rt = require('skymod.rt')
 
 return function(C)
 	C.__vars.to_state = rt.string("")
-	C.__vars.darts = rt.timer(rt.None)
+	C.__vars.darts = rt.timer_off()
 	C.__vars.TickRate = rt.float(0.1)
 	local Busy = rt.state(C, "busy")
 	local MOVE = { pushedPosition = { "FullPush", "FullPushedUp" }, pulledPosition = { "FullPull", "FullPulledDown" } }
@@ -48,8 +48,8 @@ return function(C)
 	rt.state(C, "pushedPosition").OnActivate = function(self, triggerRef) pull(self, "pulledPosition") end
 
 	function Busy:OnTick()
-		if self.darts == rt.None or self.darts > 0 then return end
-		self.darts = rt.None
+		if self.darts == nil or self.darts > 0 then return end
+		self.darts = nil
 		self.puzzleSolved = false
 		for i = 1, 4 do self["refActOnFailure0" .. i]:Activate(self) end
 		move(self)

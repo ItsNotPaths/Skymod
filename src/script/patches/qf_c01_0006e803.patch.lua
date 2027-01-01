@@ -16,10 +16,13 @@ return function(C)
 	function C:Fragment_2()
 		if self.observerOwed then return end
 		if not self:GetStageDone(20) then self:SetObjectiveCompleted(10, true) end -- Skjor observed, stage 20 never ran
-		self.Alias_DungeonMarker:GetReference():AddToMap()
+		local ref = self.Alias_DungeonMarker:GetReference()
+		if ref then ref:AddToMap() end
 		self.ToggleMarker:Disable()
-		self.Alias_MacGuffin:GetRef():SetNoFavorAllowed(true)
-		self.Alias_Observer:GetActorReference():SetPlayerTeammate(true, false)
+		ref = self.Alias_MacGuffin:GetRef()
+		if ref then ref:SetNoFavorAllowed(true) end
+		local actor = self.Alias_Observer:GetActorReference()
+		if actor then actor:SetPlayerTeammate(true, false) end
 		self.observerOwed = true
 		self:GotoState("Waiting")
 		central(self):SwapFollowers()
@@ -31,11 +34,11 @@ return function(C)
 		local c00, observer = central(self), self.Alias_Observer:GetActorReference()
 		rt.cast(self.FragmentTracking, "CompanionsBladeFragmentTracking"):ReturnFragment(self.Alias_MacGuffin:GetRef())
 		rt.static("Game", "GetPlayer"):RemoveItem(self.Alias_MacGuffin:GetRef(), 1)
-		observer:SetPlayerTeammate(false, false)
+		if observer then observer:SetPlayerTeammate(false, false) end
 		c00:CleanupFollowerState()
 		c00:UnShutup(observer)
 		c00.CurrentFollower:Clear()
-		self.Alias_Observer:GetActorRef():AddToFaction(self.IsGuardFaction)
+		self.Alias_Observer:TryToAddToFaction(self.IsGuardFaction)
 		self.shutdownOwed = true
 		self:GotoState("Waiting")
 		c00:CompleteStoryQuest(rt.cast(self, "C01QuestScript"))
@@ -49,7 +52,7 @@ return function(C)
 			local observer = self.Alias_Observer:GetActorReference()
 			c00:Shutup(observer)
 			c00.CurrentFollower:ForceRefTo(self.Alias_Observer:GetRef())
-			self.Alias_Observer:GetActorRef():RemoveFromFaction(self.IsGuardFaction)
+			self.Alias_Observer:TryToRemoveFromFaction(self.IsGuardFaction)
 			self:SetObjectiveCompleted(20, true)
 			self:SetObjectiveDisplayed(30, true)
 		end

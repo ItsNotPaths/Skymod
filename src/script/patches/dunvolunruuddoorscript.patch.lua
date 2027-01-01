@@ -58,7 +58,8 @@ return function(C)
 		if self.stage == C.Stage.Idle or self.stageT > 0 then return end
 		if self.stage == C.Stage.Opening then
 			if self.player:GetParentCell() == self:GetParentCell() then
-				self:GetLinkedRef():Activate(self.pendingActor)
+				local ref = self:GetLinkedRef()
+				if ref then ref:Activate(self.pendingActor) end
 			end
 			self.stage = C.Stage.Closing
 			self.stageT = 1.0

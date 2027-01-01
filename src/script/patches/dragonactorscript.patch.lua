@@ -33,26 +33,26 @@ return function(C)
         if self.DLC2ApocryphaLocation and self.DLC2ApocryphaWorld
             and (p:IsInLocation(self.DLC2ApocryphaLocation) or p:GetWorldSpace() == self.DLC2ApocryphaWorld) then
             self:GotoState("deaddisintegrated")
-            q:DeathSequence(self, rt.None, false)
+            q:DeathSequence(self, nil, false)
         elseif q:ShouldMiraakAppear(self) and not self.MiraakAppeared then
             self:GotoState("deaddisintegrated")
             self.MiraakAppeared = true
-            q:DeathSequence(self, rt.None, true)
+            q:DeathSequence(self, nil, true)
         end
     end
 
     function Waiting:OnTick()
         if self:GetDistance(self.player) > self.deathFXrange then return end
         self:GotoState("deaddisintegrated")
-        quest(self):DeathSequence(self, rt.None, false)
+        quest(self):DeathSequence(self, nil, false)
     end
 
     function C:BeginDeathSequence(q, absorber)
         if self.death ~= Death.Idle then return end
         self.death, self.deathClock, self.absorber = Death.Started, 0.0, absorber
         self:AddItem(q.DragonUnderskin, 1, false)
-        q.FXDragonDeathLHandBits:Play(self, 12.0, rt.None)
-        q.FXDragonDeathRHandBits:Play(self, 12.0, rt.None)
+        q.FXDragonDeathLHandBits:Play(self, 12.0, nil)
+        q.FXDragonDeathRHandBits:Play(self, 12.0, nil)
     end
 
     function Dead:OnTick()
@@ -80,8 +80,8 @@ return function(C)
         end
         if due(self, Death.Bits, 3.75, Death.Blood) then
             self:PlaySubGraphAnimation("BloodFade")
-            q.FXDragonDeathRHandFire:Play(self, 12.0, rt.None)
-            q.FXDragonDeathLHandFire:Play(self, 12.0, rt.None)
+            q.FXDragonDeathRHandFire:Play(self, 12.0, nil)
+            q.FXDragonDeathLHandFire:Play(self, 12.0, nil)
         end
         if due(self, Death.Blood, 1.0, Death.Magic) then
             q.DragonHolesMagicFXS:Play(self, -1.0)

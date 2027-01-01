@@ -17,8 +17,8 @@ return function(C)
 	local split_tick = C.__fn.ontick
 
 	local function finish_story(self, story)
-		self.endingStory = rt.None
-		self.CurrentStoryQuest = rt.None
+		self.endingStory = nil
+		self.CurrentStoryQuest = nil
 		self.StoryQuestIsRunning = false
 		if story ~= self.C03 and story ~= self.C04 and story ~= self.C05 then
 			self.RadiantMiscObjQuest:SetObjectiveDisplayed(10, true)
@@ -49,11 +49,11 @@ return function(C)
 		self.RadiantAelaBlock = true
 		if self.AelaCurrentQuest then
 			self.AelaCurrentQuest:Stop()
-			self.AelaCurrentQuest = rt.None
+			self.AelaCurrentQuest = nil
 		end
 		if self.AelaNextQuest then
 			self.AelaNextQuest:Stop()
-			self.AelaNextQuest = rt.None
+			self.AelaNextQuest = nil
 		end
 		self.AelaInReconMode = true
 		self.reconOwed = true

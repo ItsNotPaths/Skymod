@@ -11,7 +11,8 @@ return function(C)
 
 	function C:Accepted()
 		if self:GetState() == "Swapping" then return end
-		self.Questgiver:GetActorReference():SetPlayerTeammate(true)
+		local actor = self.Questgiver:GetActorReference()
+		if actor then actor:SetPlayerTeammate(true) end
 		self:GotoState("Swapping")
 		parent(self):SwapFollowers()
 		self:OnTick()
@@ -22,16 +23,21 @@ return function(C)
 		if c00.FollowerScript:GetState() == "Dismissing" then return end
 		self:GotoState("")
 		local giver = self.Questgiver:GetActorReference()
-		giver:RemoveFromFaction(self.IsGuardFaction)
-		giver:RemoveFromFaction(self.PotentialFollowerFaction)
+		if giver then
+			giver:RemoveFromFaction(self.IsGuardFaction)
+			giver:RemoveFromFaction(self.PotentialFollowerFaction)
+		end
 		self.QuestgiverEssentialized:ForceRefTo(self.Questgiver:GetReference())
 		local found = c00.TotemsFound
 		local t = self.SpawnMarker:PlaceAtMe(found == 0 and self.TotemType1 or found == 1 and self.TotemType2 or self.TotemType3)
 		self.Totem:ForceRefTo(t)
 		local treasure = self.TreasureMarker:GetReference()
-		treasure:AddItem(self.Totem:GetReference())
-		treasure:GetParentCell():Reset()
+		if treasure then
+			treasure:AddItem(self.Totem:GetReference())
+			local cell = treasure:GetParentCell()
+			if cell then cell:Reset() end
+		end
 		rt.parent(self, "CR12QuestScript", "Accepted")
-		giver:EvaluatePackage()
+		if giver then giver:EvaluatePackage() end
 	end
 end

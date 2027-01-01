@@ -26,37 +26,40 @@ return function(C)
 	C.__vars.dismissStarted = rt.bool(false)
 
 	local S = C.Stage
+	local function dead(actor) return actor and actor:IsDead() end
 	local dupSteps = {}
 	dupSteps[S.Ghost] = function(self)
 		self.notBattle = not self.battleactive
 		if self.notBattle then return S.Finish end
 		local actor = self:GetActorRef()
-		actor:SetAV("Variable06", 1.0)
-		actor:EvaluatePackage()
-		actor:SetGhost(true)
-		actor:PlaceAtMe(self.BanishFX)
+		if actor then
+			actor:SetAV("Variable06", 1.0)
+			actor:EvaluatePackage()
+			actor:SetGhost(true)
+			actor:PlaceAtMe(self.BanishFX)
+		end
 		self.t = self.t + 0.5
 		return S.Disable
 	end
 	dupSteps[S.Disable] = function(self)
-		self:GetActorRef():Disable(false)
+		self:TryToDisable()
 		self.t = self.t + 2.0
 		return S.Place
 	end
 	dupSteps[S.Place] = function(self)
 		self.Duplicate1Actor = self.Duplicate1SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
 		self.Duplicate1Alias:ForceRefTo(self.Duplicate1Actor)
-		self.Duplicate1Actor:Disable()
+		if self.Duplicate1Actor then self.Duplicate1Actor:Disable() end
 		self.Duplicate2Actor = self.Duplicate2SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
 		self.Duplicate2Alias:ForceRefTo(self.Duplicate2Actor)
-		self.Duplicate2Actor:Disable()
+		if self.Duplicate2Actor then self.Duplicate2Actor:Disable() end
 		self.Duplicate3Actor = self.Duplicate3SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
 		self.Duplicate3Alias:ForceRefTo(self.Duplicate3Actor)
-		self.Duplicate3Actor:Disable()
+		if self.Duplicate3Actor then self.Duplicate3Actor:Disable() end
 
 		local function swap(aName, bName, near)
 			local a, b = self[aName], self[bName]
-			if a:GetDistance(near) < b:GetDistance(near) then
+			if near and a:GetDistance(near) < b:GetDistance(near) then
 				self[aName], self[bName] = b, a
 			end
 		end
@@ -74,47 +77,50 @@ return function(C)
 
 		local spot = rt.static("Utility", "RandomInt", 1, 4)
 		if spot == 1 then
-			actor:MoveTo(self.Position1)
-			self.Duplicate1Actor:MoveTo(self.Position2)
-			self.Duplicate2Actor:MoveTo(self.Position3)
-			self.Duplicate3Actor:MoveTo(self.Position4)
+			if actor then actor:MoveTo(self.Position1) end
+			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position2) end
+			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position3) end
+			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position4) end
 		elseif spot == 2 then
-			actor:MoveTo(self.Position2)
-			self.Duplicate1Actor:MoveTo(self.Position3)
-			self.Duplicate2Actor:MoveTo(self.Position4)
-			self.Duplicate3Actor:MoveTo(self.Position5)
+			if actor then actor:MoveTo(self.Position2) end
+			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position3) end
+			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position4) end
+			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position5) end
 		elseif spot == 3 then
-			actor:MoveTo(self.Position3)
-			self.Duplicate1Actor:MoveTo(self.Position4)
-			self.Duplicate2Actor:MoveTo(self.Position5)
-			self.Duplicate3Actor:MoveTo(self.Position1)
+			if actor then actor:MoveTo(self.Position3) end
+			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position4) end
+			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position5) end
+			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position1) end
 		else -- spot == 4; Papyrus sends Duplicate3 to Position3 here, not the +3 pattern
-			actor:MoveTo(self.Position4)
-			self.Duplicate1Actor:MoveTo(self.Position5)
-			self.Duplicate2Actor:MoveTo(self.Position1)
-			self.Duplicate3Actor:MoveTo(self.Position3)
+			if actor then actor:MoveTo(self.Position4) end
+			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position5) end
+			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position1) end
+			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position3) end
 		end
 
-		if actor:IsDead() then
-			self.Duplicate1Actor:Disable()
-			self.Duplicate2Actor:Disable()
-			self.Duplicate3Actor:Disable()
+		if dead(actor) then
+			if self.Duplicate1Actor then self.Duplicate1Actor:Disable() end
+			if self.Duplicate2Actor then self.Duplicate2Actor:Disable() end
+			if self.Duplicate3Actor then self.Duplicate3Actor:Disable() end
 		else
-			self.SummonFXManager:GetReference():Activate(player)
+			local ref = self.SummonFXManager:GetReference()
+			if ref then ref:Activate(player) end
 		end
-		actor:PlaceAtMe(self.SummonFX)
+		if actor then actor:PlaceAtMe(self.SummonFX) end
 		self.t = self.t + 1.0
 		return S.Finish
 	end
 	dupSteps[S.Finish] = function(self)
 		if not self.notBattle then
 			local actor = self:GetActorRef()
-			actor:SetGhost(false)
-			actor:SetAV("Variable06", 0.0)
-			actor:Enable(true)
-			actor:EquipItem(self.GauldurBlackbow, true, false)
-			actor:EvaluatePackage()
-			actor:StartCombat(rt.static("Game", "GetPlayer"))
+			if actor then
+				actor:SetGhost(false)
+				actor:SetAV("Variable06", 0.0)
+				actor:Enable(true)
+				actor:EquipItem(self.GauldurBlackbow, true, false)
+				actor:EvaluatePackage()
+				actor:StartCombat(rt.static("Game", "GetPlayer"))
+			end
 		end
 		self.sinceDup = 0.0
 		self.DuplicationUses = self.DuplicationUses + 1
@@ -125,12 +131,13 @@ return function(C)
 		if self.dupStage ~= S.Idle then return end
 		self.dupStage = S.Ghost
 		self.t = 0.0
-		self.BanishFXManager:GetReference():Activate(rt.static("Game", "GetPlayer")) -- dismiss surviving duplicates
+		local ref = self.BanishFXManager:GetReference()
+		if ref then ref:Activate(rt.static("Game", "GetPlayer")) end -- dismiss surviving duplicates
 	end
 
 	function C:AssessDuplicates()
 		local actor = self:GetActorRef()
-		if actor:GetAV("Health") <= 0 or self.BlockHitTesting then return end
+		if not actor or actor:GetAV("Health") <= 0 or self.BlockHitTesting then return end
 		self.BlockHitTesting = true
 		if self.threshold == 0 and actor:GetActorValuePercentage("Health") <= 0.75 then
 			self.threshold = 1
@@ -169,26 +176,30 @@ return function(C)
 	local endSteps = {}
 	endSteps[End.Prep] = function(self)
 		local actor = self:GetActorRef()
-		actor:SetGhost(true)
-		actor:PlaceAtMe(self.BanishFX)
-		actor:Disable(false)
-		actor:Resurrect()
-		actor:SetAV("Health", 10.0)
-		actor:MoveTo(actor:GetLinkedRef(self.LinkCustom02))
+		if actor then
+			actor:SetGhost(true)
+			actor:PlaceAtMe(self.BanishFX)
+			actor:Disable(false)
+			actor:Resurrect()
+			actor:SetAV("Health", 10.0)
+			actor:MoveTo(actor:GetLinkedRef(self.LinkCustom02))
+		end
 		self.endT = self.endT + 1.0
 		self.dismissIdx = 1
 		return End.Dismiss
 	end
 	endSteps[End.Dismiss] = function(self)
 		if self.dismissIdx > 3 then
-			self:GetActorRef():PlaceAtMe(self.SummonFX)
+			local actor = self:GetActorRef()
+			if actor then actor:PlaceAtMe(self.SummonFX) end
 			self.endT = self.endT + 1.0
 			return End.Finish
 		end
 		if not self.dismissStarted then
 			self.dismissStarted = true
 			if self.dismissIdx == 1 then
-				self.BanishFXManager:GetReference():Activate(rt.static("Game", "GetPlayer"))
+				local ref = self.BanishFXManager:GetReference()
+				if ref then ref:Activate(rt.static("Game", "GetPlayer")) end
 			end
 			local d = dup(self, self.dismissIdx)
 			if d then d:DismissDuplicate() end
@@ -205,11 +216,13 @@ return function(C)
 	end
 	endSteps[End.Finish] = function(self)
 		local actor = self:GetActorRef()
-		actor:Enable(true)
-		actor:SetAlpha(0.33, false)
-		actor:GetActorBase():SetEssential(true)
-		actor:SetNoBleedoutRecovery(true)
-		actor:DamageAV("Health", 10000.0)
+		if actor then
+			actor:Enable(true)
+			actor:SetAlpha(0.33, false)
+			actor:GetActorBase():SetEssential(true)
+			actor:SetNoBleedoutRecovery(true)
+			actor:DamageAV("Health", 10000.0)
+		end
 		self.battleactive = false
 		self.dunGauldursonQST:SetStage(129)
 		self.dismissStarted = false
@@ -237,7 +250,7 @@ return function(C)
 			else
 				if self.sinceDup >= 35 then
 					self:Duplicate()
-				elseif self.Duplicate1Actor:IsDead() and self.Duplicate2Actor:IsDead() and self.sinceDup >= 20 then
+				elseif dead(self.Duplicate1Actor) and dead(self.Duplicate2Actor) and self.sinceDup >= 20 then
 					self:Duplicate()
 				end
 				self.pollT = self.pollT + 1.0

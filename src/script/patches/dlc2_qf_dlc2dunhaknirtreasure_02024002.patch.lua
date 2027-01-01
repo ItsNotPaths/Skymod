@@ -18,7 +18,7 @@ return function(C)
 		self.dlc2dunhaknirrotatingdoorcollision2:Enable(false)
 		self.haknirrotatingdoor:Activate(self.haknirrotatingdoor)
 		rt.static("Game", "ShakeController", 0.5, 0.5, 3)
-		rt.static("Game", "ShakeCamera", rt.None, 0.5, 3)
+		rt.static("Game", "ShakeCamera", nil, 0.5, 3)
 		self.ambrumbleshakegreybeards:Play(rt.static("Game", "GetPlayer"))
 		self.frag23, self.frag23T = Frag23.Dread, 1.0
 	end
@@ -32,7 +32,8 @@ return function(C)
 			self.frag23, self.frag23T = Frag23.Battle, 1.0
 		elseif self.frag23 == Frag23.Battle then
 			local haknir = self.alias_haknir:GetActorRef()
-			rt.cast(haknir, "dlc2dunhaknirbossbattlescript"):StartBattlePhase(0)
+			local ref = rt.cast(haknir, "dlc2dunhaknirbossbattlescript")
+			if ref then ref:StartBattlePhase(0) end
 			self:SetObjectiveDisplayed(90)
 			self.frag23 = Frag23.Idle
 		end

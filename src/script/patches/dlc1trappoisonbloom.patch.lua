@@ -7,7 +7,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.release = rt.timer(rt.None) -- counts down to the gas once the bloom explodes
+	C.__vars.release = rt.timer_off() -- counts down to the gas once the bloom explodes
 	local Reset, Disarmed, Firing = rt.state(C, "Reset"), rt.state(C, "disarmed"), rt.state(C, "Firing")
 	local base_tick = rt.load("TrapTriggerBase").__fn.ontick
 
@@ -51,7 +51,7 @@ return function(C)
 	end
 
 	function Firing:OnAnimationEvent(akSource, asEventName)
-		if akSource ~= self or asEventName ~= "End" or self.release ~= rt.None then return end
+		if akSource ~= self or asEventName ~= "End" or self.release ~= nil then return end
 		warn_over(self)
 		rt.static("Sound", "StopInstance", self.mySoundInstance)
 		if self.releaseSound then self.releaseSound:Play(self) end
@@ -61,8 +61,8 @@ return function(C)
 
 	function C:OnTick()
 		if base_tick then base_tick(self) end
-		if self.release == rt.None or self.release > 0 then return end
-		self.release = rt.None
+		if self.release == nil or self.release > 0 then return end
+		self.release = nil
 		self:Activate(self, true)
 		self:GotoState("done")
 	end

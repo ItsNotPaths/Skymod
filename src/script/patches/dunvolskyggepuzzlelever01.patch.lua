@@ -8,7 +8,7 @@ local rt = require('skymod.rt')
 return function(C)
 	C.__vars.to_state = rt.string("")
 	C.__vars.done_event = rt.string("")
-	C.__vars.settle = rt.timer(rt.None)
+	C.__vars.settle = rt.timer_off()
 	C.__vars.TickRate = rt.float(0.1)
 	local Busy = rt.state(C, "busy")
 	local split_tick = C.__fn.ontick -- OnInit's own split wait
@@ -36,12 +36,12 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.settle == rt.None or self.settle > 0 then return end
-		self.settle = rt.None
+		if self.settle == nil or self.settle > 0 then return end
+		self.settle = nil
 		local to = self.to_state
 		self.to_state = ""
 		if to == "downPosition" and not self.puzzleEncounterEnabled then
-			self.puzzleEncounter:Enable()
+			if self.puzzleEncounter then self.puzzleEncounter:Enable() end
 			self.puzzleEncounterEnabled = true
 		end
 		self:GotoState(to)

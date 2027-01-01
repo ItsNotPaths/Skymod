@@ -25,7 +25,7 @@ return function(C)
 		local i, t, foundIdx = 0, Recipes:GetSize(), nil
 		while i < t do
 			local currentRecipe = rt.cast(Recipes:GetAt(i), "formlist")
-			if currentRecipe ~= rt.None and self:scanSubList(currentRecipe) then
+			if currentRecipe ~= nil and self:scanSubList(currentRecipe) then
 				self:removeIngredients(currentRecipe)
 				foundIdx = i
 				break
@@ -57,19 +57,20 @@ return function(C)
 		local i, Results = self.scanI, self.scanResults
 		local player = rt.static("Game", "GetPlayer")
 		local resultList = rt.cast(Results:GetAt(i), "formlist")
-		if resultList ~= rt.None then
+		if resultList ~= nil then
 			player:AddItem(resultList:GetAt(0), resultList:GetSize())
 		else
 			player:AddItem(Results:GetAt(i))
 		end
 		local book = self.recipebookliststatic:GetAt(i)
-		if self:GetLinkedRef():GetItemCount(book) > 0 then
-			self:GetLinkedRef():RemoveItem(book)
+		local box = self:GetLinkedRef()
+		if box and box:GetItemCount(book) > 0 then
+			box:RemoveItem(book)
 			player:AddItem(book)
 		end
 		if self.lastsummonedobject then
-			local dead = rt.cast(self.lastsummonedobject, "actor"):IsDead()
-			if dead then
+			local last = rt.cast(self.lastsummonedobject, "actor")
+			if last and last:IsDead() then
 				self.lastsummonedobject:RemoveAllItems(self.dropbox, false, true)
 				self.lastsummonedobject:Disable()
 				self.lastsummonedobject:Delete()

@@ -24,7 +24,7 @@ return function(C)
 		local t03script = rt.cast(self.T03, "T03QuestScript")
 		if t03script.RootOpened then return end
 		t03script.RootOpened = true
-		self.Sap:GetReference():Enable(false)
+		self.Sap:TryToEnable()
 		t03script.MauriceShouldAdmonish = true
 		t03script.MauriceShouldIntro = false
 		self:Disable(false)

@@ -10,14 +10,14 @@ local rt = require('skymod.rt')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
-	C.__vars.activateT = rt.timer(nil)
-	C.__vars.slot1t = rt.timer(nil)
-	C.__vars.slot2t = rt.timer(nil)
-	C.__vars.slot3t = rt.timer(nil)
+	C.__vars.activateT = rt.timer_off()
+	C.__vars.slot1t = rt.timer_off()
+	C.__vars.slot2t = rt.timer_off()
+	C.__vars.slot3t = rt.timer_off()
 	C.__vars.slot1settled = rt.bool(false)
 	C.__vars.slot2settled = rt.bool(false)
 	C.__vars.slot3settled = rt.bool(false)
-	C.__vars.adhocT = rt.timer(nil) -- a direct UpdateSingleFish call: not one of the three named slots
+	C.__vars.adhocT = rt.timer_off() -- a direct UpdateSingleFish call: not one of the three named slots
 	C.__vars.adhocSettled = rt.bool(false)
 	C.__vars.adhocRef = rt.form("ObjectReference")
 
@@ -35,9 +35,9 @@ return function(C)
 		local target = self["placedfishform" .. s]
 		if not target then return end
 		local marker = self:GetLinkedRef(self["ccbgssse001_fishtankmarkerkw" .. s])
-		local placed = marker:PlaceAtMe(target)
+		local placed = marker and marker:PlaceAtMe(target)
 		self["placedfishref" .. s] = placed
-		placed:StartPathing(marker)
+		if placed then placed:StartPathing(marker) end
 	end
 
 	local function slot_busy(self, n)
@@ -53,9 +53,9 @@ return function(C)
 			placedFishRef:Disable()
 			placedFishRef:Delete()
 		end
-		if not targetFish then return rt.None end
+		if not targetFish then return nil end
 		local placed = targetMarker:PlaceAtMe(targetFish)
-		placed:StartPathing(targetMarker)
+		if placed then placed:StartPathing(targetMarker) end
 		self.adhocRef, self.adhocSettled, self.adhocT = placed, false, nil
 		if self:GetState() ~= "UpdatingFish" then self:GotoState("UpdatingFish") end
 		return placed

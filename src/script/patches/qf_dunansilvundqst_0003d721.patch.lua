@@ -30,9 +30,12 @@ return function(C)
 	function C:ansilvundSummonEffect(myAlias)
 		if self.summonBusy then return end -- a run happens once
 		local aliasRef = myAlias:GetReference()
-		self.trailfx:Play(aliasRef, self.fdelay, aliasRef:GetLinkedRef())
-		self.trailfx02:Play(aliasRef:GetLinkedRef(), self.fdelay, aliasRef)
-		self.summonsound:Play(aliasRef)
+		if aliasRef then
+			local from = aliasRef:GetLinkedRef()
+			self.trailfx:Play(aliasRef, self.fdelay, from)
+			self.trailfx02:Play(from, self.fdelay, aliasRef)
+			self.summonsound:Play(aliasRef)
+		end
 		self.summonBusy = true
 		self.summonAlias = myAlias
 		self.summonT = 1.0
@@ -42,7 +45,7 @@ return function(C)
 		if self.frag ~= 0 or self.summonBusy then return end -- a run happens once
 		local f = FRAGS[n]
 		if self.dunansilvundsummonismd then self.dunansilvundsummonismd:ApplyCrossFade(1.5) end
-		rt.static("Game", "ShakeCamera", rt.None, f.shake, 0.0)
+		rt.static("Game", "ShakeCamera", nil, f.shake, 0.0)
 		rt.static("Game", "ShakeController", self[f.l], self[f.r], self[f.dur])
 		self.frag = n
 		self.fragIdx = 0
@@ -58,7 +61,7 @@ return function(C)
 		if self.summonBusy and self.summonT <= 0 then
 			self.summonBusy = false
 			local aliasRef = self.summonAlias:GetReference()
-			aliasRef:Activate(aliasRef)
+			if aliasRef then aliasRef:Activate(aliasRef) end
 			if self.frag ~= 0 then
 				local f = FRAGS[self.frag]
 				self.fragIdx = self.fragIdx + 1

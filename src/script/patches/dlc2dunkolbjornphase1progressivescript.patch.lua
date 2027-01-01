@@ -24,7 +24,7 @@ local function tick_battle(self)
 			self.busy = false
 			local stillAlive = self:CountActiveEnemies(self.battlemanager, self.currentenemylink) ~= 0
 			self.isactive = stillAlive
-			if not stillAlive then self.refactivateoncomplete:Activate(self, false) end
+			if not stillAlive and self.refactivateoncomplete then self.refactivateoncomplete:Activate(self, false) end
 			self.loopT = 1.0
 		end
 	end

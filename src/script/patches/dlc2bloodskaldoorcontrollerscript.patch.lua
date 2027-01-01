@@ -20,7 +20,7 @@ return function(C)
 
 	function C:waitAndShake()
 		if self.shake ~= Shake.Idle then return end -- a run happens once
-		rt.static("Game", "ShakeCamera", rt.None, 0.5, 0)
+		rt.static("Game", "ShakeCamera", nil, 0.5, 0)
 		rt.static("Game", "ShakeController", 0.4, 0.4, 2.0)
 		self.shake, self.shakeT = Shake.Waiting, 2.0
 	end
@@ -44,14 +44,14 @@ return function(C)
 		elseif hitRef == self.dlc2bloodskaldoorhittriggerfinal then
 			self:GotoState("done")
 			self.qstgreybeardrumble:Play(right)
-			rt.static("Game", "ShakeCamera", rt.None, 1.0, 0.0)
+			rt.static("Game", "ShakeCamera", nil, 1.0, 0.0)
 			rt.static("Game", "ShakeController", self.controllershakel, self.controllershaker, self.controllershakeduration)
 			self.pendingHit, self.hit, self.hitT = hitRef, Hit.Finalizing1, 1.2
 			return
 		else
 			return
 		end
-		rt.static("Game", "ShakeCamera", rt.None, 0.5, 0)
+		rt.static("Game", "ShakeCamera", nil, 0.5, 0)
 		rt.static("Game", "ShakeController", 0.4, 0.4, 2.0)
 		self.pendingHit, self.hit, self.hitT = hitRef, Hit.Shaking, 2.0
 	end
@@ -86,13 +86,13 @@ return function(C)
 					self.dlc2bloodskaldoorhittriggerfinal:Enable()
 				end
 			end
-			self.hit, self.pendingHit = Hit.Idle, rt.None
+			self.hit, self.pendingHit = Hit.Idle, nil
 		elseif self.hit == Hit.Finalizing1 then
-			rt.static("Game", "ShakeCamera", rt.None, 1.0, 0.0)
+			rt.static("Game", "ShakeCamera", nil, 1.0, 0.0)
 			self.dlc2bloodskaldoorrightref:PlayAnimation("Play05")
 			self.hit, self.hitT = Hit.Finalizing2, 1.2
 		elseif self.hit == Hit.Finalizing2 then
-			rt.static("Game", "ShakeCamera", rt.None, 1.0, 0.0)
+			rt.static("Game", "ShakeCamera", nil, 1.0, 0.0)
 			self.hit = Hit.Idle
 		end
 	end

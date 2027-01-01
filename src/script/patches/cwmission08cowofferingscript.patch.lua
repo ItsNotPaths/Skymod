@@ -21,7 +21,7 @@ return function(C)
 		if choice < 0 then return self.CWMission08FeedCowMsg:Show() end
 		self.asking = false
 		if choice ~= 1 then return end
-		player():RemoveItem(self.Apple01, 1, false, rt.None)
+		player():RemoveItem(self.Apple01, 1, false, nil)
 		self:GetOwningQuest():SetStage(15)
 		self:RegisterForUpdate(3)
 	end

@@ -19,7 +19,7 @@ return function(C)
 			bend = self.secondBend and 3 or self.BendType
 			self.secondBend = not self.secondBend
 		end
-		self.hall:bend(bend)
+		if self.hall then self.hall:bend(bend) end
 		self.currentActivations = 0
 		self.rearm = not self.doOnlyOnce
 		self:OnTick()

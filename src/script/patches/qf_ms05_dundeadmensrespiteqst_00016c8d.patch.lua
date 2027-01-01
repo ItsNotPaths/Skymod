@@ -26,11 +26,12 @@ return function(C)
 
 	local function move_and_start(self, n)
 		local pos = self[string.format("Alias_BardScene%02dPosition", n)]
-		self.Alias_Bard:GetReference():Moveto(pos:GetReference(), 0.0, 0.0, 0.0, true)
-		self.Alias_Bard:GetReference():Enable(false)
-		rt.cast(self.Alias_Bard:GetActorRef(), "dundeadmensbardghostscript"):PopIn()
+		self.Alias_Bard:TryToMoveTo(pos:GetReference())
+		self.Alias_Bard:TryToEnable()
+		local ref = rt.cast(self.Alias_Bard:GetActorRef(), "dundeadmensbardghostscript")
+		if ref then ref:PopIn() end
 		self[string.format("BardGhost%02d", n)]:Start()
-		self.Alias_Bard:GetActorRef():EvaluatePackage()
+		self.Alias_Bard:TryToEvaluatePackage()
 	end
 
 	local FINISH = {
@@ -46,7 +47,8 @@ return function(C)
 		[S.S08] = function(self) move_and_start(self, 8) end,
 		[S.S09] = function(self)
 			move_and_start(self, 9)
-			self.Alias_Bard:GetActorRef():SetGhost(false)
+			local actor = self.Alias_Bard:GetActorRef()
+			if actor then actor:SetGhost(false) end
 		end,
 	}
 

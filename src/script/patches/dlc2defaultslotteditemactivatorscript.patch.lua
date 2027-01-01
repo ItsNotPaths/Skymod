@@ -8,7 +8,7 @@ local rt = require('skymod.rt')
 
 return function(C)
 	C.__vars.switching_on = rt.bool(false)
-	C.__vars.settle = rt.timer(rt.None)
+	C.__vars.settle = rt.timer_off()
 	C.__vars.TickRate = rt.float(0.1)
 	local Off, On, Busy = rt.state(C, "off"), rt.state(C, "on"), rt.state(C, "busy")
 
@@ -48,25 +48,22 @@ return function(C)
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
-		if akSource ~= self or asEventName ~= self.doneEvent or self.settle ~= rt.None then return end
+		if akSource ~= self or asEventName ~= self.doneEvent or self.settle ~= nil then return end
 		local on = self.switching_on
 		self:Activate(self, true)
 		self.isOn = on
 		if on and self.itemIsNotRemovable then self:SetDestroyed(true) end
 		local link = self:GetLinkedRef()
-		if opens(link) then
+		while opens(link) do
 			link:SetOpen(on)
-			while opens(link:GetLinkedRef()) do
-				link = link:GetLinkedRef()
-				link:SetOpen(on)
-			end
+			link = link:GetLinkedRef()
 		end
 		self.settle = self.waitTime
 	end
 
 	function Busy:OnTick()
-		if self.settle == rt.None or self.settle > 0 then return end
-		self.settle = rt.None
+		if self.settle == nil or self.settle > 0 then return end
+		self.settle = nil
 		rest(self, self.switching_on)
 	end
 end

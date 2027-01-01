@@ -10,7 +10,7 @@ return function(C)
 	function C:CrabDied(akActorRef)
 		local idx = self.currentCrabIndex
 		local dead = rt.aget(self.deadCrabs, idx)
-		if dead ~= rt.None then
+		if dead ~= nil then
 			dead:DisableNoWait()
 			dead:Delete()
 		end
@@ -25,7 +25,7 @@ return function(C)
 	function C:GuardDied(akActorRef)
 		local idx = self.currentGuardIndex
 		local dead = rt.aget(self.deadGuards, idx)
-		if dead ~= rt.None then
+		if dead ~= nil then
 			dead:DisableNoWait()
 			dead:Delete()
 		end

@@ -8,7 +8,7 @@ return function(C)
 	C.__vars.asking = rt.bool(false)
 
 	function C:OnActivate(triggerRef)
-		if self.asking or self.vars["onactivate.t"] ~= rt.None then return end -- a call while it waits is dropped
+		if self.asking or self.vars["onactivate.t"] ~= nil then return end -- a call while it waits is dropped
 		self.mainscript = rt.cast(self.controllerScript, "valthumeControllerScript")
 		self.asking = true
 		self.urnMessage:Show()

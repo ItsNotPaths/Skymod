@@ -17,8 +17,9 @@ return function(C)
 		local MG06Script = rt.cast(self.MG06, "mg06questscript")
 		if MG06Script.MG06VisionTrigger ~= 0 then return end
 		MG06Script.MG06VisionTrigger = 1
-		self.MG06NerienAlias:GetReference():Enable()
-		self.MG06NerienAlias:GetActorReference():SetAlpha(0)
+		self.MG06NerienAlias:TryToEnable()
+		local actor = self.MG06NerienAlias:GetActorReference()
+		if actor then actor:SetAlpha(0) end
 		rt.static("Game", "DisablePlayerControls")
 		self.stage = C.Stage.AwaitLoad
 	end
@@ -26,7 +27,8 @@ return function(C)
 	function C:OnTick()
 		if self.stage == C.Stage.Idle then return end
 		if self.stage == C.Stage.AwaitLoad then
-			if not self.MG06NerienAlias:GetReference():Is3DLoaded() then return end
+			local nerien = self.MG06NerienAlias:GetReference()
+			if not (nerien and nerien:Is3DLoaded()) then return end
 			self.introFX:apply()
 			self.stage = C.Stage.Intro
 			self.t = self.FDelay
@@ -37,7 +39,8 @@ return function(C)
 			self.introFX:PopTo(self.LoopFX)
 			self.PSGD:apply(self.FadeInTime)
 			self.MGTeleportInEffect:Play(self.MG06NerienAlias:GetReference(), 3.6)
-			self.MG06NerienAlias:GetActorReference():SetAlpha(1, true)
+			local actor = self.MG06NerienAlias:GetActorReference()
+			if actor then actor:SetAlpha(1, true) end
 			self.stage = C.Stage.Outro
 			self.t = self.t + 1.5
 			return

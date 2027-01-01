@@ -12,9 +12,11 @@ return function(C)
 	function C:Init()
 		if self:GetState() == "Swapping" then return end
 		local sack = self.FragmentSack:GetReference()
-		sack:GetParentCell():Reset()
+		local cell = sack and sack:GetParentCell()
+		if cell then cell:Reset() end
 		self.FragmentSackQuestItem:ForceRefTo(sack)
-		self.Vilkas:GetActorReference():SetPlayerTeammate(true, false)
+		local actor = self.Vilkas:GetActorReference()
+		if actor then actor:SetPlayerTeammate(true, false) end
 		self:GotoState("Swapping")
 		central(self):SwapFollowers()
 		self:OnTick()
@@ -27,7 +29,7 @@ return function(C)
 		local vilkas = self.Vilkas:GetActorReference()
 		c00:Shutup(vilkas)
 		c00.CurrentFollower:ForceRefTo(self.Vilkas:GetReference())
-		vilkas:RemoveFromFaction(self.IsGuardFaction)
+		if vilkas then vilkas:RemoveFromFaction(self.IsGuardFaction) end
 		rt.parent(self, "C05QuestScript", "Init")
 	end
 end

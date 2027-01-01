@@ -5,8 +5,8 @@
 return function(C)
 	function C:Fragment_4()
 		local wolf = self.WolfSpirit:GetReference()
-		wolf:Extract(self.Kodlak:GetActorRef())
+		if wolf then wolf:Extract(self.Kodlak:GetActorRef()) end
 		self:GetOwningQuest().WolfSpiritChill = false
-		self.WolfSpirit:GetActorRef():EvaluatePackage()
+		self.WolfSpirit:TryToEvaluatePackage()
 	end
 end

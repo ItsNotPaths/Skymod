@@ -41,7 +41,7 @@ return function(C)
 	end
 
 	local function collapse(self)
-		self.DebrisController:Activate(self)
+		if self.DebrisController then self.DebrisController:Activate(self) end
 		self.DebrisWasTriggered = true
 		local p = prince(self)
 		p:SetSubGraphFloatVariable("ftoggleBlend", 1.0)
@@ -54,14 +54,16 @@ return function(C)
 			if pos >= 1 and pos <= 4 then
 				self.QSTFalmerBossColumnDestruction2D:Play(self)
 				link(self, 3):PlayAnimation("anim" .. pos)
-				link(self, 2):PlayAnimation("anim" .. pos)
+				local ref = link(self, 2)
+				if ref then ref:PlayAnimation("anim" .. pos) end
 			end
 			self.step = S.Pillar
 		else
 			if link(self, 4) then link(self, 4):Enable() end
 			if link(self, 5) then link(self, 5):Enable() end
 			self:RegisterForAnimationEvent(link(self, 2), "stage1State_to_stage2State")
-			link(self, 2):PlayAnimation("Stage2")
+			local ref = link(self, 2)
+			if ref then ref:PlayAnimation("Stage2") end
 			self.step = S.Ceiling
 			self.t = 0.5
 		end
@@ -74,20 +76,24 @@ return function(C)
 			if self.myQuest:IsStageDone(self.stageToCheck) then return end -- Papyrus kept looping here
 			if self:GetTriggerObjectCount() > 0 then collapse(self) end
 		elseif self.step == S.Pillar then
-			if link(self, 2):IsAnimRunning("anim" .. self.PillarPosition) then return end
+			local pillar = link(self, 2)
+			if pillar and pillar:IsAnimRunning("anim" .. self.PillarPosition) then return end
 			local p = prince(self)
 			p:PlayIdle(self.PrinceBigCastEnd)
-			self:GetLinkedRef():PlaceAtMe(self.DLC1SnowElfColumnHavokExplosion)
+			local ref = self:GetLinkedRef()
+			if ref then ref:PlaceAtMe(self.DLC1SnowElfColumnHavokExplosion) end
 			self.FXRumbleFalmerBoss2D:Play(self)
 			rt.static("Game", "ShakeCamera", self, 0.5, 1)
 			rt.static("Game", "ShakeController", 0.5, 0.5, 1)
-			self:GetLinkedRef():KnockAreaEffect(1, 1024)
+			ref = self:GetLinkedRef()
+			if ref then ref:KnockAreaEffect(1, 1024) end
 			self.DLC01_SunAuraCloakEffect:Stop(p)
 			p:SetSubGraphFloatVariable("ftoggleBlend", 0.0)
 			self.step = S.Settling
 			self.t = 5.0
 		elseif self.step == S.Settling then
-			link(self, 3):Disable(true)
+			local ref = link(self, 3)
+			if ref then ref:Disable(true) end
 			done(self)
 		elseif self.step == S.Ceiling then
 			self.DLC01_SunAuraCloakEffect:Stop(prince(self))

@@ -20,21 +20,25 @@ return function(C)
 	local Inactive, Active, Reset = rt.state(C, "Inactive"), rt.state(C, "Active"), rt.state(C, "Reset")
 
 	local function start(self, run, anim, to)
-		self.SteamController:SetIsBusy(true)
+		if self.SteamController then self.SteamController:SetIsBusy(true) end
 		self:GotoState("Busy")
 		self.run, self.going_to = run, to
 		self:RegisterForAnimationEvent(self, run == R.Opening and "Trans01" or "Trans02")
 		self:PlayAnimation(anim)
 	end
 
+	local function busy(self)
+		return self.run ~= R.Idle or (self.SteamController and self.SteamController:GetIsBusy())
+	end
+
 	function Inactive:OnActivate(akActivator)
-		if self.SteamController:GetIsBusy() or self.run ~= R.Idle then return end
+		if busy(self) then return end
 		self.wasReset = false
 		start(self, R.Opening, "Open", "Active")
 	end
 
 	function Active:OnActivate(akActivator)
-		if self.SteamController:GetIsBusy() or self.run ~= R.Idle then return end
+		if busy(self) then return end
 		start(self, R.Closing, "Close", "Inactive")
 	end
 
@@ -72,7 +76,8 @@ return function(C)
 			self.run = R.Adding
 			self.SteamController:AddSteam(self.charge, self)
 		end
-		if self.run == R.Adding and self.SteamController.steam.name == "Idle" then self:finish() end
+		local controller = self.SteamController
+		if self.run == R.Adding and controller and controller.steam.name == "Idle" then self:finish() end
 	end
 
 	function C:finish()

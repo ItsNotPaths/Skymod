@@ -54,7 +54,7 @@ return function(C)
 	function Running:OnTick()
 		if (self.boiler ~= B.Lighting and self.boiler ~= B.Dimming) or self.boiler_t > 0 then return end
 		local l = light(self, self.light_at)
-		if self.boiler == B.Lighting then l:EnableNoWait(true) else l:DisableNoWait(true) end
+		if l and self.boiler == B.Lighting then l:EnableNoWait(true) elseif l then l:DisableNoWait(true) end
 		if self.light_at < 6 then
 			self.light_at = self.light_at + 1
 			self.boiler_t = self.boiler_t + 0.25

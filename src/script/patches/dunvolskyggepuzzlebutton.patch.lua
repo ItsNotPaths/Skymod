@@ -6,7 +6,7 @@ local rt = require('skymod.rt')
 
 return function(C)
 	C.__vars.correct = rt.bool(false)
-	C.__vars.doors = rt.timer(rt.None)
+	C.__vars.doors = rt.timer_off()
 	C.__vars.TickRate = rt.float(0.1)
 	local Waiting, Busy, Done = rt.state(C, "waiting"), rt.state(C, "busy"), rt.state(C, "done")
 
@@ -24,7 +24,7 @@ return function(C)
 		if self.correct then
 			control.numPuzzleButtonsSolved = control.numPuzzleButtonsSolved + 1
 			control.mySuccessSound:Play(self.mySoundMarker)
-			self.myEnableMarker:EnableNoWait(1)
+			if self.myEnableMarker then self.myEnableMarker:EnableNoWait(1) end
 		else
 			control.puzzleSolved = false
 			control.numPuzzleButtonsSolved = 0
@@ -47,9 +47,10 @@ return function(C)
 				self.doors = 1.0
 			end
 		else
-			if self.myEnableMarker:IsEnabled() then
+			local light = self.myEnableMarker
+			if light and light:IsEnabled() then
 				control.myFailSound:Play(self.mySoundMarker)
-				self.myEnableMarker:DisableNoWait(1)
+				light:DisableNoWait(1)
 			else
 				control.myFailSoundNoLight:Play(self.mySoundMarker)
 			end
@@ -63,8 +64,8 @@ return function(C)
 	end
 
 	function Done:OnTick()
-		if self.doors == rt.None or self.doors > 0 then return end
-		self.doors = rt.None
+		if self.doors == nil or self.doors > 0 then return end
+		self.doors = nil
 		local control = self.myLinkedRef
 		control.myDoor01:SetOpen(true)
 		control.myDoor02:SetOpen(true)

@@ -8,7 +8,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.clear_t = rt.timer(rt.None) -- time until the dead spider leaves the array
+	C.__vars.clear_t = rt.timer_off() -- time until the dead spider leaves the array
 	C.__vars.TickRate = rt.float(0.1)
 	local split_tick = C.__fn.ontick
 
@@ -37,7 +37,7 @@ return function(C)
 	end
 
 	function C:OnDying(akKiller)
-		if self.clear_t ~= rt.None then return end
+		if self.clear_t ~= nil then return end
 		self.clear_t = 1.0
 		if self.bShouldExplode and not self.bWasHit then
 			self:SpiderExplode()
@@ -48,8 +48,8 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.clear_t == rt.None or self.clear_t > 0 then return end
-		self.clear_t = rt.None
+		if self.clear_t == nil or self.clear_t > 0 then return end
+		self.clear_t = nil
 		rt.cast(self, "DLC2EncExpSpiderGenericControlSCRIPT"):ClearActor()
 	end
 end

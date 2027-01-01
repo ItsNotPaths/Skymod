@@ -74,7 +74,7 @@ return function(C)
 				self.busy = false
 				self.isactive = self:CountActiveEnemies(self.battlemanager, self.currentenemylink) ~= 0
 				if not self.isactive then
-					self.refactivateoncomplete:Activate(self:GetReference(), false)
+					if self.refactivateoncomplete then self.refactivateoncomplete:Activate(self:GetReference(), false) end
 				end
 			end
 		end
@@ -89,8 +89,9 @@ return function(C)
 			return
 		end
 		for i = 0, self.totalenemies - 1 do
-			local link = self.battlemanager:GetNthLinkedRef(i):GetLinkedRef(self.enemylinkkeyword)
-			rt.cast(link, "Actor"):Kill()
+			local link = self.battlemanager:GetNthLinkedRef(i)
+			local ref = link and rt.cast(link:GetLinkedRef(self.enemylinkkeyword), "Actor")
+			if ref then ref:Kill() end
 		end
 		self.killing = false
 	end

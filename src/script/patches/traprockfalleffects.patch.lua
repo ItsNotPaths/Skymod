@@ -10,7 +10,7 @@ return function(C)
 		self:GotoState("DoNothing")
 		self.objSelf = rt.cast(self, "ObjectReference")
 		self.rockfallSound:Play(self.objSelf)
-		rt.static("Game", "ShakeCamera", rt.None, 1.0)
+		rt.static("Game", "ShakeCamera", nil, 1.0)
 		rt.static("Game", "ShakeController", self.ControllerShakeL, self.ControllerShakeR, self.ControllerShakeDuration)
 		if self.cannedHallwayDust then
 			self:PlayAnimation(self.anim01)

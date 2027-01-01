@@ -4,7 +4,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.spawn_t = rt.timer(rt.None)
+	C.__vars.spawn_t = rt.timer_off()
 	local split_tick = C.__fn.ontick
 
 	local function disarm(self)
@@ -29,8 +29,8 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.spawn_t == rt.None or self.spawn_t > 0 then return end
-		self.spawn_t = rt.None
+		if self.spawn_t == nil or self.spawn_t > 0 then return end
+		self.spawn_t = nil
 		if self.bSPAWNDRAGONS then self:spawnDragons() end
 	end
 end

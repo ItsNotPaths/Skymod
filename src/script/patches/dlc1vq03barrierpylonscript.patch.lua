@@ -42,7 +42,7 @@ return function(C)
 		if akSource ~= self or asEventName ~= "Done" or self.step ~= S.Animating then return end
 		self.AMBEvernightCryptRumbleSD:Play(self.DLC1VQ03Barrier)
 		rt.static("Game", "ShakeController", self.rumbleAmount1, self.rumbleAmount1, self.rumbleDuration)
-		rt.static("Game", "ShakeCamera", rt.None, self.cameraShakeAmount1, self.rumbleDuration)
+		rt.static("Game", "ShakeCamera", nil, self.cameraShakeAmount1, self.rumbleDuration)
 		self.step = S.Stone01
 		self.sw = 0.0
 	end

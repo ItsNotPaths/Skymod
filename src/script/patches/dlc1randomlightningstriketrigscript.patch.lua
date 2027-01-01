@@ -13,7 +13,10 @@ return function(C)
 	C.__vars.waitT = rt.timer(0.0)
 	local Running = rt.state(C, "Running")
 
-	local function attached(ref) return ref:GetParentCell():IsAttached() end
+	local function attached(ref)
+		local cell = ref and ref:GetParentCell()
+		return cell and cell:IsAttached()
+	end
 
 	-- The top of HandleLightning's loop: ShouldCastLightning is read only here.
 	local function next_cycle(self)
@@ -24,7 +27,7 @@ return function(C)
 
 	-- The end of CastLightingBolts.
 	local function end_cast(self)
-		self.ClosestActorToStrikePoint = rt.None
+		self.ClosestActorToStrikePoint = nil
 		self.CurrentCastPoint = 0
 		next_cycle(self)
 	end
@@ -33,7 +36,7 @@ return function(C)
 		if not attached(self) then return end_cast(self) end
 		self.CurrentCastPoint = rt.static("Utility", "RandomInt", 1, self.MaxLightningPoints)
 		local point = self:GetNthLinkedRef(self.CurrentCastPoint)
-		if not (point:Is3DLoaded() and attached(point)) then return end_cast(self) end
+		if not (attached(point) and point:Is3DLoaded()) then return end_cast(self) end
 		self.LightningSpell:Cast(self, point)
 		if not self.forceQuiet then
 			self.CloseSoundinstanceID = self.CloseImpactSound:Play(point)
@@ -45,7 +48,8 @@ return function(C)
 	end
 
 	function C:OnCellAttach()
-		self.MaxLightningPoints = self:GetLinkedRef():CountLinkedRefChain(rt.None, 100)
+		local first = self:GetLinkedRef()
+		self.MaxLightningPoints = first and first:CountLinkedRefChain(nil, 100) or 0
 		self.ShouldCastLightning = true
 		if self:GetState() == "Running" then return end -- a run happens once
 		self.waitT = 0.0

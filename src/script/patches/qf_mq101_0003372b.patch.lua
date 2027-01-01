@@ -19,37 +19,41 @@ return function(C)
 	C.__vars.TickRate = rt.float(0.2)
 	local S = C.Cart
 
+	-- who rides which cart; the original did not wait for the optional one to load
+	local RIDERS = {
+		{ alias = "ImperialSoldier01", cart = 2, idle = "IdleCartDriverSway" },
+		{ alias = "Ralof", cart = 2, idle = "IdleCartPrisonerDSway" },
+		{ alias = "Prisoner01", cart = 2, idle = "IdleCartPrisonerBSway" },
+		{ alias = "Ulfric", cart = 2, idle = "IdleCartPrisonerASway" },
+		{ alias = "ImperialSoldier02", cart = 1, idle = "IdleCartDriverSway" },
+		{ alias = "StormcloakPrisoner01", cart = 1, idle = "IdleCartPrisonerCSway", optional = true },
+		{ alias = "StormcloakPrisoner02", cart = 1, idle = "IdleCartPrisonerBSway" },
+		{ alias = "StormcloakPrisoner03", cart = 1, idle = "IdleCartPrisonerDSway" },
+		{ alias = "StormcloakPrisoner04", cart = 1, idle = "IdleCartPrisonerASway" },
+	}
+
 	local function all_loaded(self)
-		return self.Alias_ImperialSoldier01:GetActorRef():Is3DLoaded()
-			and self.Alias_Ralof:GetActorRef():Is3DLoaded()
-			and self.Alias_Prisoner01:GetActorRef():Is3DLoaded()
-			and self.Alias_Ulfric:GetActorRef():Is3DLoaded()
-			and rt.static("Game", "GetPlayer"):Is3DLoaded()
-			and self.Alias_ImperialSoldier02:GetActorRef():Is3DLoaded()
-			and self.Alias_StormcloakPrisoner02:GetActorRef():Is3DLoaded()
-			and self.Alias_StormcloakPrisoner03:GetActorRef():Is3DLoaded()
-			and self.Alias_StormcloakPrisoner04:GetActorRef():Is3DLoaded()
+		for _, rider in ipairs(RIDERS) do
+			local actor = self["Alias_" .. rider.alias]:GetActorRef()
+			if not rider.optional and not (actor and actor:Is3DLoaded()) then return false end
+		end
+		return rt.static("Game", "GetPlayer"):Is3DLoaded()
 	end
 
 	local function board(self)
 		local player = rt.static("Game", "GetPlayer")
-		local i01, ralof, p01, ulfric = self.Alias_ImperialSoldier01:GetActorRef(), self.Alias_Ralof:GetActorRef(),
-			self.Alias_Prisoner01:GetActorRef(), self.Alias_Ulfric:GetActorRef()
-		local i02, sp01, sp02, sp03, sp04 = self.Alias_ImperialSoldier02:GetActorRef(), self.Alias_StormcloakPrisoner01:GetActorRef(),
-			self.Alias_StormcloakPrisoner02:GetActorRef(), self.Alias_StormcloakPrisoner03:GetActorRef(), self.Alias_StormcloakPrisoner04:GetActorRef()
-		local cart1, cart2 = self.Alias_Cart1:GetRef(), self.Alias_Cart2:GetRef()
-
-		i01:SetVehicle(cart2); ralof:SetVehicle(cart2); p01:SetVehicle(cart2); ulfric:SetVehicle(cart2); player:SetVehicle(cart2)
-		i02:SetVehicle(cart1); sp02:SetVehicle(cart1); sp03:SetVehicle(cart1); sp04:SetVehicle(cart1); sp01:SetVehicle(cart1)
-
-		i01:PlayIdle(self.IdleCartDriverSway); ralof:PlayIdle(self.IdleCartPrisonerDSway)
-		p01:PlayIdle(self.IdleCartPrisonerBSway); ulfric:PlayIdle(self.IdleCartPrisonerASway)
+		local carts = { [1] = self.Alias_Cart1:GetRef(), [2] = self.Alias_Cart2:GetRef() }
+		for _, rider in ipairs(RIDERS) do
+			local actor = self["Alias_" .. rider.alias]:GetActorRef()
+			if actor then
+				actor:SetVehicle(carts[rider.cart])
+				actor:PlayIdle(self[rider.idle])
+			end
+		end
+		player:SetVehicle(carts[2])
 		player:PlayIdle(self.IdleCartPrisonerCIdle)
-		i02:PlayIdle(self.IdleCartDriverSway); sp02:PlayIdle(self.IdleCartPrisonerBSway)
-		sp03:PlayIdle(self.IdleCartPrisonerDSway); sp04:PlayIdle(self.IdleCartPrisonerASway)
-		sp01:PlayIdle(self.IdleCartPrisonerCSway)
-
-		ulfric:EquipItem(self.ArmorGag, false, false)
+		local ulfric = self.Alias_Ulfric:GetActorRef()
+		if ulfric then ulfric:EquipItem(self.ArmorGag, false, false) end
 	end
 
 	function C:Fragment_175()
@@ -91,10 +95,10 @@ return function(C)
 			if choice < 0 then return self.TempChooseSidesMessage:Show() end
 			self.asking27 = false
 			if choice == 0 then
-				self.Alias_Hadvar:GetReference():MoveTo(self.HelgenFriendMarker, 0.0, 0.0, 0.0, true)
+				self.Alias_Hadvar:TryToMoveTo(self.HelgenFriendMarker)
 				self.MQ102A:SetStage(1)
 			else
-				self.Alias_Ralof:GetReference():MoveTo(self.HelgenFriendMarker, 0.0, 0.0, 0.0, true)
+				self.Alias_Ralof:TryToMoveTo(self.HelgenFriendMarker)
 				self.MQ102B:SetStage(1)
 			end
 			self:SetStage(25)
@@ -112,7 +116,7 @@ return function(C)
 		rt.static("Game", "SetInChargen", false, false, false)
 		rt.static("Game", "DisablePlayerControls", true, true, false, false, false, true, true, false, 0)
 		local player = rt.static("Game", "GetPlayer")
-		player:RemoveAllItems(rt.None, false, false)
+		player:RemoveAllItems(nil, false, false)
 		player:EquipItem(self.ClothesPrisoner, false, false)
 		player:EquipItem(self.ClothesPrisonerShoes, false, false)
 		player:MoveTo(self.HelgenEndMarker, 0.0, 0.0, 0.0, true)
@@ -146,8 +150,10 @@ return function(C)
 		if self.cart == S.Idle then return end
 		if self.cart == S.AwaitLoad then
 			if not all_loaded(self) then return end
-			self.Alias_Cart1:GetRef():TetherToHorse(self.Alias_CartHorse1:GetActorRef())
-			self.Alias_Cart2:GetRef():TetherToHorse(self.Alias_CartHorse2:GetActorRef())
+			local ref = self.Alias_Cart1:GetRef()
+			if ref then ref:TetherToHorse(self.Alias_CartHorse1:GetActorRef()) end
+			ref = self.Alias_Cart2:GetRef()
+			if ref then ref:TetherToHorse(self.Alias_CartHorse2:GetActorRef()) end
 			self.cart = S.Tethered
 			self.cartT = 1.0
 			return

@@ -4,7 +4,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.change_t = rt.timer(rt.None)
+	C.__vars.change_t = rt.timer_off()
 	C.__vars.target = rt.form("Actor")
 	local split_tick = C.__fn.ontick
 
@@ -18,8 +18,8 @@ return function(C)
 
 	function C:OnTick()
 		split_tick(self)
-		if self.change_t == rt.None or self.change_t > 0 then return end
-		self.change_t = rt.None
+		if self.change_t == nil or self.change_t > 0 then return end
+		self.change_t = nil
 		self:TransformIfNecessary(self.target)
 	end
 end

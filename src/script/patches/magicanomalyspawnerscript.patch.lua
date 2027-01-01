@@ -18,8 +18,8 @@ return function(C)
 	local opened = rt.state(C, "opened")
 
 	local function spawn(self)
-		local a = self:PlaceActorAtMe(self.EncMagicAnomaly, 4, None)
-		a:SetScale(rt.static("Utility", "RandomFloat", 0.7, 1.25))
+		local a = self:PlaceActorAtMe(self.EncMagicAnomaly, 4, nil)
+		if a then a:SetScale(rt.static("Utility", "RandomFloat", 0.7, 1.25)) end
 		return a
 	end
 

@@ -21,7 +21,8 @@ return function(C)
 	function C:Fragment_7()
 		if self:GetState() == "Swapping" then return end
 		self:SetObjectiveDisplayed(10, true)
-		self.Alias_Questgiver:GetActorReference():SetPlayerTeammate(true, false)
+		local actor = self.Alias_Questgiver:GetActorReference()
+		if actor then actor:SetPlayerTeammate(true, false) end
 		self.acceptOwed = true
 		self.factionsOwed = true
 		self:GotoState("Swapping")
@@ -38,7 +39,8 @@ return function(C)
 			if not cr13(self).IsAccepted then accept(self) end
 			return
 		end
-		self.Alias_Questgiver:GetActorReference():SetPlayerTeammate(true, false)
+		local actor = self.Alias_Questgiver:GetActorReference()
+		if actor then actor:SetPlayerTeammate(true, false) end
 		self.acceptOwed = not cr13(self).IsAccepted
 		self:GotoState("Swapping")
 		parent(self):SwapFollowers()
@@ -51,10 +53,12 @@ return function(C)
 		local giver = self.Alias_Questgiver:GetActorReference()
 		if self.factionsOwed then
 			self.factionsOwed = false
-			giver:RemoveFromFaction(self.IsGuardFaction)
-			giver:RemoveFromFaction(self.PotentialFollowerFaction)
+			if giver then
+				giver:RemoveFromFaction(self.IsGuardFaction)
+				giver:RemoveFromFaction(self.PotentialFollowerFaction)
+			end
 		end
-		giver:EvaluatePackage()
+		if giver then giver:EvaluatePackage() end
 		if self.acceptOwed then
 			self.acceptOwed = false
 			accept(self)

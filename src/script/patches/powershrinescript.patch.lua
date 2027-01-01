@@ -8,7 +8,7 @@ local SIGNS = { "Apprentice", "Atronach", "Lady", "Lord", "Lover", "Mage", "Ritu
 
 return function(C)
 	C.__vars.asking = rt.bool(false)
-	C.__vars.reopen = rt.timer(rt.None)
+	C.__vars.reopen = rt.timer_off()
 	local Base = rt.state(C, "base")
 	local function player() return rt.static("Game", "GetPlayer") end
 
@@ -33,8 +33,8 @@ return function(C)
 	end
 
 	function C:OnTick()
-		if self.reopen ~= rt.None and self.reopen <= 0 then
-			self.reopen = rt.None
+		if self.reopen ~= nil and self.reopen <= 0 then
+			self.reopen = nil
 			self.doOnce = true
 		end
 		if not self.asking then return end

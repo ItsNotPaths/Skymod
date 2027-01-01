@@ -31,7 +31,7 @@ return function(C)
 					self.looping = false
 				elseif self.myquest:GetStage() >= self.stagetostartfire then
 					if self:IsEnabled() then
-						self.weapontype:Fire(self, self.ammotype)
+						if self.weapontype then self.weapontype:Fire(self, self.ammotype) end
 						self.timesfired = self.timesfired + 1
 					end
 					if self.timestofire ~= -1 and self.timesfired == self.timestofire then
@@ -45,7 +45,7 @@ return function(C)
 			end
 		else
 			if self:IsEnabled() then
-				self.weapontype:Fire(self, self.ammotype)
+				if self.weapontype then self.weapontype:Fire(self, self.ammotype) end
 				self.timesfired = self.timesfired + 1
 			else
 				self.looping = false

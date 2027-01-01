@@ -36,11 +36,11 @@ return function(C)
 				return false
 			end
 			self.BendyHall:GoToStartingPosition()
-			self.ExtendingHall001.IsOpen = true
-			self.ExtendingHall002.IsOpen = true
+			if self.ExtendingHall001 then self.ExtendingHall001.IsOpen = true end
+			if self.ExtendingHall002 then self.ExtendingHall002.IsOpen = true end
 			self.rearm = true
 		end
-		self.ExtendingHall001:SetDefaultState()
+		if self.ExtendingHall001 then self.ExtendingHall001:SetDefaultState() end
 		return true
 	end
 
@@ -54,18 +54,20 @@ return function(C)
 			self.reset = S.Hall1
 		end
 		if self.reset == S.Hall1 then
-			if self.ExtendingHall001.hall ~= "" then return end
-			self.ExtendingHall002:SetDefaultState()
+			if self.ExtendingHall001 and self.ExtendingHall001.hall ~= "" then return end
+			if self.ExtendingHall002 then self.ExtendingHall002:SetDefaultState() end
 			self.reset = S.Hall2
 		end
-		if self.ExtendingHall002.hall ~= "" then return end
+		if self.ExtendingHall002 and self.ExtendingHall002.hall ~= "" then return end
 		self.reset = S.Idle
 		self:GotoState("")
 		if not self.rearm then return end
 		rt.cast(self.DLC2Book01AHall001Trigger, "DLC2Book01BendyHallwayActivator"):GotoState("Waiting")
-		for _, t in ipairs({ self.DLC2Book01AHall002Trigger, self.DLC2Book01AHall003Trigger }) do
-			t:Enable()
-			rt.cast(t, "defaultActivateSelf"):GotoState("Waiting")
+		for n = 2, 3 do
+			local trigger = self["DLC2Book01AHall00" .. n .. "Trigger"]
+			if trigger then trigger:Enable() end
+			local ref = rt.cast(trigger, "defaultActivateSelf")
+			if ref then ref:GotoState("Waiting") end
 		end
 		self.DLC2Book01ResetHalls:SetValue(0)
 	end

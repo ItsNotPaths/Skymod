@@ -43,8 +43,9 @@ return function(C)
 	local function answer(self)
 		local who = self.asked_by
 		if who then
-			self.asked_by = rt.None
-			rt.cast(who, "DLC2dunNchardakAqueductController"):ActivationComplete()
+			self.asked_by = nil
+			local ref = rt.cast(who, "DLC2dunNchardakAqueductController")
+			if ref then ref:ActivationComplete() end
 		end
 	end
 
@@ -125,7 +126,7 @@ return function(C)
 	function C:PlayFX()
 		local n = self.RumbleShakeIntensity
 		if n ~= 1 and n ~= 2 then return end
-		self.AMBRumbleShakeGreybeards:Play(self)
+		if self.AMBRumbleShakeGreybeards then self.AMBRumbleShakeGreybeards:Play(self) end
 		if n == 1 then
 			rt.static("Game", "ShakeCamera", self, 0.15, 1)
 			player():RampRumble(0.15, 1, 1600)

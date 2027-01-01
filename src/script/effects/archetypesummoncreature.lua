@@ -7,10 +7,11 @@ C.__autoprop["summon"] = "Summon"
 
 function C:OnEffectStart(target, caster)
   self.summoned = target:PlaceActorAtMe(self.Summon)
-  self:Command(self.summoned)
+  if self.summoned then self:Command(self.summoned) end
 end
 
 function C:OnEffectFinish(target, caster)
+  if not self.summoned then return end
   self.summoned:Disable()
   self.summoned:Delete()
 end

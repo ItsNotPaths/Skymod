@@ -9,7 +9,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.open_t = rt.timer(rt.None)
+	C.__vars.open_t = rt.timer_off()
 	C.__vars.from_world = rt.bool(false)
 	C.__vars.asking = rt.bool(false)
 	local split_tick = C.__fn.ontick
@@ -26,7 +26,7 @@ return function(C)
 	}
 
 	local function open(self, from_world)
-		if self.open_t ~= rt.None then return end
+		if self.open_t ~= nil then return end
 		self.from_world = from_world
 		self.open_t = 2.0
 	end
@@ -40,10 +40,10 @@ return function(C)
 	end
 
 	function C:ReadOghmaInfinium(fromWorld)
-		if self.asking or self.vars["readoghmainfinium.t"] ~= rt.None then return end -- a call while it waits is dropped
+		if self.asking or self.vars["readoghmainfinium.t"] ~= nil then return end -- a call while it waits is dropped
 		if self.HasBeenRead or not self.DA04:GetStageDone(200) then return end
 		local choiceGlobal = rt.cast(rt.static("Game", "GetFormFromFile", 16779742, "Update.esm"), "GlobalVariable")
-		if choiceGlobal:GetValue() >= 1.0 then return end
+		if choiceGlobal and choiceGlobal:GetValue() >= 1.0 then return end
 		self.asking = true
 		self.ChoiceMessage:Show()
 	end
@@ -57,14 +57,15 @@ return function(C)
 			if SKILLS[choice] then raise(self, SKILLS[choice]) end
 			if choice ~= 0 then
 				self.HasBeenRead = true
-				rt.cast(rt.static("Game", "GetFormFromFile", 16779742, "Update.esm"), "GlobalVariable"):SetValue(1.0)
+				local ref = rt.cast(rt.static("Game", "GetFormFromFile", 16779742, "Update.esm"), "GlobalVariable")
+				if ref then ref:SetValue(1.0) end
 				self.vars["readoghmainfinium.fromworld"] = self.from_world
 				self.vars["readoghmainfinium.t"] = 0.1
 			end
 			return
 		end
-		if self.open_t == rt.None or self.open_t > 0 then return end
-		self.open_t = rt.None
+		if self.open_t == nil or self.open_t > 0 then return end
+		self.open_t = nil
 		self:ReadOghmaInfinium(self.from_world)
 	end
 end

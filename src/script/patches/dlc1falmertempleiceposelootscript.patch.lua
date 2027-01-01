@@ -32,7 +32,7 @@ return function(C)
 			self:Enable()
 			self:BlockActivation(false)
 			self.activator:AddItem(self)
-			self.activator = rt.None
+			self.activator = nil
 		end
 	end
 
@@ -58,7 +58,7 @@ return function(C)
 			local akLink, c = linkAt(self, i), creatureAt(self, i)
 			c:EnableAI(true)
 			c:MoveTo(akLink)
-			akLink:DamageObject(1000)
+			if akLink then akLink:DamageObject(1000) end
 			if self.DLC1BFIceFormFXS then self.DLC1BFIceFormFXS:Play(c) end
 			c:SetActorValue("Aggression", 2)
 			c:StartCombat(rt.static("Game", "GetPlayer"))
@@ -111,7 +111,7 @@ return function(C)
 	local function checkFrom(self, from)
 		for i = from, SLOTS do
 			local c = creatureAt(self, i)
-			if c ~= rt.None and not c:IsDead() then
+			if c ~= nil and not c:IsDead() then
 				self.checkSlot = i
 				c:SetActorValue("Aggression", 0)
 				c:EnableAI(true)

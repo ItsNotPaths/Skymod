@@ -14,21 +14,25 @@ return function(C)
 
     local function summon(self)
         self.FXMarker:PlaceAtMe(self.SummonFXActivator)
-        self.Alias_ItemTrigger:GetReference():Enable()
+        self.Alias_ItemTrigger:TryToEnable()
         trace("summon FX, item trigger enabled")
     end
 
-    local function ghost(self, n) return self["Ghost0" .. n]:GetReference() end
+    local function show_ghost(self, n, on)
+        local ghost = self["Ghost0" .. n]:GetReference()
+        if not ghost then return end
+        if on then ghost:Enable(true) else ghost:Disable(true) end
+    end
 
     local function count(self)
         local t = self.TimerVar
-        if t == 2 then ghost(self, 1):Enable(true) end
-        if t >= 10 then ghost(self, 2):Enable(true) end
-        if t >= 20 then ghost(self, 3):Enable(true) end
+        if t == 2 then show_ghost(self, 1, true) end
+        if t >= 10 then show_ghost(self, 2, true) end
+        if t >= 20 then show_ghost(self, 3, true) end
         if t == 30 then
             -- the original spins on Ghost03.IsEnabled(); Disable is immediate here
-            for n = 1, 3 do ghost(self, n):Disable(true) end
-            self.Alias_Augur:GetReference():Enable()
+            for n = 1, 3 do show_ghost(self, n, false) end
+            self.Alias_Augur:TryToEnable()
             self:GotoState("AwaitAugur")
             self.augurClock = 0.0 -- a timer keeps running below 0 while unused
             trace("count 30: ghosts off, Augur enabled, waiting for his 3D")
@@ -64,7 +68,8 @@ return function(C)
     local AwaitAugur = rt.state(C, "AwaitAugur")
     function AwaitAugur:OnTick()
         if self.augurClock > 0 then return end
-        if not self.Alias_Augur:GetReference():Is3DLoaded() then
+        local augur = self.Alias_Augur:GetReference()
+        if not (augur and augur:Is3DLoaded()) then
             self.augurClock = self.augurClock + 2.0
             return
         end

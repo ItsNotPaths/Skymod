@@ -38,7 +38,7 @@ return function(C)
 	end
 
 	function C:SetOpen(abOpen)
-		if abOpen == nil or abOpen == rt.None then abOpen = true end
+		if abOpen == nil or abOpen == nil then abOpen = true end
 		if self:GetState() == "busy" then
 			self.wanted, self.want_open = true, abOpen
 			return

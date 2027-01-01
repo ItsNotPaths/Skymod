@@ -80,15 +80,15 @@ return function(C)
 		local list = summons[self.list_phase]
 		local marker = rt.aget(self.summonMarkerRefs, index)
 		enter(self, S.Summon0 + index, 1.0) -- Papyrus: at most 10 waits of 0.1 s for the 3D
-		place(marker, self.SummonFX)
-		rt.aset(self.currentSummons, index, marker:PlaceActorAtMe(self[list[index + 1]], 4, nil))
+		if marker then place(marker, self.SummonFX) end
+		rt.aset(self.currentSummons, index, marker and marker:PlaceActorAtMe(self[list[index + 1]], 4, nil))
 	end
 
 	local function summonTick(self)
 		local index = self.step == S.Summon0 and 0 or 1
 		local actor = rt.aget(self.currentSummons, index)
-		if not actor:Is3DLoaded() and self.stepT > 0 then return false end
-		actor:StartCombat(self.PlayerRef)
+		if actor and not actor:Is3DLoaded() and self.stepT > 0 then return false end
+		if actor then actor:StartCombat(self.PlayerRef) end
 		if index == 0 and not self.single and #summons[self.list_phase] > 1 then
 			summon(self, 1)
 			return true
@@ -184,8 +184,8 @@ return function(C)
 		self.from_update, self.single = false, true
 		local marker = rt.aget(self.summonMarkerRefs, index)
 		enter(self, S.Summon0 + index, 1.0)
-		place(marker, self.SummonFX)
-		rt.aset(self.currentSummons, index, marker:PlaceActorAtMe(actorToSummon))
+		if marker then place(marker, self.SummonFX) end
+		rt.aset(self.currentSummons, index, marker and marker:PlaceActorAtMe(actorToSummon))
 	end
 
 	function Busy:OnTick()

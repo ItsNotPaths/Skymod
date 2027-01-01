@@ -30,14 +30,14 @@ return function(C)
 				end
 			elseif self.mmPhase == P.Disabling then
 				if self.mmT > 0 then return end
-				face:Enable()
+				if face then face:Enable() end
 				self.mmPhase = P.Polling
 				self.mmCount = 0
 				self.mmT = 0.0 -- Papyrus checks Is3DLoaded before the first poll wait
 			else -- Polling
 				if self.mmT > 0 then return end
-				if face:Is3DLoaded() or self.mmCount >= self.iMaxCount then
-					face:SetAnimationVariableFloat("fToggleBlend", 1.0)
+				if (face and face:Is3DLoaded()) or self.mmCount >= self.iMaxCount then
+					if face then face:SetAnimationVariableFloat("fToggleBlend", 1.0) end
 					self.mmPhase = P.Idle
 					self.mmIndex = idx + 1
 				else

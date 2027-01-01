@@ -10,6 +10,10 @@ local rt = require('skymod.rt')
 local Ritual = rt.sequence("Idle", "Waiting")
 local RITUAL = "ritual" -- sentinel: this step waits on the ritual-light fact, not bpT
 
+local function alert(self)
+	if self.player then self.player:CreateDetectionEvent(self.player, 75) end
+end
+
 local phase_steps = {
 	[1] = { -- newPhase 0
 		{ 2.0, function() end },
@@ -27,7 +31,7 @@ local phase_steps = {
 		{ 1.0, function(self)
 			self:SetAV("Variable07", 0); self:EvaluatePackage()
 			self:StartCombat(self.player)
-			self.player:CreateDetectionEvent(self.player, 75)
+			alert(self)
 		end },
 	},
 	[2] = { -- newPhase 1
@@ -41,7 +45,7 @@ local phase_steps = {
 			self:MoveTo(self.dlc2dungyldenhulhaknirsafety, 0.0, 0.0, 0.0, true)
 		end },
 		{ 1.0, function(self) self.dlc2dungyldenhulbattlemanager01:Activate(self, false) end },
-		{ 1.0, function(self) self.player:CreateDetectionEvent(self.player, 75) end },
+		{ 1.0, alert },
 	},
 	[3] = { -- newPhase 2
 		{ 0.0, function(self) self:EnableRitualLights(self.dlc2dungyldenhulritual02, 0.1) end },
@@ -63,7 +67,7 @@ local phase_steps = {
 		{ 1.0, function(self)
 			self:SetAV("Variable07", 0); self:EvaluatePackage()
 			self:StartCombat(self.player)
-			self.player:CreateDetectionEvent(self.player, 75)
+			alert(self)
 		end },
 	},
 	[4] = { -- newPhase 3, no wait at all
@@ -77,7 +81,7 @@ local phase_steps = {
 	},
 	[5] = { -- newPhase 4
 		{ 2.0, function(self) self.dlc2dungyldenhulbattlemanager03:Activate(self, false) end },
-		{ 1.0, function(self) self.player:CreateDetectionEvent(self.player, 75) end },
+		{ 1.0, alert },
 	},
 	[6] = { -- newPhase 5
 		{ 2.0, function(self)
@@ -90,7 +94,7 @@ local phase_steps = {
 			self:SetAV("Variable07", 0); self:EvaluatePackage()
 			self.dlc2dunhaknirbuff:Cast(self, self)
 			self:StartCombat(self.player)
-			self.player:CreateDetectionEvent(self.player, 75)
+			alert(self)
 		end },
 	},
 }

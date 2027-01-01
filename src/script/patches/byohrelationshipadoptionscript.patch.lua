@@ -29,11 +29,20 @@ return function(C)
 
 	local function away(actor) return actor:GetCurrentLocation() ~= player():GetCurrentLocation() end
 
+	local function child_of(loc, parent) return loc ~= nil and loc:IsChild(parent) end
+
+	local function evaluate(self, ...)
+		for _, name in ipairs({ ... }) do
+			local alias = self[name]
+			if alias then alias:TryToEvaluatePackage() end
+		end
+	end
+
 	-- the two "move everyone" passes MoveFamily makes differ only in which EvaluatePackage calls run
 	local function moveEveryone(self, first)
 		local home = self.newHomeRef
 		local spouse = self.Spouse:GetActorRef()
-		if spouse ~= rt.None and not spouse:IsDead() then
+		if spouse ~= nil and not spouse:IsDead() then
 			if not (spouse:IsInFaction(self.CurrentFollowerFaction) or not away(spouse)) then spouse:MoveTo(home) end
 			if first then
 				spouse:EvaluatePackage()
@@ -43,20 +52,20 @@ return function(C)
 			end
 		end
 		local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
-		if away(c1) then
+		if c1 ~= nil and away(c1) then
 			c1:MoveTo(home)
 			if first then c1:EvaluatePackage() end
 		end
-		if c2 ~= rt.None and away(c2) then
+		if c2 ~= nil and away(c2) then
 			c2:MoveTo(home)
 			if first then c2:EvaluatePackage() end
 		end
 		local pet, critter = self.FamilyPet:GetActorRef(), self.FamilyCritter:GetActorRef()
-		if pet ~= rt.None and not pet:IsInFaction(self.CurrentFollowerFaction) and not pet:Is3DLoaded() then
+		if pet ~= nil and not pet:IsInFaction(self.CurrentFollowerFaction) and not pet:Is3DLoaded() then
 			pet:MoveTo(home)
 			pet:EvaluatePackage()
 		end
-		if critter ~= rt.None then
+		if critter ~= nil then
 			critter:MoveTo(home)
 			critter:EvaluatePackage()
 		end
@@ -82,11 +91,13 @@ return function(C)
 		if (newLoc == house or newLoc == ext) and oldLoc ~= house and oldLoc ~= ext then
 			if rt.static("Utility", "GetCurrentGameTime") - self.playerLastSeen > self.WelcomeHomeDelay then
 				if self.GiftStoredValueChild1 > 0 then
-					self.Child1:GetActorRef():AddItem(self.Gold001, self.GiftStoredValueChild1)
+					local actor = self.Child1:GetActorRef()
+					if actor then actor:AddItem(self.Gold001, self.GiftStoredValueChild1) end
 					self.GiftStoredValueChild1 = 0
 				end
 				if self.GiftStoredValueChild2 > 0 then
-					self.Child2:GetActorRef():AddItem(self.Gold001, self.GiftStoredValueChild2)
+					local actor = self.Child2:GetActorRef()
+					if actor then actor:AddItem(self.Gold001, self.GiftStoredValueChild2) end
 					self.GiftStoredValueChild2 = 0
 				end
 				self:ReadyForcegreetEvent()
@@ -110,13 +121,10 @@ return function(C)
 		self.CurrentHomeHouse:ForceLocationTo(self.SchedulerCurrentHomeHouse:GetLocation())
 		self.CurrentHomeExterior:ForceLocationTo(self.SchedulerCurrentHomeExterior:GetLocation())
 		local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
-		c1:SetActorValue("Variable06", 0)
-		if c2 ~= rt.None then c2:SetActorValue("Variable06", 0) end
+		if c1 then c1:SetActorValue("Variable06", 0) end
+		if c2 ~= nil then c2:SetActorValue("Variable06", 0) end
 		self.MovingTogglePackageOn = false
-		for _, a in ipairs({ self.Spouse, self.Child1, self.Child2, self.FamilyPet, self.FamilyCritter }) do
-			local r = a:GetActorRef()
-			if r ~= rt.None then r:EvaluatePackage() end
-		end
+		evaluate(self, "Spouse", "Child1", "Child2", "FamilyPet", "FamilyCritter")
 		if not self.initialMoveDone then
 			self.initialMoveDone = true
 			rt.cast(self.BYOHRelationshipAdoptionScheduler, "byohrelationshipadoptionsc"):OnUpdateGameTime()
@@ -147,7 +155,7 @@ return function(C)
 
 	local function dirtySucceed(self)
 		local spouse = self.Spouse:GetActorRef()
-		if spouse ~= rt.None and not spouse:IsDead() then
+		if spouse ~= nil and not spouse:IsDead() then
 			self.AllowSpouseToMove = true
 			rt.cast(self.RelationshipMarriageFIN, "relationshipmarriagespousehousescript"):MoveSpouseAdoption(spouse, self.newHome)
 			self.AllowSpouseToMove = false
@@ -155,13 +163,10 @@ return function(C)
 		self.CurrentHomeHouse:ForceLocationTo(self.SchedulerCurrentHomeHouse:GetLocation())
 		self.CurrentHomeExterior:ForceLocationTo(self.SchedulerCurrentHomeExterior:GetLocation())
 		local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
-		c1:SetActorValue("Variable06", 0)
-		if c2 ~= rt.None then c2:SetActorValue("Variable06", 0) end
+		if c1 then c1:SetActorValue("Variable06", 0) end
+		if c2 ~= nil then c2:SetActorValue("Variable06", 0) end
 		self.MovingTogglePackageOn = false
-		for _, a in ipairs({ self.Spouse, self.Child1, self.Child2, self.FamilyPet }) do
-			local r = a:GetActorRef()
-			if r ~= rt.None then r:EvaluatePackage() end
-		end
+		evaluate(self, "Spouse", "Child1", "Child2", "FamilyPet")
 		self.currentHome = self.newHome
 		self.schedulerHasFailed = false
 		forcegreet(self, c1, c2)
@@ -209,12 +214,12 @@ return function(C)
 		end
 		self.MovingTogglePackageOn = true
 		local spouse = self.Spouse:GetActorRef()
-		if spouse ~= rt.None then spouse:EvaluatePackage() end
-		self.Child1:GetActorRef():EvaluatePackage()
+		if spouse ~= nil then spouse:EvaluatePackage() end
+		self.Child1:TryToEvaluatePackage()
 		local c2 = self.Child2:GetActorRef()
-		if c2 ~= rt.None then c2:EvaluatePackage() end
+		if c2 ~= nil then c2:EvaluatePackage() end
 		local pet = self.FamilyPet:GetActorRef()
-		if pet ~= rt.None then pet:EvaluatePackage() end
+		if pet ~= nil then pet:EvaluatePackage() end
 		if self.BYOHRelationshipAdoptionNewAdoptionHandler:IsRunning() then
 			self.BYOHRelationshipAdoptionNewAdoptionHandler:Stop()
 		end
@@ -240,7 +245,7 @@ return function(C)
 					self.move = Move.Starting
 				end
 			elseif self.move == Move.Retrying then
-				self.Child1:GetActorRef():MoveTo(self.newHomeRef)
+				self.Child1:TryToMoveTo(self.newHomeRef)
 				sched:SetStage(0)
 				self.move = Move.Starting
 			end
@@ -263,8 +268,9 @@ return function(C)
 					self.dirtyClock = 0.5
 				else
 					local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
-					if c1:GetCurrentLocation() ~= self:TranslateHouseIntToInteriorLoc(self.newHome) then
-						if c2 == rt.None then c1:MoveTo(self.newHomeRef) else self:SwapChildren() end
+					local at = c1 and c1:GetCurrentLocation()
+					if at ~= self:TranslateHouseIntToInteriorLoc(self.newHome) then
+						if c2 then self:SwapChildren() elseif c1 then c1:MoveTo(self.newHomeRef) end
 					end
 					self.dirtyFailCount = 0
 					sched:SetStage(0)
@@ -292,7 +298,7 @@ return function(C)
 	function C:PlayerLocationChanged(newLoc, oldLoc)
 		local cwHandler, cw = self.BYOHRelationshipAdoptionCWSiegeHandler, self.CWSiege
 		local ext = self.CurrentHomeExterior:GetLocation()
-		if not cwHandler:IsRunning() and cw:IsRunning() and cw:GetStage() > 0 and ext ~= rt.None
+		if not cwHandler:IsRunning() and cw:IsRunning() and cw:GetStage() > 0 and ext ~= nil
 			and self.CWSiegeCity:GetLocation() == ext then
 			cwHandler:SetStage(0)
 		end
@@ -312,13 +318,13 @@ return function(C)
 	-- the three nested tests PlayerLocationChanged makes before it moves the family
 	function C:FamilyAwayFrom(newLoc, oldLoc)
 		local c1, c2, sp = self.Child1:GetActorRef(), self.Child2:GetActorRef(), self.Spouse:GetActorRef()
-		local spouseFree = sp == rt.None or sp:IsInFaction(self.CurrentFollowerFaction)
+		local spouseFree = sp == nil or sp:IsInFaction(self.CurrentFollowerFaction)
 		local function each(test)
-			return test(c1) and (spouseFree or test(sp)) and (c2 == rt.None or test(c2))
+			return (c1 == nil or test(c1)) and (spouseFree or test(sp)) and (c2 == nil or test(c2))
 		end
 		if not each(function(a) return newLoc ~= a:GetCurrentLocation() end) then return false end
-		if not each(function(a) return not a:GetCurrentLocation():IsChild(newLoc) end) then return false end
-		return (newLoc == self:TranslateHouseIntToLoc(self.newHome) and not newLoc:IsChild(oldLoc))
-			or each(function(a) return not newLoc:IsChild(a:GetCurrentLocation()) end)
+		if not each(function(a) return not child_of(a:GetCurrentLocation(), newLoc) end) then return false end
+		return (newLoc == self:TranslateHouseIntToLoc(self.newHome) and not child_of(newLoc, oldLoc))
+			or each(function(a) return not child_of(newLoc, a:GetCurrentLocation()) end)
 	end
 end

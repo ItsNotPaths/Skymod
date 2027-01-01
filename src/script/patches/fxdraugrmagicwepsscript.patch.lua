@@ -7,11 +7,11 @@ return function(C)
 	C.__vars.TickRate = rt.float(0.1)
 	C.__vars.pendingActor = rt.form("Actor")
 	C.__vars.waiting = rt.bool(false)
-	C.__vars.fxT = rt.timer(rt.None) -- None: no streak-effect wait pending
+	C.__vars.fxT = rt.timer_off() -- nil: no streak-effect wait pending
 	local Busy = rt.state(C, "Busy") -- OnTick only while a wait is actually pending
 
 	function C:OnEquipped(akActor)
-		if self.waiting or self.fxT ~= rt.None then return end -- a second start is dropped
+		if self.waiting or self.fxT ~= nil then return end -- a second start is dropped
 		self.pendingActor = akActor
 		self.waiting = true
 		self:GotoState("Busy")
@@ -28,8 +28,8 @@ return function(C)
 			end
 			return
 		end
-		if self.fxT == rt.None or self.fxT > 0 then return end
-		self.fxT = rt.None
+		if self.fxT == nil or self.fxT > 0 then return end
+		self.fxT = nil
 		self.fxdraugrmagicswordstreakeffect:Play(self.pendingActor, -1)
 		self.doonce = 1
 		self:GotoState("")

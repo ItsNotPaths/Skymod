@@ -7,23 +7,24 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.summonT = rt.timer(rt.None)
+	C.__vars.summonT = rt.timer_off()
 	C.__vars.pendingFlag = rt.int(0)
 
 	function C:DremoraSummon()
-		if self.summonT ~= rt.None then return end -- a second call while one runs is dropped
+		if self.summonT ~= nil then return end -- a second call while one runs is dropped
 		self.MGRitualSummonMarker:PlaceAtMe(self.SummonTargetFXActivator, 1)
 		self.summonT = 0.33
 	end
 
 	function C:OnTick()
-		if self.summonT == rt.None or self.summonT > 0 then return end
-		self.summonT = rt.None
+		if self.summonT == nil or self.summonT > 0 then return end
+		self.summonT = nil
 		local dremora = self.MGRitualSummonMarker:PlaceAtMe(self.MGRDremoraSummon, 1)
 		self.DremoraAlias:ForceRefTo(dremora)
 		local quest = rt.cast(self.MGRitual03, "mgritual03questscript")
 		if quest.DremoraFlag >= 6 then
-			self.DremoraAlias:GetActorReference():SetGhost()
+			local actor = self.DremoraAlias:GetActorReference()
+			if actor then actor:SetGhost() end
 		end
 		if self.pendingFlag ~= 0 then
 			quest.DremoraFlag = self.pendingFlag

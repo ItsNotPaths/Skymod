@@ -7,7 +7,7 @@ return function(C)
     function C:DeathSequence(dragon)
         if dragon:IsInFaction(self.NoDragonAbsorb) then return end
         local d = rt.cast(dragon, "dragonactorscript")
-        if d == rt.None then
+        if d == nil then
             rt.static("Debug", "Trace", "DeathSequence: " .. tostring(dragon) .. " has no dragonActorSCRIPT")
             return
         end

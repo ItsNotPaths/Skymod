@@ -21,6 +21,7 @@ return function(C)
 		local list = self.pDisintegrationMainImmunityList
 		if not list then return false end
 		local base = rt.cast(self.victim:GetBaseObject(), "ActorBase")
+		if not base then return false end
 		self.VictimRace = base:GetRace()
 		return list:HasForm(self.VictimRace) or list:HasForm(base)
 	end

@@ -18,13 +18,15 @@ return function(C)
 			if not p then
 				self.pdIdx = self.pdIdx + 1
 			elseif not self.pdRemoved then
-				rt.cast(p, "Actor"):RemoveFromFaction(self.dunPrisonerFaction)
+				local ref = rt.cast(p, "Actor")
+				if ref then ref:RemoveFromFaction(self.dunPrisonerFaction) end
 				self.pdRemoved = true
 				self.pdT = self.pdT + 0.25
 				return
 			else
 				if self.pdT > 0 then return end
-				rt.cast(p, "Actor"):EvaluatePackage()
+				local ref = rt.cast(p, "Actor")
+				if ref then ref:EvaluatePackage() end
 				self.pdRemoved = false
 				self.pdIdx = self.pdIdx + 1
 			end

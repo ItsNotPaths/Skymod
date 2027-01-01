@@ -19,7 +19,9 @@ return function(C)
 	C.__vars.reader = rt.form("Actor")
 
 	-- MusicType forms read as ObjectReference (class_of), so `m:Add()` is a name error; rt.call warns
-	local function add_music(self) rt.call(self.MUSSpecialElderScrollSquence, "Add") end
+	local function add_music(self)
+		if self.MUSSpecialElderScrollSquence then self.MUSSpecialElderScrollSquence:Add() end
+	end
 
 	function C:OnEquipped(akActor)
 		if akActor ~= rt.static("Game", "GetPlayer") then return end
@@ -66,7 +68,7 @@ return function(C)
 			self.QSTMQ206TimeTravel2DSound:Play(a)
 		elseif step == S.TravelWarp then
 			self.read, self.wait = S.TravelMusic, 1.25
-			self.FXTimeWarpCamAttachEffect:Play(a, -1.0, None)
+			self.FXTimeWarpCamAttachEffect:Play(a, -1.0, nil)
 		elseif step == S.TravelMusic then
 			self.read, self.wait = S.TravelFade, 1.75
 			add_music(self)
@@ -77,12 +79,12 @@ return function(C)
 			self.read, self.wait = S.TravelIdleStop, 4.0
 			self.MQ206:SetStage(20)
 			self.SkyrimMQ206weather:SetActive(true, false)
-			self.FXTimeTravelCamAttachEffect:Play(a, -1.0, None)
+			self.FXTimeTravelCamAttachEffect:Play(a, -1.0, nil)
 			self.FXTimeTravelImodStatic:ApplyCrossFade(0.05)
 		elseif step == S.TravelIdleStop then
 			self.read, self.wait = S.TravelFadeOut, 5.0
 			a:PlayIdle(self.IdleStop)
-			a:RemoveItem(self.ElderScrollHandAttachArmor, 1, true, None)
+			a:RemoveItem(self.ElderScrollHandAttachArmor, 1, true, nil)
 		elseif step == S.TravelFadeOut then
 			self.read = S.Idle
 			self.FXTimeTravelImodStatic02:ApplyCrossFade(5.0)
@@ -91,14 +93,14 @@ return function(C)
 			self.soundInstance01 = self.OBJElderScrollBlindIn2D:Play(a)
 		elseif step == S.BlindShake then
 			self.read, self.wait = S.BlindIdleStop, 3.0 -- wait(1) then wait(2)
-			rt.static("Game", "ShakeCamera", None, 0.5, 1.5)
-			self.FXReadElderScrollEffect:Play(a, 8.1, None)
+			rt.static("Game", "ShakeCamera", nil, 0.5, 1.5)
+			self.FXReadElderScrollEffect:Play(a, 8.1, nil)
 			self.FXReadScrollsBlindImod:Apply(1.0)
 		elseif step == S.BlindIdleStop then
 			self.read, self.wait = S.BlindOut, 1.9
 			if a:GetSitState() == 0 then
 				a:PlayIdle(self.IdleStop)
-				a:RemoveItem(self.ElderScrollHandAttachArmor, 1, true, None)
+				a:RemoveItem(self.ElderScrollHandAttachArmor, 1, true, nil)
 			end
 			rt.static("Game", "EnablePlayerControls", false, false, false, false, false, true, false, false, 0)
 		elseif step == S.BlindOut then

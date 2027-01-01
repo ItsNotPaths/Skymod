@@ -17,6 +17,7 @@ return function(C)
 		if akSource ~= self or asEventName ~= "done" or self.vented then return end
 		self.vented = true
 		self:UnregisterForAnimationEvent(self, "done")
-		self:GetLinkedRef(self.LinkKeyword):Activate(self)
+		local ref = self:GetLinkedRef(self.LinkKeyword)
+		if ref then ref:Activate(self) end
 	end
 end

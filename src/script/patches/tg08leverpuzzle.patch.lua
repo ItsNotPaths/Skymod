@@ -9,7 +9,7 @@ local rt = require('skymod.rt')
 
 return function(C)
 	C.__vars.pulled_t = rt.timer(0.0)
-	C.__vars.gate_t = rt.timer(rt.None)
+	C.__vars.gate_t = rt.timer_off()
 	C.__vars.TickRate = rt.float(0.2)
 	local Pulled, Pushed, Busy, Complete = rt.state(C, "pulledPosition"), rt.state(C, "pushedPosition"), rt.state(C, "busy"), rt.state(C, "Complete")
 
@@ -61,8 +61,8 @@ return function(C)
 	end
 
 	function Complete:OnTick()
-		if self.gate_t == rt.None or self.gate_t > 0 then return end
-		self.gate_t = rt.None
+		if self.gate_t == nil or self.gate_t > 0 then return end
+		self.gate_t = nil
 		self.TG08BPuzzleGateEnableParent:Disable()
 	end
 end

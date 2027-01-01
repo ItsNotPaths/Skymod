@@ -10,28 +10,31 @@ return function(C)
 
 	local function allowed(self, actorRef)
 		if not actorRef then return false end
-		for _, f in ipairs({ self.AllowDoorFaction01, self.AllowDoorFaction02, self.AllowDoorFaction03 }) do
-			if actorRef:IsInFaction(f) then return true end
+		for i = 1, 3 do
+			local faction = self["AllowDoorFaction0" .. i]
+			if faction and actorRef:IsInFaction(faction) then return true end
 		end
 		return self.myQuest and self.myQuest:GetStageDone(self.myQuestStage)
 	end
 
 	function Waiting:OnActivate(akActionRef)
 		self:GotoState("Busy")
-		if not self:GetReference():IsActivationBlocked() then return end -- stays Busy, as Papyrus does
+		local door = self:GetReference()
+		if not (door and door:IsActivationBlocked()) then return end -- stays Busy, as Papyrus does
 		if akActionRef == rt.static("Game", "GetPlayer") then
 			local q = self.PlayerWerewolfQuest
 			if rt.cast(akActionRef, "Actor"):HasMagicEffect(self.WerewolfChangeEffect) or q:IsRunning() then
 				rt.static("Game", "DisablePlayerControls", { abMovement = false, abFighting = true, abCamSwitch = false,
 					abLooking = false, abSneaking = false, abMenu = true, abActivate = false, abJournalTabs = false })
 				self.passer = akActionRef
-				rt.cast(q, "PlayerWerewolfChangeScript"):ShiftBack()
+				local ref = rt.cast(q, "PlayerWerewolfChangeScript")
+				if ref then ref:ShiftBack() end
 				return self:OnTick()
 			elseif self.isMainDoor then
-				self:GetReference():Activate(akActionRef, true)
+				door:Activate(akActionRef, true)
 			end
 		elseif allowed(self, rt.cast(akActionRef, "Actor")) then
-			self:GetReference():Activate(akActionRef, true)
+			door:Activate(akActionRef, true)
 		elseif self.DoOnce == 0 then
 			self.FollowerBlockedMessage:Show()
 			self.DoOnce = 1
@@ -43,8 +46,9 @@ return function(C)
 		if not self.passer then return end
 		if rt.cast(self.PlayerWerewolfQuest, "PlayerWerewolfChangeScript").back.name ~= "Idle" then return end
 		local passer = self.passer
-		self.passer = rt.None
+		self.passer = nil
 		self:GotoState("Waiting")
-		self:GetReference():Activate(passer, true)
+		local ref = self:GetReference()
+		if ref then ref:Activate(passer, true) end
 	end
 end

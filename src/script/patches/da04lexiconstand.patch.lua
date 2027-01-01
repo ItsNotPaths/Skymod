@@ -61,16 +61,16 @@ return function(C)
 		local ref = self:GetReference()
 		if self.step == S.OpeningUp and settled(self, 3) then
 			self.step = S.Idle
-			ref:PlayAnimation("Open")
+			if ref then ref:PlayAnimation("Open") end
 			self:GotoState("loadedOpened")
 		elseif self.step == S.Inscribing and self.InscribedVersion:Is3DLoaded() then
 			self.step = S.Idle
-			self.old_version:Disable()
-			ref:PlayAnimation("StartClose")
+			if self.old_version then self.old_version:Disable() end
+			if ref then ref:PlayAnimation("StartClose") end
 			self:GotoState("loadedInscribed")
-		elseif self.step == S.Closing and not ref:IsAnimRunning("Close") then
+		elseif self.step == S.Closing and not (ref and ref:IsAnimRunning("Close")) then
 			self.step = S.Idle
-			ref:PlayAnimation("StartDown")
+			if ref then ref:PlayAnimation("StartDown") end
 			self:UnregisterForAnimationEvent(ref, "LoopDone")
 			self:GotoState("loadedClosed")
 		end

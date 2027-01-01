@@ -47,7 +47,7 @@ return function(C)
         end
         self.LastSummonedObject = newRef
         local newActor = rt.cast(newRef, "actor")
-        if newActor ~= rt.cast(rt.None, "actor") then newActor:StartCombat(rt.static("Game", "GetPlayer")) end
+        if newActor then newActor:StartCombat(rt.static("Game", "GetPlayer")) end
     end
 
     -- Papyrus's ScanForRecipes is a public function of its own, not just OnActivate's helper.

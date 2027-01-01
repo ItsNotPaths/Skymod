@@ -17,7 +17,7 @@ return function(C)
 		self.firing = F.Idle
 		if not self.isLoaded then return end
 		self.isFiring = false
-		self.hitBase:GotoState("CannotHit")
+		if self.hitBase then self.hitBase:GotoState("CannotHit") end
 		self:GotoState("Reset")
 	end
 
@@ -32,7 +32,7 @@ return function(C)
 		if self.firing ~= F.Idle then return end
 		self.isFiring = true
 		self:ResolveLeveledDamage()
-		self.hitBase:GotoState("CanHit")
+		if self.hitBase then self.hitBase:GotoState("CanHit") end
 		if self.WindupSound then self.WindupSound:Play(self) end
 		self.firing = F.Windup
 		self.windup = self.initialDelay

@@ -6,7 +6,7 @@
 local rt = require('skymod.rt')
 
 return function(C)
-	C.__vars.settle_t = rt.timer(rt.None)
+	C.__vars.settle_t = rt.timer_off()
 	local parent_tick = rt.load("defaultghostscript").__fn.ontick
 	local Waiting = rt.state(C, "waiting")
 
@@ -23,8 +23,8 @@ return function(C)
 
 	function C:OnTick()
 		parent_tick(self)
-		if self.settle_t == rt.None or self.settle_t > 0 then return end
-		self.settle_t = rt.None
+		if self.settle_t == nil or self.settle_t > 0 then return end
+		self.settle_t = nil
 		self:SetAlpha(0, false)
 		self.pghostfxshader:Stop(self)
 		self:setAV("Aggression", 0)

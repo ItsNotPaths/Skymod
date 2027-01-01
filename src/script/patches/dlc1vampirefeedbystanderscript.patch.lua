@@ -44,7 +44,8 @@ return function(C)
 			self.scan, self.scanCares = Scan.Done, false
 			return
 		end
-		local actor = rt.aget(self.bystanderaliasarray, self.scanIdx):GetActorReference()
+		local bystander = rt.aget(self.bystanderaliasarray, self.scanIdx)
+		local actor = bystander and bystander:GetActorReference()
 		if not actor then
 			self.scan, self.scanCares = Scan.Done, false
 			return
@@ -68,7 +69,8 @@ return function(C)
 		if self.scan == Scan.Checking then tick_scan(self) end
 		if self.alarm == Alarm.AwaitingScan and self.scan == Scan.Done then
 			if self.scanCares and self.durationRT <= 30 then
-				self.victimRef:GetCrimeFaction():SendAssaultAlarm()
+				local faction = self.victimRef and self.victimRef:GetCrimeFaction()
+				if faction then faction:SendAssaultAlarm() end
 			end
 			self:Stop()
 			self.alarm, self.scan = Alarm.Idle, Scan.Idle

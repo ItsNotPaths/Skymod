@@ -39,15 +39,16 @@ return function(C)
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if self.step ~= S.Pitcher or akSource ~= self or asEventName ~= "done" then return end
 		self.bInserted = self.inserting
-		self.myDust:Activate(self)
+		if self.myDust then self.myDust:Activate(self) end
 		rt.static("Game", "ShakeCamera", self, 0.3, 2)
 		rt.static("Game", "ShakeController", 0.7, 0.7, 2)
-		self.myLink:PlayAnimation(self.inserting and "Open" or "Close")
+		if self.myLink then self.myLink:PlayAnimation(self.inserting and "Open" or "Close") end
 		self.step = S.Door
 	end
 
 	function Busy:OnTick()
-		if self.step ~= S.Door or self.myLink:IsAnimRunning(self.inserting and "Open" or "Close") then return end
+		if self.step ~= S.Door then return end
+		if self.myLink and self.myLink:IsAnimRunning(self.inserting and "Open" or "Close") then return end
 		self.step = S.Idle
 		self:GotoState("waiting")
 	end

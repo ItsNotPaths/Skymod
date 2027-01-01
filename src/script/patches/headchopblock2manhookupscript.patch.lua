@@ -14,7 +14,7 @@ return function(C)
 
 	function C:OnUpdate()
 		self:UnregisterForUpdate()
-		if self.executioneeActor == rt.None or self.executionerActor == rt.None then return end
+		if self.executioneeActor == nil or self.executionerActor == nil then return end
 		if self.chop ~= Chop.Idle then return end
 		self.chop, self.chopClock = Chop.Settling, 5.0
 		T(self, "CHOPPING START, idle in 5 s")
@@ -24,19 +24,20 @@ return function(C)
 	function Chopping:OnTick()
 		if self.chop == Chop.Idle or self.chopClock > 0 then return end
 		if self.chop == Chop.Settling then
-			if not self.executioneeActor:AddDependentAnimatedObjectReference(self.executionerActor) then
+			local executionee = self.executioneeActor
+			if not (executionee and executionee:AddDependentAnimatedObjectReference(self.executionerActor)) then
 				rt.static("Debug", "Notification", "dependence broken.")
 			end
-			local victim = rt.cast(self.executioneeActor, "actor")
-			if victim ~= rt.static("Game", "GetPlayer") and not victim:PlayIdle(self.animIdle) then
+			local victim = rt.cast(executionee, "actor")
+			if victim and victim ~= rt.static("Game", "GetPlayer") and not victim:PlayIdle(self.animIdle) then
 				T(self, "play idle failed")
 			end
 			self.chop = Chop.Chopping
 			self.chopClock = self.chopClock + 2.0
 			T(self, "idle played on " .. tostring(victim) .. ", clean up in 2 s")
 		else
-			self.executioneeActor:RemoveDependentAnimatedObjectReference(self.executionerActor)
-			self.executioneeActor = rt.None
+			if self.executioneeActor then self.executioneeActor:RemoveDependentAnimatedObjectReference(self.executionerActor) end
+			self.executioneeActor = nil
 			self.chop = Chop.Idle
 			T(self, "CHOPPING END")
 			self:GotoState("readyToChop")

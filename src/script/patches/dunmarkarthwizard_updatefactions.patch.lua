@@ -11,6 +11,7 @@ return function(C)
 
 	local function secure(self, alias)
 		local a = alias:GetActorReference()
+		if not a then return end
 		a:AddToFaction(self.SecureAreaFaction)
 		a:SetAV("Aggression", 1)
 		a:EvaluatePackage()
@@ -18,10 +19,12 @@ return function(C)
 
 	local function finish(self, obj)
 		if self:GetLinkedRef(self.LinkCustom02) then
-			self:GetLinkedRef(self.LinkCustom03):Enable()
+			local ref = self:GetLinkedRef(self.LinkCustom03)
+			if ref then ref:Enable() end
 			self:GetLinkedRef(self.LinkCustom02):Disable()
 		end
-		rt.cast(obj, "Actor"):EvaluatePackage()
+		local ref = rt.cast(obj, "Actor")
+		if ref then ref:EvaluatePackage() end
 	end
 
 	local function enter(self, obj)
@@ -45,7 +48,7 @@ return function(C)
 
 	function Barring:OnTick()
 		local bar = rt.cast(self:GetLinkedRef(), "DoorBar")
-		if bar.lowerWanted or bar:GetState() == "busy" then return end
+		if bar and (bar.lowerWanted or bar:GetState() == "busy") then return end
 		rt.cast(self.guard, "Actor"):SetActorValue("Variable06", 1)
 		finish(self, self.guard)
 		self:GotoState("Waiting")

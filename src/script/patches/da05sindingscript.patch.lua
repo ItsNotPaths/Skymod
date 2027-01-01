@@ -9,7 +9,8 @@ return function(C)
 	local function player() return rt.static("Game", "GetPlayer") end
 
 	function C:OnActivate(akActionRef)
-		if not self:GetActorReference():IsDead() then return end
+		local sinding = self:GetActorReference()
+		if not (sinding and sinding:IsDead()) then return end
 		local ready = self.DA05:GetStage() == 60
 			or (self.DA05:GetStageDone(61) and not self.DA05:GetStageDone(65))
 		if not ready then return end
@@ -25,10 +26,17 @@ return function(C)
 		if choice ~= 0 then return end
 		player():AddItem(self.SindingSkin:GetReference(), 1, false)
 		self:GetOwningQuest():SetStage(65)
-		self:GetReference():BlockActivation(false)
-		self:GetReference():SetMotionType(3, true)
-		self.SindingGhost:GetReference():MoveTo(self:GetReference(), 0.0, 0.0, 0.0, true)
-		self.SindingGhost:GetReference():Enable(true)
-		self.SindingGhost:GetActorReference():SetNoFavorAllowed(true)
+		local ref = self:GetReference()
+		if ref then
+			ref:BlockActivation(false)
+			ref:SetMotionType(3, true)
+		end
+		ref = self.SindingGhost:GetReference()
+		if ref then
+			ref:MoveTo(self:GetReference(), 0.0, 0.0, 0.0, true)
+			ref:Enable(true)
+		end
+		local actor = self.SindingGhost:GetActorReference()
+		if actor then actor:SetNoFavorAllowed(true) end
 	end
 end

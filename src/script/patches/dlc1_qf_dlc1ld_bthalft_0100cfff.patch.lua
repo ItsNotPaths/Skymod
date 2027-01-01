@@ -36,6 +36,7 @@ return function(C)
 	-- ForgeDustFX indices per burst, and the wait after each
 	local BURSTS = { { 4, 10, 15 }, { 8, 1 }, { 12, 6, 9 }, { 13 }, { 0, 3, 1 }, { 11, 14 } }
 	local AFTER = { 0.1, 0.2, 0.1, 0.3, 0.1, 2.0 }
+	local MANAGERS = { "SpiderManager", "SpiderManager2", "SphereManager" }
 
 	local function player() return rt.static("Game", "GetPlayer") end
 	local function katria(self) return rt.cast(self.Alias_Katria:GetActorRef(), "DLC1LD_GhostScript") end
@@ -46,17 +47,18 @@ return function(C)
 	local function katria_here(self) return self.DLC1LD:GetStageDone(130) end
 	local function fade_in_if_hidden(self)
 		local k = katria(self)
-		if k:IsDisabled() then k:FadeIn() end
+		if k and k:IsDisabled() then k:FadeIn() end
 	end
 
 	function C:Fragment_0()
 		if self.f0 ~= F0.Idle then return end
 		if not katria_here(self) then
-			self.Alias_Forgemaster:GetActorRef():Disable()
+			self.Alias_Forgemaster:TryToDisable()
 			return
 		end
 		local k = katria(self)
 		self.f0 = F0.Fading
+		if not k then return end
 		k:Disable()
 		k:MoveTo(self.KatriaBthalftExteriorMarker)
 		k.KatriaTeleportingOut = false
@@ -67,10 +69,12 @@ return function(C)
 		if self.f0 ~= F0.Fading or not katria_settled(self) then return end
 		self.f0 = F0.Idle
 		local k = katria(self)
-		k:EvaluatePackage()
-		k:SetGhost(false)
+		if k then
+			k:EvaluatePackage()
+			k:SetGhost(false)
+		end
 		self.DLC1LD:SetStage(160)
-		self.Alias_Forgemaster:GetActorRef():Disable()
+		self.Alias_Forgemaster:TryToDisable()
 	end
 
 	function C:Fragment_10()
@@ -78,11 +82,13 @@ return function(C)
 		self.DLC1LD:SetStage(210)
 		self.AetheriumForgeFurniture:Enable()
 		if katria_here(self) then
-			if katria(self):IsDisabled() then katria(self):FadeInNoWait() end
+			local k = katria(self)
+			if k and k:IsDisabled() then k:FadeInNoWait() end
 			self.DLC1LD_Katria_Forge07:Start()
 		end
-		for _, fx in ipairs({ self.DLC1LD_FXSteamCenter, self.DLC1LD_FXSteamLeft, self.DLC1LD_FXSteamRight, self.DLC1LD_FXSteamForge }) do
-			rt.cast(fx, "DLC1LD_BthalftSteamManagerScript"):DisableSteam()
+		for _, side in ipairs({ "Center", "Left", "Right", "Forge" }) do
+			local ref = rt.cast(self["DLC1LD_FXSteam" .. side], "DLC1LD_BthalftSteamManagerScript")
+			if ref then ref:DisableSteam() end
 		end
 		rt.cast(self.ValveLeft, "DLC1LD_ForgeSteamValveScript"):GotoState("Animating")
 		rt.cast(self.ValveRight, "DLC1LD_ForgeSteamValveScript"):GotoState("Animating")
@@ -98,21 +104,20 @@ return function(C)
 	-- one manager's enemy per 0.1 s, chain after chain; the reward 0.1 s after the last
 	local function f10_tick(self)
 		if self.f10 ~= F10.Killing or self.f10_t > 0 then return end
-		local chains = { self.SpiderManager, self.SpiderManager2, self.SphereManager }
 		while not self.f10_at do
-			if self.f10_chain >= #chains - 1 then
+			if self.f10_chain >= #MANAGERS - 1 then
 				self.f10 = F10.Idle
 				self.MUSReward:Add()
 				return
 			end
 			self.f10_chain = self.f10_chain + 1
-			self.f10_at = chains[self.f10_chain + 1]
+			self.f10_at = self[MANAGERS[self.f10_chain + 1]]
 		end
 		local manager = self.f10_at
 		self.f10_at = manager:GetLinkedRef()
 		self.f10_t = self.f10_t + 0.1
-		local enemy = manager:GetLinkedRef(self.LinkCustom01)
-		if enemy then rt.cast(enemy, "Actor"):Kill() end
+		local enemy = rt.cast(manager:GetLinkedRef(self.LinkCustom01), "Actor")
+		if enemy then enemy:Kill() end
 	end
 
 	function C:Fragment_26()
@@ -143,7 +148,8 @@ return function(C)
 		local combat = rt.cast(self.SpiderManager, "dunProgressiveCombatScript")
 		local link = combat.BattleManager
 		while link do
-			link:GetLinkedRef(self.LinkCustom01):Enable(false)
+			local ref = link:GetLinkedRef(self.LinkCustom01)
+			if ref then ref:Enable(false) end
 			link = link:GetLinkedRef()
 		end
 		combat:Activate(self.SpiderManager)
@@ -156,7 +162,7 @@ return function(C)
 		if self.f33 == F33.Waiting and self.f33_t <= 0 then
 			self.f33 = F33.Warping
 			local k, p = katria(self), player()
-			if p:GetDistance(k) > 1200 then k:Warp(p) end
+			if k and p:GetDistance(k) > 1200 then k:Warp(p) end
 		end
 		if self.f33 == F33.Warping and katria_settled(self) then
 			self.f33 = F33.Idle
@@ -192,8 +198,9 @@ return function(C)
 
 	function C:Fragment_36()
 		if self.f36 ~= F36.Idle then return end
-		for _, fx in ipairs({ self.DLC1LD_FXSteamCenter, self.DLC1LD_FXSteamLeft, self.DLC1LD_FXSteamRight }) do
-			rt.cast(fx, "DLC1LD_BthalftSteamManagerScript"):EnableSteam()
+		for _, side in ipairs({ "Center", "Left", "Right" }) do
+			local ref = rt.cast(self["DLC1LD_FXSteam" .. side], "DLC1LD_BthalftSteamManagerScript")
+			if ref then ref:EnableSteam() end
 		end
 		self.f36 = F36.Waiting
 		self.f36_t = 2.0
@@ -214,16 +221,20 @@ return function(C)
 	end
 
 	local function dust_burst(self, i)
-		for _, fx in ipairs(BURSTS[i + 1]) do rt.aget(self.ForgeDustFX, fx):OnActivate(player()) end
+		for _, fx in ipairs(BURSTS[i + 1]) do
+			local dust = rt.aget(self.ForgeDustFX, fx)
+			if dust then dust:OnActivate(player()) end
+		end
 	end
 
 	function C:Fragment_38()
 		if self.f38 ~= F38.Idle then return end
 		rt.cast(self.Alias_Forgemaster, "DLC1LD_ForgemasterBossBattle"):StartForgemaster()
-		self.Alias_Forgemaster:GetActorRef():StartCombat(player())
+		local actor = self.Alias_Forgemaster:GetActorRef()
+		if actor then actor:StartCombat(player()) end
 		self.AmbRumbleShake:Play(player())
 		player():RampRumble(1, 2, 1600)
-		rt.static("Game", "ShakeCamera", rt.None, 0.75, 2)
+		rt.static("Game", "ShakeCamera", nil, 0.75, 2)
 		self.MUSDread:Add()
 		self.f38 = F38.Dust
 		self.f38_burst = 1

@@ -18,7 +18,8 @@ return function(C)
 		local QuestScript = quest(self)
 		if QuestScript.TolfdirUpdate == 1 then QuestScript.TolfdirUpdate = 2 end
 		if QuestScript.PlayerVisionReady == 1 then
-			if not self.MG02Tolfdir:GetActorReference():IsInCombat() and not player():IsInCombat() then
+			local tolfdir = self.MG02Tolfdir:GetActorReference()
+			if not (tolfdir and tolfdir:IsInCombat()) and not player():IsInCombat() then
 				self.stage = C.Stage.Delay
 				self.t = 2.0
 			end

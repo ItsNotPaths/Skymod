@@ -13,8 +13,11 @@ return function(C)
 	rt.params(C, "OpenExitDoor", { { "bOpen" }, { "bWaitForPlayerToExitTrigger", true } })
 
 	local function finish(self, bOpen)
-		self.Alias_PartyExitDoor:GetReference():Lock(not bOpen)
-		self.Alias_PartyExitDoor:GetReference():SetOpen(bOpen)
+		local ref = self.Alias_PartyExitDoor:GetReference()
+		if ref then
+			ref:Lock(not bOpen)
+			ref:SetOpen(bOpen)
+		end
 	end
 
 	function C:OpenExitDoor(bOpen, bWaitForPlayerToExitTrigger)

@@ -38,7 +38,8 @@ return function(C)
 			trace(self, "stage reached, loop ends")
 			return
 		end
-		local d = self:GetReference():GetDistance(rt.static("Game", "GetPlayer"))
+		local ref = self:GetReference()
+		local d = ref and ref:GetDistance(rt.static("Game", "GetPlayer")) or 0.0
 		if d <= self.distanceCheck then
 			self.nextCheck = self.nextCheck + 0.1
 			self:GotoState("Switching")

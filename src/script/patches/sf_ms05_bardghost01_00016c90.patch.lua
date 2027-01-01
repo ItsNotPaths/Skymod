@@ -15,21 +15,22 @@ return function(C)
 	function C:Fragment_2()
 		if self.step ~= S.Idle then return end
 		self.ghost = self.Bard:GetActorRef()
-		self.ghost:FadeOut()
+		if self.ghost then self.ghost:FadeOut() end
 		self.step = S.Fading
 		self:GotoState("Fading")
 	end
 
 	function Fading:OnTick()
 		if self.step == S.Fading then
-			if self.ghost and self.ghost.fading ~= rt.None then return end
+			if self.ghost and self.ghost.fading ~= nil then return end
 			self.step = S.Mist
 			self.step_t = 0.5
 		end
 		if self.step_t > 0 then return end
 		self.step = S.Idle
 		self:GotoState("")
-		self.BardScene01MistMarker:GetReference():Activate(self.Bard:GetReference())
+		local ref = self.BardScene01MistMarker:GetReference()
+		if ref then ref:Activate(self.Bard:GetReference()) end
 		self:GetOwningQuest():SetStage(29)
 	end
 end

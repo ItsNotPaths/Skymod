@@ -36,7 +36,7 @@ return function(C)
 	local function raised(self)
 		local pa, stepper = player(), self.readscrollstepper
 		if stepper == 0 then
-			self.fxreadelderscrolleffect:Play(pa, 8.1, rt.None)
+			self.fxreadelderscrolleffect:Play(pa, 8.1, nil)
 			self:playSound(1)
 			self.anim = Anim.Idle
 			return
@@ -44,9 +44,10 @@ return function(C)
 		if stepper == 1 then
 			self.soundinstance3 = self.qstdlc01elderscrollread2d:Play(pa)
 			self.soundinstance4 = self.qstdlc01elderscrollread2dlpm:Play(pa)
-			self.soundinstance5 = self.qstdlc01elderscrollfinalread2dlpm:Play(pa)
-			self.fxreadelderscrolleffect:Play(pa, 8.1, rt.None)
-			self.dlc1readelderscrollblankeffect:Play(pa, -1.0, rt.None)
+			local final = self.qstdlc01elderscrollfinalread2dlpm
+			if final then self.soundinstance5 = final:Play(pa) end
+			self.fxreadelderscrolleffect:Play(pa, 8.1, nil)
+			self.dlc1readelderscrollblankeffect:Play(pa, -1.0, nil)
 		else
 			self.qstdlc01elderscrollreadb2d:Play(pa)
 		end
@@ -74,13 +75,13 @@ return function(C)
 			if t < gap then return end
 			local effect = ({ [1] = "dlc1readelderscrollpartbeffect", [2] = "dlc1readelderscrollpartceffect",
 				[3] = "dlc1readelderscrollpartaeffect" })[self.readscrollstepper]
-			self[effect]:Play(pa, -1.0, rt.None)
+			self[effect]:Play(pa, -1.0, nil)
 			self.anim = Anim.Rest
 			self.animClock = t - gap
 		elseif self.anim == Anim.Rest then
 			local rest = self.readsteptimer - gap_of(self.readscrollstepper)
 			if t < rest then return end
-			pa:RemoveItem(self.elderscrollhandattacharmor, 1, true, rt.None)
+			pa:RemoveItem(self.elderscrollhandattacharmor, 1, true, nil)
 			self.readscrollstepper = (self.readscrollstepper + 1) % 4
 			self.anim = Anim.Idle
 		end
@@ -119,7 +120,7 @@ return function(C)
 			if not waited(self, self.readsteptimer) then return end
 			enter(self, "read", Read, "Vision")
 			self.qstdlc01elderscrollread2dheavy:Play(pa)
-			self.dlc1readelderscrolleffect:Play(pa, -1.0, rt.None)
+			self.dlc1readelderscrolleffect:Play(pa, -1.0, nil)
 		elseif name == "Vision" then
 			if not waited(self, 15.0) then return end
 			enter(self, "read", Read, "White")
@@ -160,8 +161,8 @@ return function(C)
 		elseif name == "Shaking" then
 			if not waited(self, 0.5) then return end
 			enter(self, "blind", Blind, "Blind")
-			rt.static("Game", "ShakeCamera", rt.None, 0.5, 1.5)
-			self.fxreadelderscrolleffect:Play(player(), 8.1, rt.None)
+			rt.static("Game", "ShakeCamera", nil, 0.5, 1.5)
+			self.fxreadelderscrolleffect:Play(player(), 8.1, nil)
 			self.fxreadscrollsblindimod:Apply(1.0)
 		elseif name == "Blind" then
 			if not waited(self, 4.9) then return end

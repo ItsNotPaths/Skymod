@@ -19,17 +19,17 @@ return function(C)
 	local function afterAliases(self, q)
 		q.CWs.CWAlliesS:EnableActiveAllies()
 		if q.CWs:ImperialsAreAttacking(self.Alias_City:GetLocation()) then
-			self.Alias_CampEnableMarkerImperial:GetReference():Enable()
+			self.Alias_CampEnableMarkerImperial:TryToEnable()
 		else
-			self.Alias_CampEnableMarkerSons:GetReference():Enable()
+			self.Alias_CampEnableMarkerSons:TryToEnable()
 		end
 		local attacker = q.CWs:GetAttacker(self.Alias_City:GetLocation())
 		if attacker == q.CWs.iImperials then
-			self.Alias_AttackerImperialReinforceEnabler:GetReference():Enable()
+			self.Alias_AttackerImperialReinforceEnabler:TryToEnable()
 		elseif attacker == q.CWs.iSons then
-			self.Alias_AttackerSonsReinforceEnabler:GetReference():Enable()
+			self.Alias_AttackerSonsReinforceEnabler:TryToEnable()
 		end
-		self.Alias_BattleCenterMarker:GetReference():Enable()
+		self.Alias_BattleCenterMarker:TryToEnable()
 
 		local crc = rt.cast(rt.cast(self, "quest"), "cwreinforcementcontrollerscript")
 		if q:IsAttack() then
@@ -48,21 +48,25 @@ return function(C)
 		q:TryToTurnOnCatapultAlias(self.Alias_CatapultDefender2)
 		q:TryToTurnOnCatapultAlias(self.Alias_CatapultDefender3)
 		q:TryToTurnOnCatapultAlias(self.Alias_CatapultDefender4)
-		self.Alias_MainGateExterior:GetReference():BlockActivation(true)
+		local ref = self.Alias_MainGateExterior:GetReference()
+		if ref then ref:BlockActivation(true) end
 		rt.cast(self.Alias_Barricade1A, "cwsiegebarricadescript"):ClearGlobals()
 
 		local city = self.Alias_City:GetLocation()
 		if city == q.CWs.WhiterunLocation then
 			self.MQ106TurnOffRandomDragons:SetValue(1)
-			self.Alias_WhiterunBridgeLever1:GetReference():Enable()
-			self.Alias_WhiterunBridgeLever2:GetReference():Enable()
+			self.Alias_WhiterunBridgeLever1:TryToEnable()
+			self.Alias_WhiterunBridgeLever2:TryToEnable()
 			if q:IsAttack() then
-				self.Alias_WhiterunIntEnableOnly:GetReference():Enable()
-				self.Alias_WhiterunIntDisableOnly:GetReference():Disable()
+				self.Alias_WhiterunIntEnableOnly:TryToEnable()
+				self.Alias_WhiterunIntDisableOnly:TryToDisable()
 				q.CWBattlePhase:SetValue(0)
 				q.CWAttackerStartingScene:Start()
-				self.Alias_WhiterunSeverioPelagia:GetActorReference():Kill()
-				self.Alias_WhiterunSeverioPelagia:GetActorReference():MoveToMyEditorLocation()
+				local actor = self.Alias_WhiterunSeverioPelagia:GetActorReference()
+				if actor then
+					actor:Kill()
+					actor:MoveToMyEditorLocation()
+				end
 			else
 				self.Alias_DisableFastTravelTrigger:TryToEnable()
 				q.CWBattlePhase:SetValue(1)
@@ -70,21 +74,21 @@ return function(C)
 				self.Alias_ThreatTriggersToggle:TryToEnable()
 				q.CWSiegeDefenderStartingScene:Start()
 			end
-			self.Alias_WhiterunCaravanMarker:GetReference():Disable()
-			self.Alias_WhiterunCaravanActor01:GetReference():Disable()
-			self.Alias_WhiterunCaravanActor02:GetReference():Disable()
-			self.Alias_WhiterunCaravanActor03:GetReference():Disable()
-			self.Alias_WhiterunCaravanActor04:GetReference():Disable()
-			self.Alias_WhiterunExtEnableOnly:GetReference():Enable()
-			self.Alias_WhiterunExtDisableOnly:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker1:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker2:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker3:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker4:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker5:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker6:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker7:GetReference():Disable()
-			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker8:GetReference():Disable()
+			self.Alias_WhiterunCaravanMarker:TryToDisable()
+			self.Alias_WhiterunCaravanActor01:TryToDisable()
+			self.Alias_WhiterunCaravanActor02:TryToDisable()
+			self.Alias_WhiterunCaravanActor03:TryToDisable()
+			self.Alias_WhiterunCaravanActor04:TryToDisable()
+			self.Alias_WhiterunExtEnableOnly:TryToEnable()
+			self.Alias_WhiterunExtDisableOnly:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker1:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker2:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker3:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker4:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker5:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker6:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker7:TryToDisable()
+			self.Alias_WhiterunDisableNearbyGarrisonEnableMarker8:TryToDisable()
 			rt.cast(q.DA08, "da08questscript"):WhiterunSiegeHappening(true)
 			return false
 		elseif city == q.CWs.MarkarthLocation then
@@ -96,10 +100,10 @@ return function(C)
 				q.CWs.CWThreatCombatBarksS:RegisterBattlePhaseChanged()
 				self.Alias_ThreatTriggersToggle:TryToEnable()
 			end
-			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker1:GetReference():Disable()
-			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker2:GetReference():Disable()
-			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker3:GetReference():Disable()
-			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker4:GetReference():Disable()
+			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker1:TryToDisable()
+			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker2:TryToDisable()
+			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker3:TryToDisable()
+			self.Alias_MarkarthDisableNearbyGarrisonEnableMarker4:TryToDisable()
 			return false
 		elseif city == q.CWs.RiftenLocation then
 			if q:IsAttack() then
@@ -110,23 +114,23 @@ return function(C)
 				q.CWs.CWThreatCombatBarksS:RegisterBattlePhaseChanged()
 				self.Alias_ThreatTriggersToggle:TryToEnable()
 			end
-			self.Alias_RiftenDisableNearbyGarrisonEnableMarker1:GetReference():Disable()
-			self.Alias_RiftenDisableNearbyGarrisonEnableMarker2:GetReference():Disable()
+			self.Alias_RiftenDisableNearbyGarrisonEnableMarker1:TryToDisable()
+			self.Alias_RiftenDisableNearbyGarrisonEnableMarker2:TryToDisable()
 			return false
 		elseif city == q.CWs.SolitudeLocation then
 			if q:IsAttack() then
 				q.CWBattlePhase:SetValue(0)
 				q.CWAttackerStartingScene:Start()
-				self.Alias_Defender1General:GetReference():Disable()
-				self.Alias_Defender2:GetReference():Disable()
-				self.Alias_Defender3:GetReference():Disable()
-				self.Alias_Defender4:GetReference():Disable()
-				self.Alias_Defender5:GetReference():Disable()
-				self.Alias_Defender6:GetReference():Disable()
-				self.Alias_Defender7:GetReference():Disable()
-				self.Alias_Defender8:GetReference():Disable()
-				self.Alias_Defender9:GetReference():Disable()
-				self.Alias_Defender10:GetReference():Disable()
+				self.Alias_Defender1General:TryToDisable()
+				self.Alias_Defender2:TryToDisable()
+				self.Alias_Defender3:TryToDisable()
+				self.Alias_Defender4:TryToDisable()
+				self.Alias_Defender5:TryToDisable()
+				self.Alias_Defender6:TryToDisable()
+				self.Alias_Defender7:TryToDisable()
+				self.Alias_Defender8:TryToDisable()
+				self.Alias_Defender9:TryToDisable()
+				self.Alias_Defender10:TryToDisable()
 				q.SolitudeOpening:SetStage(200)
 				q:SetupInteriorSiege(city, self.Alias_FieldCO:GetReference(), self.Alias_CityCenterMarker:GetReference())
 				return true
@@ -134,34 +138,37 @@ return function(C)
 			q.CWBattlePhase:SetValue(1)
 			q.CWs.CWThreatCombatBarksS:RegisterBattlePhaseChanged()
 			self.Alias_ThreatTriggersToggle:TryToEnable()
-			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker1:GetReference():Disable()
-			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker2:GetReference():Disable()
-			self.Alias_SolitudeCaravanMarker:GetReference():Disable()
+			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker1:TryToDisable()
+			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker2:TryToDisable()
+			self.Alias_SolitudeCaravanMarker:TryToDisable()
 			return false
 		elseif city == q.CWs.WindhelmLocation then
 			if q:IsAttack() then
 				q.CWBattlePhase:SetValue(0)
 				q.CWAttackerStartingScene:Start()
 				q.MS11:CivilWarBattle(true)
-				self.Alias_Defender1General:GetReference():Disable()
-				self.Alias_Defender2:GetReference():Disable()
-				self.Alias_Defender3:GetReference():Disable()
-				self.Alias_Defender4:GetReference():Disable()
-				self.Alias_Defender5:GetReference():Disable()
-				self.Alias_Defender6:GetReference():Disable()
-				self.Alias_Defender7:GetReference():Disable()
-				self.Alias_Defender8:GetReference():Disable()
-				self.Alias_Defender9:GetReference():Disable()
-				self.Alias_Defender10:GetReference():Disable()
+				self.Alias_Defender1General:TryToDisable()
+				self.Alias_Defender2:TryToDisable()
+				self.Alias_Defender3:TryToDisable()
+				self.Alias_Defender4:TryToDisable()
+				self.Alias_Defender5:TryToDisable()
+				self.Alias_Defender6:TryToDisable()
+				self.Alias_Defender7:TryToDisable()
+				self.Alias_Defender8:TryToDisable()
+				self.Alias_Defender9:TryToDisable()
+				self.Alias_Defender10:TryToDisable()
 				q:SetupInteriorSiege(city, self.Alias_FieldCO:GetReference(), self.Alias_CityCenterMarker:GetReference())
 				return true
 			end
 			q.CWBattlePhase:SetValue(1)
 			q.CWs.CWThreatCombatBarksS:RegisterBattlePhaseChanged()
 			self.Alias_ThreatTriggersToggle:TryToEnable()
-			self.Alias_WindhelmCaravanMarker:GetReference():Disable()
-			self.Alias_WindhelmDockGate:GetReference():SetLockLevel(255)
-			self.Alias_WindhelmDockGate:GetReference():Lock()
+			self.Alias_WindhelmCaravanMarker:TryToDisable()
+			local ref = self.Alias_WindhelmDockGate:GetReference()
+			if ref then
+				ref:SetLockLevel(255)
+				ref:Lock()
+			end
 			return false
 		end
 		return false
@@ -171,21 +178,27 @@ return function(C)
 	local function afterSetup(self, q)
 		local city = self.Alias_City:GetLocation()
 		if city == q.CWs.SolitudeLocation then
-			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker1:GetReference():Disable()
-			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker2:GetReference():Disable()
-			self.Alias_SolitudeCaravanMarker:GetReference():Disable()
+			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker1:TryToDisable()
+			self.Alias_SolitudeDisableNearbyGarrisonEnableMarker2:TryToDisable()
+			self.Alias_SolitudeCaravanMarker:TryToDisable()
 		elseif city == q.CWs.WindhelmLocation then
-			self.Alias_WindhelmCaravanMarker:GetReference():Disable()
-			self.Alias_WindhelmDockGate:GetReference():SetLockLevel(255)
-			self.Alias_WindhelmDockGate:GetReference():Lock()
+			self.Alias_WindhelmCaravanMarker:TryToDisable()
+			local ref = self.Alias_WindhelmDockGate:GetReference()
+			if ref then
+				ref:SetLockLevel(255)
+				ref:Lock()
+			end
 		end
 	end
 
 	-- Shared "if either attack or defense" tail, every city.
 	local function tail(self, q)
 		self:RegisterForUpdate(1)
-		rt.cast(rt.cast(q, "quest"), "cwsiegepollplayerlocation"):RegisterBattleCenterMarkerAndLocation(
-			self.Alias_BattleCenterMarker:GetReference(), self.Alias_City:GetLocation())
+		local ref = rt.cast(rt.cast(q, "quest"), "cwsiegepollplayerlocation")
+		if ref then
+			ref:RegisterBattleCenterMarkerAndLocation(
+				self.Alias_BattleCenterMarker:GetReference(), self.Alias_City:GetLocation())
+		end
 		if q:IsAttack() then
 			q.CWSiegeObj:SetObjectiveDisplayed(1000, 1)
 		else
@@ -220,8 +233,8 @@ return function(C)
 	function C:Fragment_5()
 		if self.f5stage ~= S.Idle then return end -- a second start is dropped
 		local q = kmyQuest(self)
-		self.Alias_WhiterunCompanionsTrigger01:GetReference():Disable()
-		self.Alias_WhiterunCompanionsTrigger02:GetReference():Disable()
+		self.Alias_WhiterunCompanionsTrigger01:TryToDisable()
+		self.Alias_WhiterunCompanionsTrigger02:TryToDisable()
 		q:ToggleMapMarkersAndFastTravelStartBattle(q:IsAttack())
 		self.Alias_GarrisonEnableMarkerImperialExterior:TryToDisable()
 		self.Alias_GarrisonEnableMarkerSonsExterior:TryToDisable()

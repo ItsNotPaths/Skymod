@@ -21,9 +21,9 @@ return function(C)
 
 	function C:crabEvent()
 		if self.crabStep ~= S.Idle then return end -- a second fire during the run is dropped
-		self.crabMote01:Enable()
-		self.crabMote02:Enable()
-		self.summonLight:Enable()
+		if self.crabMote01 then self.crabMote01:Enable() end
+		if self.crabMote02 then self.crabMote02:Enable() end
+		if self.summonLight then self.summonLight:Enable() end
 		self.crabStep = S.Enabled
 		self.crabT = 2.0
 	end
@@ -38,11 +38,11 @@ return function(C)
 		end
 		if self.crabStep == S.Translated and self.crabT <= 0 then
 			self.crabStep = S.Idle
-			self.crabMote01:PlaceAtMe(self.moteBurst)
-			self.crabMote02:PlaceAtMe(self.moteBurst)
-			self.crabMote01:Disable()
-			self.crabMote02:Disable()
-			self.summonLight:Disable()
+			if self.crabMote01 then self.crabMote01:PlaceAtMe(self.moteBurst) end
+			if self.crabMote02 then self.crabMote02:PlaceAtMe(self.moteBurst) end
+			if self.crabMote01 then self.crabMote01:Disable() end
+			if self.crabMote02 then self.crabMote02:Disable() end
+			if self.summonLight then self.summonLight:Disable() end
 		end
 	end
 
@@ -52,7 +52,8 @@ return function(C)
 			self.bFired = true
 			self:crabEvent()
 		end
-		self:GetLinkedRef():Enable()
+		local ref = self:GetLinkedRef()
+		if ref then ref:Enable() end
 		self:Disable()
 		self:Delete()
 	end

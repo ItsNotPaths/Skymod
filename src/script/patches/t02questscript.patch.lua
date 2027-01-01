@@ -23,9 +23,10 @@ return function(C)
 	local Listening = rt.state(C, "Listening")
 	function Listening:OnTick()
 		local alias = self.listen == Listen.Fenrig and self.Fenrig or self.Ruki
-		if not alias:GetActorReference():Is3DLoaded() then return end
-		self:RegisterForAnimationEvent(alias:GetActorRef(), "T02Ascend")
-		trace("registered for T02Ascend on " .. tostring(alias:GetActorRef()))
+		local actor = alias:GetActorReference()
+		if not (actor and actor:Is3DLoaded()) then return end
+		self:RegisterForAnimationEvent(actor, "T02Ascend")
+		trace("registered for T02Ascend on " .. tostring(actor))
 		self.listen = self.listen + 1
 		if self.listen == Listen.Done then self:GotoState("") end
 	end

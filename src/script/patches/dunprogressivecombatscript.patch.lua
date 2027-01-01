@@ -60,7 +60,7 @@ return function(C)
 				self.busy = false
 				self.isactive = self:CountActiveEnemies(self.battlemanager, self.currentenemylink) ~= 0
 				if not self.isactive then
-					self.refactivateoncomplete:Activate(self, false)
+					if self.refactivateoncomplete then self.refactivateoncomplete:Activate(self, false) end
 				end
 			end
 		end

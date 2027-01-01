@@ -54,9 +54,11 @@ local function start_cycle(self)
 	local next = self:GetLinkedRef()
 	if next then
 		local s = rt.cast(next, "dlc2dunfloorpathpuzzlescript")
-		s.TimeToActivateNextBlock = self.TimeToActivateNextBlock
-		s.TimeToDisableSelf = self.TimeToDisableSelf
-		s.TimeToResetActivation = self.TimeToResetActivation
+		if s then
+			s.TimeToActivateNextBlock = self.TimeToActivateNextBlock
+			s.TimeToDisableSelf = self.TimeToDisableSelf
+			s.TimeToResetActivation = self.TimeToResetActivation
+		end
 	end
 	self:EnableNoWait(false)
 	self.cycle = Cycle.Enabled
@@ -88,8 +90,9 @@ local function tick_reveal(self)
 	end
 	if self.reveal == Reveal.Enabled and self.revealWait <= 0 then
 		appear_sound(self)
-		for _, k in ipairs({ self.LinkCustom01, self.LinkCustom02, self.LinkCustom03 }) do
-			local r = self:GetLinkedRef(k)
+		for i = 1, 3 do
+			local keyword = self["LinkCustom0" .. i]
+			local r = keyword and self:GetLinkedRef(keyword)
 			if r then r:DisableNoWait() end
 		end
 		self.reveal = Reveal.Done

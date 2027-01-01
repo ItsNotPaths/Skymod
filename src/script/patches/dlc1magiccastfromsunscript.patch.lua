@@ -34,16 +34,18 @@ return function(C)
 		self.bFunctionRunningExplosion = true
 		local marker = self.CasterActor:PlaceAtMe(self.PlacedXMarker)
 		local p = self:FindSunArtLocation(self.fExplosionVectorScale)
-		marker:SetPosition(rt.aget(p, 0), rt.aget(p, 1), rt.aget(p, 2))
+		if marker then marker:SetPosition(rt.aget(p, 0), rt.aget(p, 1), rt.aget(p, 2)) end
 		local x, y, z = game("GetSunPositionX"), self.fSunYPosition, math.max(game("GetSunPositionZ"), 0.25)
 		local ax = rt.static("Math", "atan", y / z)
 		local ay = -rt.static("Math", "atan", x / z)
 		if ax < 0.0 then ax = ax + 360 end
 		if ay < 0.0 then ay = ay + 360 end
-		marker:SetAngle(ax, ay, 0.0)
-		marker:PlaceAtMe(self.ExplosionRef)
-		self.MyActivator = marker:PlaceAtMe(self.ActivatorRef)
-		self.MyActivator:EnableNoWait(false)
+		if marker then
+			marker:SetAngle(ax, ay, 0.0)
+			marker:PlaceAtMe(self.ExplosionRef)
+			self.MyActivator = marker:PlaceAtMe(self.ActivatorRef)
+			end
+		if self.MyActivator then self.MyActivator:EnableNoWait(false) end
 		if self.myMusic then self.myMusic:Add() end
 		self:RegisterForSingleUpdateGameTime(0.85)
 		self.marker = marker
@@ -58,19 +60,21 @@ return function(C)
 			if self.TargetActor ~= self.Player then return recast(self) end
 			if self.bUseLocalNiceWeather then
 				self.CurrentWeatherForm = rt.static("Weather", "GetCurrentWeather")
-				if self.CurrentWeatherForm:GetClassification() == 0 then self.WeatherForm = rt.None end
+				if self.CurrentWeatherForm:GetClassification() == 0 then self.WeatherForm = nil end
 			end
 			if not self.WeatherForm then return self:PlaceExplosionAndRotate() end
 			rt.static("Weather", "ReleaseOverride")
 			self.cast = S.Weather
 			self.cast_t = self.cast_t + 0.25
 		elseif self.cast == S.Weather then
-			self.WeatherForm:SetActive(self.bHoldWeatherUntilEnd, true)
+			if self.WeatherForm then self.WeatherForm:SetActive(self.bHoldWeatherUntilEnd, true) end
 			self:PlaceExplosionAndRotate()
 		elseif self.cast == S.Exploding then
-			self.marker:Disable()
-			self.marker:Delete()
-			self.marker = rt.None
+			if self.marker then
+				self.marker:Disable()
+				self.marker:Delete()
+			end
+			self.marker = nil
 			self.bFunctionRunningExplosion = false
 			recast(self)
 		end
@@ -90,7 +94,7 @@ return function(C)
 		if self.MyActivator then
 			self.MyActivator:Disable()
 			self.MyActivator:Delete()
-			self.MyActivator = rt.None
+			self.MyActivator = nil
 		end
 	end
 

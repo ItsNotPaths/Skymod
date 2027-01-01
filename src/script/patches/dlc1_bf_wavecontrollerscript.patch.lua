@@ -58,7 +58,8 @@ return function(C)
 			return
 		end
 		self.counting = S.Idle
-		self:GetLinkedRef():Activate(self)
+		local ref = self:GetLinkedRef()
+		if ref then ref:Activate(self) end
 	end
 
 	function C:OnTick()

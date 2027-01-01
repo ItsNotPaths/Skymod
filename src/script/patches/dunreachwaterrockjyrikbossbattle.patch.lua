@@ -17,12 +17,12 @@ return function(C)
 
 	local function swap(self, a, b, near)
 		local x, y = self[a], self[b]
-		if x:GetDistance(near) < y:GetDistance(near) then self[a], self[b] = y, x end
+		if near and x:GetDistance(near) < y:GetDistance(near) then self[a], self[b] = y, x end
 	end
 
 	local steps = {}
 	steps[S.Disable] = function(self)
-		self:GetActorRef():Disable(false)
+		self:TryToDisable()
 		self.teleT = self.teleT + 2.0
 		return S.Move
 	end
@@ -39,22 +39,23 @@ return function(C)
 		swap(self, "Position3", "Position5", actor)
 		swap(self, "Position4", "Position5", actor)
 		local spot = rt.static("Utility", "RandomInt", 1, 4)
-		if spot == 1 then actor:MoveTo(self.Position1)
-		elseif spot == 2 then actor:MoveTo(self.Position2)
-		elseif spot == 3 then actor:MoveTo(self.Position3)
-		else actor:MoveTo(self.Position4) end
-		actor:PlaceAtMe(self.SummonFX)
+		if actor then
+			actor:MoveTo(self["Position" .. spot])
+			actor:PlaceAtMe(self.SummonFX)
+		end
 		self.teleT = self.teleT + 1.0
 		return S.Finish
 	end
 	steps[S.Finish] = function(self)
 		local actor = self:GetActorRef()
-		actor:SetAV("Variable06", 0.0)
-		actor:Enable(true)
-		actor:SetGhost(false)
-		actor:SetAlpha(0.5, true)
-		actor:EvaluatePackage()
-		actor:StartCombat(rt.static("Game", "GetPlayer"))
+		if actor then
+			actor:SetAV("Variable06", 0.0)
+			actor:Enable(true)
+			actor:SetGhost(false)
+			actor:SetAlpha(0.5, true)
+			actor:EvaluatePackage()
+			actor:StartCombat(rt.static("Game", "GetPlayer"))
+		end
 		self.teleportongoing = false
 		return S.Idle
 	end
@@ -64,10 +65,12 @@ return function(C)
 		if not self.battleactive then return end -- Papyrus locks and unlocks with nothing in between
 		self.teleportongoing = true
 		local actor = self:GetActorRef()
-		actor:SetAV("Variable06", 1.0)
-		actor:EvaluatePackage()
-		actor:SetGhost(true)
-		actor:PlaceAtMe(self.BanishFX)
+		if actor then
+			actor:SetAV("Variable06", 1.0)
+			actor:EvaluatePackage()
+			actor:SetGhost(true)
+			actor:PlaceAtMe(self.BanishFX)
+		end
 		self.teleStage = S.Disable
 		self.teleT = 0.1
 	end

@@ -47,11 +47,11 @@ return function(C)
 	function C:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self then return end
 		if self.fire == S.Start and asEventName == self.startDamage then
-			self.hitBase:GotoState("CanHit")
+			if self.hitBase then self.hitBase:GotoState("CanHit") end
 			self.finishedPlaying = true
 			self.fire = S.Stop
 		elseif self.fire == S.Stop and asEventName == self.stopDamage then
-			self.hitBase:GotoState("CannotHit")
+			if self.hitBase then self.hitBase:GotoState("CannotHit") end
 			self.fire = S.Done
 		elseif self.fire == S.Done and asEventName == "done" then
 			if self.Loop then self:ResetLimiter() end

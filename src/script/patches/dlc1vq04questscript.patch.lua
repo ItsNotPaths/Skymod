@@ -24,7 +24,7 @@ return function(C)
 		self.pDLC1VQ04PortalAreaEffectTriggerRef:Disable()
 		self.MM.IsWillingToWait = false
 		self.MM:EngageFollowBehavior(false)
-		self.pDLC1VQ04RNPCAlias:GetActorRef():EvaluatePackage()
+		self.pDLC1VQ04RNPCAlias:TryToEvaluatePackage()
 		rt.static("Game", "EnablePlayerControls")
 		self:SetObjectiveCompleted(100, true)
 		self:SetObjectiveDisplayed(120, true)
