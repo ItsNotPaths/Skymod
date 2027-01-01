@@ -10,6 +10,7 @@ import "../../src/combat"
 import "../../src/formats/esm"
 import "../../src/formid"
 import "../../src/gamedb"
+import ink "../../src/inklib/bindings"
 import "../../src/script"
 import slua "../../src/script/lua"
 import "../../src/worldstate"
@@ -115,7 +116,8 @@ LIFECYCLE :: `return {
 }`
 
 @(private = "file")
-BURN :: `{"verb": "define", "kind": "magic_effect", "id": "burn", "behavior": "Test/Burn", "tags": ["magic.fire"]}`
+BURN :: `{"verb": "define", "kind": "magic_effect", "id": "burn", "tags": ["magic.fire"]},
+	{"verb": "define", "kind": "effect_behavior", "id": "burn_lua", "magic_effect": "burn", "behavior": "Test/Burn"}`
 
 // ── modules and lifecycle ────────────────────────────────────────────────────
 
@@ -130,7 +132,7 @@ test_behaviors_lifecycle :: proc(t: ^testing.T) {
 	testing.expect(t, hooks.on_hit == 0 && hooks.on_cast == 0, "an absent callback is unset")
 	load_records(t, &b.vm, BURN)
 	def := b.ws.content.effect_defs[formid.lua_form("magic_effect", "burn")]
-	testing.expect(t, def.hooks.on_tick > 0 && def.behavior == "Test/Burn", "the callbacks sit on the definition")
+	testing.expect(t, len(def.behaviors) == 1 && def.behaviors[0].hooks.on_tick > 0, "the callbacks sit on the definition")
 
 	run(t, &b, `assert(world.start_effect("burn", target, caster, { magnitude = 101, duration = 9 }) == nil, "on_land blocks it")`)
 	testing.expect_value(t, len(b.ws.effects), 0)
@@ -165,6 +167,87 @@ test_behaviors_dispel_and_inactive :: proc(t: ^testing.T) {
 	tick(&b, 2)
 	expect_log(t, &b, "tick;finish;")
 	testing.expect_value(t, len(b.ws.effects), 0)
+}
+
+// Two mods that do not know of each other attach a behavior each to one effect: no conflict, and both run,
+// in load order, on the same m and d. Either one can stop the landing.
+@(test)
+test_behaviors_from_two_mods :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, "skymod_behaviors_two_mods")
+	defer bench_destroy(&b)
+	for name in ([]string{"spark", "smoke"}) {
+		slua.register_behavior(&b.vm, name, fmt.tprintf(`local function note(event)
+				return function(fx)
+					assert(fx.behavior == "burn_%s", fx.behavior)
+					log = log .. "%s." .. event .. ";"
+				end
+			end
+			return {{
+				on_land = function(fx)
+					note("land")(fx)
+					fx.m.add = fx.m.add + 5
+					return fx.m.value <= fx.params.most
+				end,
+				on_start = note("start"), on_tick = note("tick"), on_finish = note("finish"),
+			}}`, name, name))
+	}
+
+	set_records(t, &b.ws, `{"verb": "define", "kind": "magic_effect", "id": "burn"}`)
+	state := b.ws.content.records
+	for mod in ([][2]string{
+		{"sparks", `{"masters": ["m0"], "records": [{"verb": "define", "kind": "effect_behavior", "id": "burn_spark", "magic_effect": "burn", "behavior": "spark", "params": [{"name": "most", "integer": 200}]}]}`},
+		{"smokes", `{"masters": ["m0"], "records": [{"verb": "define", "kind": "effect_behavior", "id": "burn_smoke", "magic_effect": "burn", "behavior": "smoke", "params": [{"name": "most", "integer": 100}]}]}`},
+	}) {
+		testing.expect_value(t, ink.add_mod(state, mod[0], mod[1]), ink.Result.Done)
+	}
+	testing.expect_value(t, ink.merge(state), ink.Result.Done)
+	conflicts, problems: u32
+	ink.conflict_count(state, &conflicts)
+	ink.problem_count(state, &problems)
+	testing.expect(t, conflicts == 0 && problems == 0, "the two mods do not conflict")
+	worldstate.load_magic(&b.ws, &b.db)
+	slua.bind_effect_behaviors(&b.vm)
+
+	for stopped in ([]struct {magnitude: int, log: string}{{201, "spark.land;"}, {101, "spark.land;smoke.land;"}}) {
+		run(t, &b, fmt.tprintf(`log = ""; assert(world.start_effect("burn", target, caster, {{ magnitude = %d, duration = 2 }}) == nil)`, stopped.magnitude))
+		expect_log(t, &b, stopped.log)
+	}
+	run(t, &b, `log = ""; world.start_effect("burn", target, caster, { magnitude = 10, duration = 2 })`)
+	testing.expect_value(t, only_effect(t, &b).magnitude, 20)
+	tick(&b, 3)
+	expect_log(t, &b, "spark.land;smoke.land;spark.start;smoke.start;spark.tick;smoke.tick;spark.finish;smoke.finish;")
+}
+
+// One module serves many effect_behavior records: each call gets the params of its own record.
+@(test)
+test_behaviors_params :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, "skymod_behaviors_params")
+	defer bench_destroy(&b)
+	slua.register_behavior(&b.vm, "shared", `
+		local function keep(event) return function(fx) got[event .. " " .. fx.behavior] = fx.params end end
+		return { on_land = keep("land"), on_hit = keep("hit"), on_start = keep("start"), on_tick = keep("tick"), on_finish = keep("finish") }`)
+	load_records(t, &b.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "burn"},
+		{"verb": "define", "kind": "effect_behavior", "id": "full", "magic_effect": "burn", "behavior": "shared", "params": [
+			{"name": "label", "text": "hot"}, {"name": "count", "integer": 7}, {"name": "scale", "decimal": 2}, {"name": "off", "boolean": false},
+			{"name": "effect", "ref": "burn"}, {"name": "bones", "list": ["head", "hand"]}, {"name": "unset"}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "other", "magic_effect": "burn", "behavior": "shared", "params": [{"name": "label", "text": "cold"}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "bare", "magic_effect": "burn", "behavior": "shared"}`)
+	run(t, &b, `got = {}; world.start_effect("burn", target, caster, { duration = 2 })`)
+	tick(&b, 3)
+	run(t, &b, `for _, event in ipairs({ "land", "hit", "start", "tick", "finish" }) do
+			local p = got[event .. " full"]
+			assert(p.label == "hot" and p.off == false and p.unset == nil)
+			assert(p.count == 7 and math.type(p.count) == "integer")
+			assert(p.scale == 2 and math.type(p.scale) == "float")
+			assert(type(p.effect) == "userdata" and rawequal(p.effect, world.ref("burn")))
+			assert(#p.bones == 2 and p.bones[0] == "head" and p.bones[1] == "hand")
+			local other = got[event .. " other"]
+			assert(other.label == "cold" and other.count == nil)
+			assert(next(got[event .. " bare"]) == nil)
+		end`)
 }
 
 // Modules load from nested folders by lower-case ID; a later mod's file wins, unless it is broken.
@@ -433,8 +516,10 @@ test_behaviors_beside_papyrus :: proc(t: ^testing.T) {
 	with_quest(&b, "Papyrus")
 	b.db.form_scripts[formid.lua_form("magic_effect", "both")] = {scripts = []esm.Script_Attach{{name = "Papyrus"}}}
 	set_records(t, &b.ws, `
-		{"verb": "define", "kind": "magic_effect", "id": "both", "behavior": "both", "tags": ["magic.fire"]},
-		{"verb": "define", "kind": "magic_effect", "id": "marks", "behavior": "marks"}`)
+		{"verb": "define", "kind": "magic_effect", "id": "both", "tags": ["magic.fire"]},
+		{"verb": "define", "kind": "effect_behavior", "id": "both_lua", "magic_effect": "both", "behavior": "both"},
+		{"verb": "define", "kind": "magic_effect", "id": "marks"},
+		{"verb": "define", "kind": "effect_behavior", "id": "marks_lua", "magic_effect": "marks", "behavior": "marks"}`)
 	slua.start_game(&b.vm, &b.db)
 	run(t, &b, `assert(rt.instances_of(ref(0x900)).papyrus.vars["::count_var"] == 5, "the class ran OnInit")`)
 
@@ -463,8 +548,10 @@ test_behaviors_budget :: proc(t: ^testing.T) {
 	})
 	defer bench_destroy(&b)
 	load_records(t, &b.vm, `
-		{"verb": "define", "kind": "magic_effect", "id": "stuck", "behavior": "stuck"},
-		{"verb": "define", "kind": "magic_effect", "id": "broken", "behavior": "broken"}`)
+		{"verb": "define", "kind": "magic_effect", "id": "stuck"},
+		{"verb": "define", "kind": "effect_behavior", "id": "stuck_lua", "magic_effect": "stuck", "behavior": "stuck"},
+		{"verb": "define", "kind": "magic_effect", "id": "broken"},
+		{"verb": "define", "kind": "effect_behavior", "id": "broken_lua", "magic_effect": "broken", "behavior": "broken"}`)
 	run(t, &b, `world.hook("Stuck", { magichit = function() while true do end end })
 		assert(world.start_effect("stuck", target, caster, { duration = 2 }), "a stuck landing does not stop the effect")
 		world.start_effect("broken", target, caster, { duration = 2 })`)
@@ -484,9 +571,11 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 	{
 		context.allocator = mem.tracking_allocator(&track)
 		b: Bench
-		bench_init(t, &b, "skymod_behaviors_leaks", {{"behaviors/a/b.lua", `return {}`}})
+		bench_init(t, &b, "skymod_behaviors_leaks", {{"behaviors/a/b.lua", `return { on_land = function(fx) assert(fx.params.label == "hot") end, on_tick = function() end }`}})
 		defer bench_destroy(&b)
-		set_records(t, &b.ws, BURN)
+		set_records(t, &b.ws, BURN + `,
+			{"verb": "define", "kind": "effect_behavior", "id": "burn_more", "magic_effect": "burn", "behavior": "a/b", "params": [
+				{"name": "label", "text": "hot"}, {"name": "effect", "ref": "burn"}, {"name": "bones", "list": ["head", "hand"]}]}`)
 		cycle :: proc(t: ^testing.T, b: ^Bench) {
 			slua.register_behavior(&b.vm, "test/burn", LIFECYCLE)
 			worldstate.load_magic(&b.ws, &b.db)
@@ -508,7 +597,6 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 		pinned := lua.rawlen(b.vm.L, lua.REGISTRYINDEX)
 		for _ in 0 ..< 20 {cycle(t, &b)}
 		testing.expect_value(t, lua.rawlen(b.vm.L, lua.REGISTRYINDEX), pinned)
-		slua.resolve_behavior(&b.vm, "a/b")
 
 		run(t, &b, `world.start_effect("burn", target, caster, { magnitude = 10 })`)
 		tick(&b)

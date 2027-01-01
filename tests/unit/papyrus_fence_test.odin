@@ -49,7 +49,8 @@ run :: proc(t: ^testing.T, b: ^Bench, src: string, loc := #caller_location) {
 }
 
 @(private = "file")
-BURN :: `{"verb": "define", "kind": "magic_effect", "id": "burn", "behavior": "burn", "tags": ["magic.fire"]}`
+BURN :: `{"verb": "define", "kind": "magic_effect", "id": "burn", "tags": ["magic.fire"]},
+	{"verb": "define", "kind": "effect_behavior", "id": "burn_lua", "magic_effect": "burn", "behavior": "burn"}`
 
 @(private = "file")
 BURN_LUA :: `return {

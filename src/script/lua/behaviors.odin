@@ -349,23 +349,24 @@ set_num :: proc(L: ^lua.State, t: c.int, key: cstring, v: f32) {
 
 // ── effects ──────────────────────────────────────────────────────────────────
 
-// bind_effect_behaviors pins on every effect definition the callbacks of the module its `behavior` names.
-// Each definition owns its handles.
+// bind_effect_behaviors pins on every effect's behaviors the callbacks of the modules they name. Each
+// behavior owns its handles.
 bind_effect_behaviors :: proc(vm: ^VM) {
 	ws := vm.ctx.ws
 	for _, &d in ws.content.effect_defs {
 		worldstate.unpin_effect_hooks(&ws.hooks, &d)
-		if d.behavior == "" {continue}
-		module, ok := resolve_behavior(vm, d.behavior)
-		if !ok {
-			log.warnf("effect %s: no behavior %q", d.name, d.behavior)
-			continue
-		}
-		d.hooks = module.effect
-		for &fn in cast(^[size_of(d.hooks) / size_of(Script_Fn)]Script_Fn)&d.hooks {
-			if fn == 0 {continue}
-			push_pinned(vm.L, fn)
-			fn = pin(vm.L)
+		for &b in d.behaviors {
+			module, ok := resolve_behavior(vm, b.module)
+			if !ok {
+				log.warnf("effect %s: %s: no behavior %q", d.name, b.id, b.module)
+				continue
+			}
+			b.hooks = module.effect
+			for &fn in cast(^[size_of(b.hooks) / size_of(Script_Fn)]Script_Fn)&b.hooks {
+				if fn == 0 {continue}
+				push_pinned(vm.L, fn)
+				fn = pin(vm.L)
+			}
 		}
 	}
 }
@@ -377,7 +378,12 @@ behaving :: proc(vm: ^VM) -> []script.Form_ID {
 	out := make([dynamic]script.Form_ID, context.temp_allocator)
 	for h, e in ws.effects {
 		d, _ := ws.content.effect_defs[e.effect]
-		if d.hooks.on_start != 0 || d.hooks.on_tick != 0 || d.hooks.on_finish != 0 {append(&out, h)}
+		for b in d.behaviors {
+			if b.hooks.on_start != 0 || b.hooks.on_tick != 0 || b.hooks.on_finish != 0 {
+				append(&out, h)
+				break
+			}
+		}
 	}
 	slice.sort(out[:])
 	return out[:]
@@ -390,7 +396,9 @@ start_behaviors :: proc(vm: ^VM, handles: []script.Form_ID) {
 		e := &vm.ctx.ws.effects[h]
 		if e.phase != .Landed {continue}
 		e.phase = .Started
-		run_effect_fn(vm, h, "on_start", vm.ctx.ws.content.effect_defs[e.effect].hooks.on_start)
+		for &b in vm.ctx.ws.content.effect_defs[e.effect].behaviors {
+			run_effect_fn(vm, h, &b, "on_start", b.hooks.on_start)
+		}
 	}
 }
 
@@ -400,28 +408,28 @@ start_behaviors :: proc(vm: ^VM, handles: []script.Form_ID) {
 tick_behaviors :: proc(vm: ^VM, handles: []script.Form_ID, dt: f32) {
 	for h in handles {
 		e := &vm.ctx.ws.effects[h]
-		hooks := vm.ctx.ws.content.effect_defs[e.effect].hooks
+		behaviors := vm.ctx.ws.content.effect_defs[e.effect].behaviors
 		switch {
 		case e.ended && e.phase != .Finished:
 			e.phase = .Finished
-			run_effect_fn(vm, h, "on_finish", hooks.on_finish)
+			for &b in behaviors {run_effect_fn(vm, h, &b, "on_finish", b.hooks.on_finish)}
 		case !e.ended && !e.inactive:
-			run_effect_fn(vm, h, "on_tick", hooks.on_tick, dt)
+			for &b in behaviors {run_effect_fn(vm, h, &b, "on_tick", b.hooks.on_tick, dt)}
 		}
 	}
 }
 
-// run_effect_fn calls an effect's callback with fx = { handle, effect, spell, target, caster, m, d,
-// elapsed, state }, then `args`. A table the callback puts in fx.state replaces the kept one.
+// run_effect_fn calls a behavior's callback with fx = { handle, effect, spell, target, caster, m, d,
+// elapsed, behavior, params, state }, then `args`. A table the callback puts in fx.state replaces the kept one.
 @(private = "file")
-run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, name: string, fn: Script_Fn, args: ..f32) {
+run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, b: ^worldstate.Effect_Behavior, name: string, fn: Script_Fn, args: ..f32) {
 	if fn == 0 {return}
 	L := vm.L
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
 	e := vm.ctx.ws.effects[h]
-	lua.createtable(L, 0, 9)
+	lua.createtable(L, 0, 11)
 	fx := lua.gettop(L)
 	set_ref(L, fx, "handle", h)
 	set_ref(L, fx, "effect", e.effect)
@@ -431,13 +439,14 @@ run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, name: string, fn: Script_Fn, a
 	set_num(L, fx, "m", e.magnitude)
 	set_num(L, fx, "d", e.duration)
 	set_num(L, fx, "elapsed", e.elapsed)
+	set_behavior(L, fx, b)
 	push_fx_state(vm, h)
 	lua.setfield(L, fx, "state")
 
 	push_pinned(L, fn)
 	lua.pushvalue(L, fx)
 	for a in args {lua.pushnumber(L, lua.Number(a))}
-	call_fn(vm, effect_label(vm, e.effect, name), c.int(1 + len(args)))
+	call_fn(vm, effect_label(vm, e.effect, b, name), c.int(1 + len(args)))
 
 	if ref, ok := vm.fx_states[h]; ok && lua.getfield(L, fx, "state") == i32(lua.TTABLE) {
 		lua.rawseti(L, lua.REGISTRYINDEX, lua.Integer(ref))
@@ -445,9 +454,27 @@ run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, name: string, fn: Script_Fn, a
 }
 
 @(private)
-effect_label :: proc(vm: ^VM, effect: script.Form_ID, callback: string) -> string {
+effect_label :: proc(vm: ^VM, effect: script.Form_ID, b: ^worldstate.Effect_Behavior, callback: string) -> string {
 	d, _ := vm.ctx.ws.content.effect_defs[effect]
-	return strings.concatenate({"effect ", d.name, " ", callback}, context.temp_allocator)
+	return strings.concatenate({"effect ", d.name, " ", b.id, " ", callback}, context.temp_allocator)
+}
+
+// set_behavior puts `b`'s id and params in the fx table at `fx`.
+@(private)
+set_behavior :: proc(L: ^lua.State, fx: c.int, b: ^worldstate.Effect_Behavior) {
+	lua.pushstring(L, strings.clone_to_cstring(b.id, context.temp_allocator))
+	lua.setfield(L, fx, "behavior")
+	push_params(L, b.params)
+	lua.setfield(L, fx, "params")
+}
+
+@(private = "file")
+push_params :: proc(L: ^lua.State, params: []worldstate.Behavior_Param) {
+	lua.createtable(L, 0, c.int(len(params)))
+	for p in params {
+		push_saved_value(L, p.value)
+		lua.setfield(L, -2, strings.clone_to_cstring(p.name, context.temp_allocator))
+	}
 }
 
 // ── fx.state ─────────────────────────────────────────────────────────────────

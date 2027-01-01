@@ -9,6 +9,7 @@ package worldstate
 import "core:log"
 import "core:math"
 import "core:reflect"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "../formats/esm"
@@ -113,7 +114,6 @@ load_effect :: proc(l: Loader, r: ^ink.Record) {
 		name       = strings.clone(ink.record_id(r)),
 		resist     = strings.clone(ink.as_text(ink.get(r, "resist_value"))),
 		nostack    = strings.clone(ink.as_text(ink.get(r, "nostack"))),
-		behavior   = strings.clone(ink.as_text(ink.get(r, "behavior"))),
 		taper      = ink.as_number(ink.get(r, "taper_duration")),
 		level_cap  = ink.as_bool(ink.get(r, "level_cap")),
 		conditions = compile(l, r, ink.get(r, "conditions")),
@@ -127,6 +127,15 @@ load_effect :: proc(l: Loader, r: ^ink.Record) {
 	for v, i in mods {
 		d.mods[i] = read_stat_mod(v)
 		d.taper = max(d.taper, d.mods[i].taper_duration)
+	}
+	children := ink.children(r, "effect_behavior")
+	d.behaviors = make([]Effect_Behavior, len(children))
+	for c, i in children {
+		d.behaviors[i] = {
+			id     = strings.clone(ink.record_id(c)),
+			module = strings.clone(ink.as_text(ink.get(c, "behavior"))),
+			params = read_behavior_params(l, c),
+		}
 	}
 	immune := make([dynamic]string, context.temp_allocator)
 	for v in ink.items(ink.get(r, "immune")) {append(&immune, ink.as_text(v))}
@@ -154,6 +163,38 @@ read_stat_mod :: proc(v: ^ink.Value) -> (m: Stat_Mod) {
 	case "capacity": m.knob = .Capacity
 	}
 	return
+}
+
+@(private = "file")
+read_behavior_params :: proc(l: Loader, r: ^ink.Record) -> []Behavior_Param {
+	params := make([dynamic]Behavior_Param, context.temp_allocator)
+	for v in ink.items(ink.get(r, "params")) {
+		name := ink.as_text(ink.get(v, "name"))
+		value := read_param_value(l, r, v)
+		if value == nil {
+			log.warnf("records: %s: param %q has no value", ink.record_id(r), name)
+			continue
+		}
+		append(&params, Behavior_Param{strings.clone(name), value})
+	}
+	return slice.clone(params[:])
+}
+
+// read_param_value is the first value field that is set; nil when none is. The caller owns it.
+@(private = "file")
+read_param_value :: proc(l: Loader, r: ^ink.Record, v: ^ink.Value) -> Script_Value {
+	if x := ink.get(v, "text"); x != nil {return strings.clone(ink.as_text(x))}
+	if x := ink.get(v, "integer"); x != nil {return i32(ink.as_int(x))}
+	if x := ink.get(v, "decimal"); x != nil {return ink.as_number(x)}
+	if x := ink.get(v, "boolean"); x != nil {return ink.as_bool(x)}
+	if x := ink.get(v, "ref"); x != nil {return link(l, r, x, "")}
+	if x := ink.get(v, "list"); x != nil {
+		items := ink.items(x)
+		list := make([]Script_Value, len(items))
+		for item, i in items {list[i] = strings.clone(ink.as_text(item))}
+		return list
+	}
+	return nil
 }
 
 // ── what applies them ────────────────────────────────────────────────────────

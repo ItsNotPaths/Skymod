@@ -23,8 +23,21 @@ Effect_Def :: struct {
 	immune:      []string, // owned: a target with one of these tags stops it
 	dispels:     []string, // owned: the tags it dispels as it lands
 	conditions:  Expr, // what lets it land: the subject is the one hit, the target its caster
-	behavior:    string, // owned: its Lua behavior module's ID; "" none
-	hooks:       Effect_Hooks, // the VM pins them from `behavior`; unpinned with the definition
+	behaviors:   []Effect_Behavior, // owned: they run in this order
+}
+
+// Effect_Behavior is one Lua behavior attached to an effect (an effect_behavior record).
+Effect_Behavior :: struct {
+	id:     string, // owned: its inklib id
+	module: string, // owned: its Lua behavior module's ID
+	params: []Behavior_Param, // owned
+	hooks:  Effect_Hooks, // the VM pins them from `module`; unpinned with the definition
+}
+
+// Behavior_Param is one field of a behavior's fx.params.
+Behavior_Param :: struct {
+	name:  string, // owned
+	value: Script_Value, // owned
 }
 
 // Script_Fn is a Lua function the VM pinned (a luaL_ref handle); 0 = unset.
@@ -99,9 +112,16 @@ land_defined :: proc(ws: ^World_State, db: ^gamedb.DB, def: ^Effect_Def, e: ^Act
 		if has_tag(ws, db, e.target, tag) {return false}
 	}
 	expr_holds(ws, db, def.conditions, {subject = e.target, target = e.caster}) or_return
-	if def.hooks != {} && ws.hooks.own_hit != nil {ws.hooks.own_hit(ws.hooks.data, def, e) or_return}
+	if effect_has_hit_hooks(def^) && ws.hooks.own_hit != nil {ws.hooks.own_hit(ws.hooks.data, def, e) or_return}
 	for tag in def.dispels {dispel_tagged(ws, db, e.target, tag)}
 	return true
+}
+
+effect_has_hit_hooks :: proc(d: Effect_Def) -> bool {
+	for b in d.behaviors {
+		if b.hooks.on_land != 0 || b.hooks.on_hit != 0 {return true}
+	}
+	return false
 }
 
 // effect_resistance is the AV that resists `effect`: its definition's, else its record's; "" none.
@@ -137,12 +157,14 @@ effect_scripts :: proc(db: ^gamedb.DB, effect: Form_ID, allocator := context.tem
 
 // unpin_effect_hooks releases a definition's callbacks.
 unpin_effect_hooks :: proc(hooks: ^Hooks, d: ^Effect_Def) {
-	if hooks != nil && hooks.unpin != nil {
-		for fn in transmute([size_of(Effect_Hooks) / size_of(Script_Fn)]Script_Fn)d.hooks {
-			if fn != 0 {hooks.unpin(hooks.data, fn)}
+	for &b in d.behaviors {
+		if hooks != nil && hooks.unpin != nil {
+			for fn in transmute([size_of(Effect_Hooks) / size_of(Script_Fn)]Script_Fn)b.hooks {
+				if fn != 0 {hooks.unpin(hooks.data, fn)}
+			}
 		}
+		b.hooks = {}
 	}
-	d.hooks = {}
 }
 
 @(private)
@@ -150,7 +172,17 @@ free_effect_def :: proc(hooks: ^Hooks, d: ^Effect_Def) {
 	unpin_effect_hooks(hooks, d)
 	for m in d.mods {delete(m.stat)}
 	delete(d.mods)
-	for s in ([]string{d.name, d.resist, d.nostack, d.behavior}) {delete(s)}
+	for b in d.behaviors {
+		delete(b.id)
+		delete(b.module)
+		for p in b.params {
+			delete(p.name)
+			free_script_value(p.value)
+		}
+		delete(b.params)
+	}
+	delete(d.behaviors)
+	for s in ([]string{d.name, d.resist, d.nostack}) {delete(s)}
 	free_tags(d.immune)
 	free_tags(d.dispels)
 	free_expr(d.conditions)

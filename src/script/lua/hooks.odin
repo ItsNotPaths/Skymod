@@ -25,13 +25,12 @@ run_magic_hit :: proc(data: rawptr, e: ^worldstate.Active_Effect, m, d: ^worldst
 	return true
 }
 
-// run_own_hit is worldstate.Hooks.own_hit: a defined effect's on_land, then its on_hit, run on its m and d.
+// run_own_hit is worldstate.Hooks.own_hit: each behavior of a defined effect runs on_land, then on_hit, on the
+// same m and d.
 @(private)
 run_own_hit :: proc(data: rawptr, def: ^worldstate.Effect_Def, e: ^worldstate.Active_Effect) -> bool {
 	vm := cast(^VM)data
 	L := vm.L
-	own := def.hooks
-	if own.on_land == 0 && own.on_hit == 0 {return true}
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 	m, d := worldstate.hooked(e.magnitude), worldstate.hooked(e.duration)
@@ -41,8 +40,12 @@ run_own_hit :: proc(data: rawptr, def: ^worldstate.Effect_Def, e: ^worldstate.Ac
 	set_num(L, ctx, "elapsed", 0)
 	lua.newtable(L)
 	lua.setfield(L, ctx, "state")
-	if own.on_land != 0 {run_fn(vm, effect_label(vm, e.effect, "on_land"), own.on_land, ctx) or_return}
-	if own.on_hit != 0 {run_fn(vm, effect_label(vm, e.effect, "on_hit"), own.on_hit, ctx) or_return}
+	for &b in def.behaviors {
+		if b.hooks.on_land == 0 && b.hooks.on_hit == 0 {continue}
+		set_behavior(L, ctx, &b)
+		if b.hooks.on_land != 0 {run_fn(vm, effect_label(vm, e.effect, &b, "on_land"), b.hooks.on_land, ctx) or_return}
+		if b.hooks.on_hit != 0 {run_fn(vm, effect_label(vm, e.effect, &b, "on_hit"), b.hooks.on_hit, ctx) or_return}
+	}
 	get_hooked(L, "m", &m)
 	get_hooked(L, "d", &d)
 	e.magnitude, e.duration = worldstate.hooked_value(m), worldstate.hooked_value(d)

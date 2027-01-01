@@ -1665,10 +1665,12 @@ end }`},
 		{"behaviors/sturdy.lua", `return { on_land = function(fx) return fx.target.av.Health.value > 1000 end }`},
 	})
 	defer fixture_destroy(&f)
-	BURN_FIELDS :: `"behavior": "burn", "tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "detrimental": true}]}`
+	BURN_FIELDS :: `"tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "detrimental": true}]}`
 	load_records(t, &f.vm,
-		`{"verb": "define", "kind": "magic_effect", "id": "burn", ` + BURN_FIELDS + `, {"verb": "define", "kind": "magic_effect", "id": "gated", ` + BURN_FIELDS,
-		`{"verb": "patch", "kind": "magic_effect", "id": "gated", "behavior": "sturdy"}`)
+		`{"verb": "define", "kind": "magic_effect", "id": "burn", ` + BURN_FIELDS + `, {"verb": "define", "kind": "magic_effect", "id": "gated", ` + BURN_FIELDS + `,
+		{"verb": "define", "kind": "effect_behavior", "id": "burn_lua", "magic_effect": "burn", "behavior": "burn"},
+		{"verb": "define", "kind": "effect_behavior", "id": "gated_lua", "magic_effect": "gated", "behavior": "burn"}`,
+		`{"verb": "patch", "kind": "effect_behavior", "id": "gated_lua", "behavior": "sturdy"}`)
 
 	SPELL, TARGET, PERK :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700), gamedb.Form_ID(0x950)
 	BURN, GATED := form_of(&f.ws, &f.db, "magic_effect", "burn"), form_of(&f.ws, &f.db, "magic_effect", "gated")
@@ -1758,7 +1760,8 @@ test_spell_record :: proc(t: ^testing.T) {
 	load_records(t, &f.vm, `
 		{"verb": "define", "kind": "magic_effect", "id": "scorch", "tags": ["school.destruction"], "stat_mods": [{"stat": "Health", "detrimental": true}],
 		 "conditions": {"mode": "all", "groups": [{"mode": "all", "items": [{"pred": "GetGlobalValue", "op": ">=", "value": 20, "param1": "gamehour"}]}]}},
-		{"verb": "define", "kind": "magic_effect", "id": "dread", "behavior": "night", "stat_mods": [{"stat": "Confidence", "knob": "capacity", "detrimental": true}]},
+		{"verb": "define", "kind": "magic_effect", "id": "dread", "stat_mods": [{"stat": "Confidence", "knob": "capacity", "detrimental": true}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "dread_lua", "magic_effect": "dread", "behavior": "night"},
 		{"verb": "define", "kind": "spell", "id": "nightfire", "name": "Nightfire", "use": "charged", "cost": 10, "shape": {"form": "projectile", "speed": 2500},
 		 "effects": [{"effect": "scorch", "magnitude": 5}, {"effect": "dread", "magnitude": 2, "duration": 0.5}]}`)
 
@@ -1842,7 +1845,8 @@ return { on_land = function(fx) fx.target:AddItem("Gold001", rt.static("Utility"
 	f.db.form_by_edid["firescroll"] = SCROLL
 	f.db.form_by_edid["gold001"] = formid.GOLD
 	load_records(t, &f.vm, `
-		{"verb": "define", "kind": "magic_effect", "id": "luckygold", "behavior": "luckygold"},
+		{"verb": "define", "kind": "magic_effect", "id": "luckygold"},
+		{"verb": "define", "kind": "effect_behavior", "id": "luckygold_lua", "magic_effect": "luckygold", "behavior": "luckygold"},
 		{"verb": "define", "kind": "magic_effect", "id": "burn", "stat_mods": [{"stat": "Health", "detrimental": true}]},
 		{"verb": "define", "kind": "spell", "id": "firebolt", "use": "charged", "cost": 50, "shape": {"form": "projectile", "speed": 2500}, "effects": [{"effect": "burn", "magnitude": 10}]},
 		{"verb": "define", "kind": "consumable", "id": "mug", "editor_id": "LuckyMug", "use": "inventory", "effects": [{"effect": "luckygold"}]},
@@ -1877,7 +1881,8 @@ test_apply_effect :: proc(t: ^testing.T) {
 	defer fixture_destroy(&f)
 	load_records(t, &f.vm, `
 		{"verb": "define", "kind": "magic_effect", "id": "vampirism", "stat_mods": [{"stat": "FrostResist", "knob": "capacity", "flat": 10, "scale": 10}]},
-		{"verb": "define", "kind": "magic_effect", "id": "broken", "behavior": "broken", "stat_mods": [{"stat": "FrostResist", "knob": "capacity", "flat": 5, "scale": 0}]}`)
+		{"verb": "define", "kind": "magic_effect", "id": "broken", "stat_mods": [{"stat": "FrostResist", "knob": "capacity", "flat": 5, "scale": 0}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "broken_lua", "magic_effect": "broken", "behavior": "broken"}`)
 	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt')`), "rt")
 
 	ACTOR :: gamedb.Form_ID(0x700)
@@ -1938,7 +1943,8 @@ test_landing_hooks :: proc(t: ^testing.T) {
 	fixture_init(t, &f, "skymod_instances_hooks", {{"hooks.lua", HOOKS_LUA}, {"behaviors/scorch.lua", `return { on_land = function(fx) fx.d.set = fx.m.value end }`}})
 	defer fixture_destroy(&f)
 	set_records(t, &f.ws, `
-		{"verb": "define", "kind": "magic_effect", "id": "scorch", "behavior": "scorch", "tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "detrimental": true}]},
+		{"verb": "define", "kind": "magic_effect", "id": "scorch", "tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "detrimental": true}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "scorch_lua", "magic_effect": "scorch", "behavior": "scorch"},
 		{"verb": "define", "kind": "spell", "id": "firebolt", "cost": 20, "effects": [{"effect": "scorch", "magnitude": 5}]},
 		{"verb": "define", "kind": "spell", "id": "doom", "cost": 20, "tags": ["forbidden"], "effects": [{"effect": "scorch", "magnitude": 2000}]}`)
 	QUEST, TARGET, CASTER :: gamedb.Form_ID(0x900), gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
@@ -2079,7 +2085,8 @@ test_stacking_records :: proc(t: ^testing.T) {
 		{"verb": "define", "kind": "magic_effect", "id": "venom", "stack": "add", "stat_mods": [{"stat": "Health", "detrimental": true}]},
 		{"verb": "define", "kind": "magic_effect", "id": "hex", "stack": "keep", "stat_mods": [{"stat": "Magicka", "detrimental": true}]},
 		{"verb": "define", "kind": "magic_effect", "id": "rot", "tags": ["disease.rattles"], "stat_mods": [{"stat": "Stamina", "knob": "capacity", "detrimental": true}]},
-		{"verb": "define", "kind": "magic_effect", "id": "cure", "behavior": "cure"},
+		{"verb": "define", "kind": "magic_effect", "id": "cure"},
+		{"verb": "define", "kind": "effect_behavior", "id": "cure_lua", "magic_effect": "cure", "behavior": "cure"},
 		{"verb": "define", "kind": "magic_effect", "id": "blessingarkay", "nostack": "Blessing", "stat_mods": [{"stat": "Health", "knob": "capacity"}]},
 		{"verb": "define", "kind": "magic_effect", "id": "blessingkyne", "nostack": "Blessing", "stat_mods": [{"stat": "Stamina", "knob": "capacity"}]},
 		{"verb": "define", "kind": "spell", "id": "flames", "effects": [{"effect": "burn", "magnitude": 1, "duration": 9}]},

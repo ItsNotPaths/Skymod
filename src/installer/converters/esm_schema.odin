@@ -86,6 +86,14 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "detrimental", "type": "boolean"},
 		{"name": "recover", "type": "boolean"},
 		{"name": "on_caster", "type": "boolean"}]},
+	{"name": "behavior_param", "fields": [
+		{"name": "name", "type": "text", "required": true},
+		{"name": "text", "type": "text"},
+		{"name": "integer", "type": "integer"},
+		{"name": "decimal", "type": "decimal"},
+		{"name": "boolean", "type": "boolean"},
+		{"name": "ref", "type": "symbol"},
+		{"name": "list", "type": "text", "many": true}]},
 	{"name": "spell_shape", "fields": [
 		{"name": "form", "type": "choice", "choices": ["self", "beam", "spray", "projectile", "aura"], "required": true},
 		{"name": "range", "type": "decimal"},
@@ -413,7 +421,6 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "enchant_art", "type": "symbol"},
 		{"name": "imod", "type": "symbol"},
 		{"name": "stat_mods", "type": "stat_mod", "many": true},
-		{"name": "behavior", "type": "text"},
 		{"name": "stack", "type": "choice", "choices": ["restart", "add", "keep"]},
 		{"name": "nostack", "type": "text"},
 		{"name": "tags", "type": "text", "many": true},
@@ -423,6 +430,9 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "conditions", "type": "condition_expr"},
 		{"name": "scripts", "type": "script_attach", "many": true},
 		{"name": "sounds", "type": "symbol", "many": true}]},
+	{"name": "effect_behavior", "parent": "magic_effect", "ordered": true, "fields": [
+		{"name": "behavior", "type": "text", "required": true},
+		{"name": "params", "type": "behavior_param", "many": true}]},
 	{"name": "spell", "fields": [
 		{"name": "editor_id", "type": "text"},
 		{"name": "name", "type": "text"},

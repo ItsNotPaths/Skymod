@@ -44,8 +44,9 @@ cup_db :: proc() -> (db: gamedb.DB) {
 @(private = "file")
 define_all :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB) {
 	set_records(t, ws, `
-		{"verb": "define", "kind": "magic_effect", "id": "burn", "resist_value": "FireResist", "nostack": "Fire", "behavior": "test/burn",
+		{"verb": "define", "kind": "magic_effect", "id": "burn", "resist_value": "FireResist", "nostack": "Fire",
 		 "tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "scale": 2, "detrimental": true}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "burn_lua", "magic_effect": "burn", "behavior": "test/burn", "params": [{"name": "label", "text": "hot"}]},
 		{"verb": "define", "kind": "spell", "id": "bolt", "name": "Bolt", "shape": {"form": "projectile", "speed": 100}, "tags": ["tier.novice"],
 		 "effects": [{"effect": "burn", "magnitude": 5, "duration": 3}]},
 		{"verb": "define", "kind": "spell", "id": "roar", "use": "power", "shape": {"form": "self"}, "cooldown": "15s", "effects": [{"effect": "burn", "magnitude": 5}]},
@@ -53,8 +54,8 @@ define_all :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB) {
 		{"verb": "define", "kind": "perk", "id": "fierce"},
 		{"verb": "define", "kind": "perk_entry", "id": "fierce_hits", "perk": "fierce", "entry_kind": "entry_point", "entry_point": "mod_attack_damage", "func": "multiply_value", "value": 2}`)
 	worldstate.load_magic(ws, db)
-	effect := form_of(ws, db, "magic_effect", "burn")
-	ws.content.effect_defs[effect] = with_hooks(ws.content.effect_defs[effect])
+	hooks := &ws.content.effect_defs[form_of(ws, db, "magic_effect", "burn")].behaviors[0].hooks
+	hooks.on_land, hooks.on_tick = 3, 7
 
 	worldstate.av_create(ws, "Mana", 10, .Static)
 	testing.expect(t, worldstate.set_formula(ws, .ZoneLevel, "level + 3"), "set a formula")
@@ -63,18 +64,12 @@ define_all :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB) {
 	testing.expect(t, worldstate.set_level_choice(ws, "Mana", changes), "set a level choice")
 	worldstate.seed_spell(ws, RACE, form_of(ws, db, "spell", "bolt"), worldstate.GIVEN)
 	worldstate.set_stolen_mark(ws, CUP, true)
-
-	with_hooks :: proc(d: worldstate.Effect_Def) -> worldstate.Effect_Def {
-		d := d
-		d.hooks.on_land, d.hooks.on_tick = 3, 7
-		return d
-	}
 }
 
 @(private = "file")
 expect_defined :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB, loc := #caller_location) {
 	burn := ws.content.effect_defs[form_of(ws, db, "magic_effect", "burn")]
-	testing.expect(t, burn.name == "burn" && len(burn.mods) == 1 && burn.hooks.on_tick == 7, "the effect", loc = loc)
+	testing.expect(t, burn.name == "burn" && len(burn.mods) == 1 && burn.behaviors[0].hooks.on_tick == 7, "the effect", loc = loc)
 	testing.expect(t, len(ws.content.spell_defs[form_of(ws, db, "spell", "bolt")].entries) == 1, "the spell", loc = loc)
 	testing.expect(t, len(ws.content.power_defs[form_of(ws, db, "spell", "roar")].words) == 1, "the power", loc = loc)
 	testing.expect(t, len(ws.content.perk_defs[form_of(ws, db, "perk", "fierce")].entries) == 1, "the perk", loc = loc)
