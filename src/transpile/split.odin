@@ -82,8 +82,12 @@ find_split :: proc(splits: []Split, state: string, f: ^pex.Function) -> ^Split {
 
 @(private)
 is_wait :: proc(ins: pex.Instruction) -> bool {
-	if ins.op != .CallStatic || !strings.equal_fold(ident_of(arg(ins, 0)), "utility") {return false}
-	name := ident_of(arg(ins, 1))
+	return ins.op == .CallStatic && is_wait_name(ident_of(arg(ins, 0)), ident_of(arg(ins, 1)))
+}
+
+@(private)
+is_wait_name :: proc(class, name: string) -> bool {
+	if !strings.equal_fold(class, "utility") {return false}
 	return strings.equal_fold(name, "wait") || strings.equal_fold(name, "waitmenumode") || strings.equal_fold(name, "waitgametime")
 }
 

@@ -294,15 +294,14 @@ is_temp_local :: proc(f: pex.Function, name: string) -> bool {
 
 @(private)
 is_declared :: proc(f: pex.Function, name: string) -> bool {
-	for l in f.locals {
-		if l.name == name {
-			return true
-		}
-	}
-	for p in f.params {
-		if p.name == name {
-			return true
-		}
-	}
-	return false
+	_, ok := declared_type(f, name)
+	return ok
+}
+
+// declared_type is the type of a local or parameter.
+@(private)
+declared_type :: proc(f: pex.Function, name: string) -> (type: string, ok: bool) {
+	for l in f.locals {if l.name == name {return l.type_name, true}}
+	for p in f.params {if p.name == name {return p.type_name, true}}
+	return "", false
 }

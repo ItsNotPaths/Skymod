@@ -9,7 +9,6 @@ package transpile
 // Tiers built here: T0 (one instruction, one statement; jumps become Lua `goto`) and T1 (the
 // local cleanups that need no control-flow analysis). T2 (temp inlining) and T3 (if/while
 // recovery) are not built — see the doc for the measurements that rank them.
-// (hole transpiler-procedural :tags (arch script) :sev gap) add a Class_Index pre-pass over the PEX hierarchy so engine natives (except overridden ObjectReference.SetOpen), static calls, and ~66 base-script wrappers emit direct procedural world.* calls (~90% of Skyrim SE calls), replace compiler-generated GotoState boilerplate with rt.goto_state, and keep slim rt.call only for the ~10% script-to-script calls.
 
 import "core:strings"
 import "../formats/pex"
@@ -28,6 +27,9 @@ Options :: struct {
 	split:         map[string][dynamic]u32,
 	// tick_rates is each split class's OnTick rate in Hz, script lowercase (tickrates.tsv).
 	tick_rates:    map[string]int,
+	// index lets a call to a native nothing overrides go straight to world.<Class>.<Method>. Nil sends every
+	// call through rt.
+	index:         ^Class_Index,
 }
 
 Stats :: struct {
@@ -44,6 +46,9 @@ Stats :: struct {
 	bare_calls:   int, // T1: calls whose result went to ::NoneVar
 	inlined:      int, // T2: definitions folded into their reader
 	split:        int, // S6: bodies split at their waits
+	direct_calls: int, // world.<Class>.<Method>
+	script_calls: int, // rt.call, rt.static and rt.parent
+	goto_states:  int, // rt.goto_state in place of a call to GotoState
 }
 
 // transpile renders one parsed script as a Lua chunk. The returned string is owned by the
@@ -89,7 +94,9 @@ emit_file :: proc(e: ^Emitter, p: ^pex.Pex) {
 	}
 	sbprint(e, "\n")
 	sbprintf(e, "-- pex %d.%d game %d debug %v\n", p.major, p.minor, p.game_id, p.has_debug)
-	sbprintf(e, "local rt = require('%s')\n\n", e.opt.runtime)
+	sbprintf(e, "local rt = require('%s')\n", e.opt.runtime)
+	if e.opt.index != nil {sbprint(e, "local world = require('skymod.world')\n")}
+	sbprint(e, "\n")
 	for &o in p.objects {
 		emit_object(e, &o)
 	}
@@ -244,6 +251,12 @@ emit_function :: proc(e: ^Emitter, obj, state, name: string, f: ^pex.Function) {
 		first = false
 	}
 	sbprint(e, ")\n")
+	if is_generated_goto(f^) {
+		sbprint(e, "\treturn rt.goto_state(self, ")
+		write_mangled(e, f.params[0].name)
+		sbprint(e, ")\nend\n")
+		return
+	}
 	write_locals(e, f)
 	if e.split != nil {
 		emit_split_drop(e, e.split)
@@ -252,6 +265,26 @@ emit_function :: proc(e: ^Emitter, obj, state, name: string, f: ^pex.Function) {
 		emit_body(e, f)
 	}
 	sbprint(e, "end\n")
+}
+
+@(private)
+GOTO_STATE :: "gotostate" // lowercase
+
+// is_generated_goto: `f` is the GotoState the Papyrus compiler writes into every class.
+//
+//   0  CallMethod onEndState self ::NoneVar
+//   1  Assign     ::State newState
+//   2  CallMethod onBeginState self ::NoneVar
+@(private)
+is_generated_goto :: proc(f: pex.Function) -> bool {
+	calls_self :: proc(ins: pex.Instruction, name: string) -> bool {
+		return ins.op == .CallMethod && len(ins.args) == 3 && strings.equal_fold(ident_of(arg(ins, 0)), name) && is_self_value(arg(ins, 1)) && is_nonevar(arg(ins, 2))
+	}
+	if !strings.equal_fold(f.name, GOTO_STATE) || f.is_global || len(f.params) != 1 || len(f.instructions) != 3 {return false}
+	set := f.instructions[1]
+	return calls_self(f.instructions[0], "OnEndState") &&
+		set.op == .Assign && strings.equal_fold(ident_of(arg(set, 0)), "::State") && ident_of(arg(set, 1)) == f.params[0].name &&
+		calls_self(f.instructions[2], "OnBeginState")
 }
 
 // write_locals declares every local up front. That is what keeps a `goto` from ever jumping

@@ -102,6 +102,18 @@ main :: proc() {
 		os.make_directory(outdir)
 	}
 
+	idx: transpile.Class_Index
+	transpile.index_init(&idx)
+	defer transpile.index_destroy(&idx)
+	for j in jobs {
+		p, pok := pex.parse(j.data)
+		defer pex.destroy(&p)
+		if pok {transpile.index_add(&idx, &p)}
+		free_all(context.temp_allocator)
+	}
+	transpile.index_finalize(&idx)
+	opt.index = &idx
+
 	total: Totals
 	for j in jobs {
 		total.files += 1
@@ -144,6 +156,9 @@ accumulate :: proc(t: ^Totals, s: transpile.Stats) {
 	t.bare_calls += s.bare_calls
 	t.inlined += s.inlined
 	t.split += s.split
+	t.direct_calls += s.direct_calls
+	t.script_calls += s.script_calls
+	t.goto_states += s.goto_states
 	t.max_locals = max(t.max_locals, s.max_locals)
 }
 
@@ -162,6 +177,11 @@ report :: proc(t: Totals) {
 	fmt.eprintfln("statements   %d", t.statements)
 	fmt.eprintfln("labels       %d", t.labels)
 	fmt.eprintfln("split        %d bodies", t.split)
+	calls := t.direct_calls + t.script_calls + t.goto_states
+	fmt.eprintfln("calls        %d", calls)
+	fmt.eprintfln("  direct     %d (%.1f%%) to world.<Class>.<Method>", t.direct_calls, pct(t.direct_calls, calls))
+	fmt.eprintfln("  script     %d (%.1f%%) through rt", t.script_calls, pct(t.script_calls, calls))
+	fmt.eprintfln("  goto_state %d (%.1f%%)", t.goto_states, pct(t.goto_states, calls))
 	fmt.eprintfln("max locals   %d (lua 5.4 caps at 200)", t.max_locals)
 	fmt.eprintfln("T1 dropped   %d self-casts", t.dropped_cast)
 	fmt.eprintfln("T1 bare      %d calls to ::NoneVar", t.bare_calls)

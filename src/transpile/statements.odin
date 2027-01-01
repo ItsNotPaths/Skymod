@@ -4,9 +4,11 @@ package transpile
 // definitions folded into their reader.
 //
 // Every engine-facing operation goes through the `rt` table. The transpiler never decides
-// what `rt` does — see the contract table in mydocs/papyrus-transpiler.md.
+// what `rt` does — see the contract table in mydocs/papyrus-transpiler.md. With a Class_Index, a call that
+// can only reach one native goes to `world` instead.
 
-
+import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "../formats/pex"
 
@@ -58,21 +60,17 @@ write_stmt :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 
 	// callmethod <name> <self> <dest> <args...>
 	case .CallMethod:
-		write_member_op(e, ins, "rt.call", arg(ins, 2), 3, idx)
+		write_call_method(e, ins, idx)
 
 	// callstatic <class> <name> <dest> <args...>
 	case .CallStatic:
 		write_call_dest(e, arg(ins, 2))
-		sbprint(e, "rt.static(")
-		write_lua_string(e, ident_of(arg(ins, 0)))
-		sbprint(e, ", ")
-		write_lua_string(e, ident_of(arg(ins, 1)))
-		write_rest(e, ins, 3, idx)
-		sbprint(e, ")")
+		write_call_static(e, ins, idx)
 
 	// callparent <name> <dest> <args...>. The calling class names where the lookup starts: from
 	// the middle of a three-level chain, self's own class would start too low.
 	case .CallParent:
+		e.stats.script_calls += 1
 		write_call_dest(e, arg(ins, 1))
 		sbprint(e, "rt.parent(self, ")
 		write_lua_string(e, e.obj.name)
@@ -196,9 +194,7 @@ write_rhs :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 	case .Cast:
 		sbprint(e, "rt.cast(")
 		write_read(e, arg(ins, 1), idx)
-		sbprint(e, ", ")
-		write_key(e, dest_type(e, arg(ins, 0)))
-		sbprint(e, ")")
+		write_cast_type(e, dest_type(e, arg(ins, 0)))
 	case .ArrayLength:
 		arr := arg(ins, 1)
 		if is_folded(e, arr, idx) {
@@ -222,18 +218,25 @@ write_rhs :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 	}
 }
 
-// dest_type is the declared type of a cast's destination: a local or parameter, else a member
-// of this object. "" for a member only an ancestor declares, whose type this file cannot see.
+// dest_type is the declared type of a name: a local or parameter, else a member. "" for a member only an
+// ancestor declares, when there is no index to see it in.
 @(private)
 dest_type :: proc(e: ^Emitter, v: pex.Value) -> string {
+	if v.kind != .Identifier {return ""}
 	if e.fn != nil {
-		for l in e.fn.locals {if l.name == v.str {return l.type_name}}
-		for p in e.fn.params {if p.name == v.str {return p.type_name}}
+		if type, ok := declared_type(e.fn^, v.str); ok {return type}
 	}
 	for m in e.obj.variables {
 		if strings.equal_fold(m.name, v.str) {return m.type_name}
 	}
-	return ""
+	return e.opt.index != nil ? index_var_type(e.opt.index, e.obj.parent, v.str) : ""
+}
+
+@(private)
+write_cast_type :: proc(e: ^Emitter, type: string) {
+	sbprint(e, ", ")
+	write_key(e, type)
+	sbprint(e, ")")
 }
 
 // write_condition renders a jump's condition. The compiler usually casts to Bool first, but a
@@ -335,14 +338,66 @@ is_folded :: proc(e: ^Emitter, v: pex.Value, at: int) -> bool {
 	return ok
 }
 
-// write_member_op writes rt.call, rt.get or rt.set on a receiver. Papyrus skips the operation when the
-// receiver is None, and the destination gets its type's zero; only `self` needs no test. A nil `dest`
-// is an operation with no result. A folded receiver is evaluated once, into `__r`.
 @(private)
-write_member_op :: proc(e: ^Emitter, ins: pex.Instruction, fn: string, dest: Maybe(pex.Value), rest: int, idx: int) {
+write_call_method :: proc(e: ^Emitter, ins: pex.Instruction, idx: int) {
+	recv, name, dest := arg(ins, 1), ident_of(arg(ins, 0)), arg(ins, 2)
+	on_self := is_self_value(recv)
+	if e.opt.index != nil {
+		if on_self && !e.opt.index.own_goto && len(ins.args) == 4 && strings.equal_fold(name, GOTO_STATE) {
+			e.stats.goto_states += 1
+			write_call_dest(e, dest)
+			write_call(e, "rt.goto_state", {recv, arg(ins, 3)}, idx)
+			return
+		}
+		type := on_self ? e.obj.name : dest_type(e, recv)
+		if call, ok := index_resolve_method(e.opt.index, type, name); ok {
+			e.stats.direct_calls += 1
+			write_member_op(e, ins, call, dest, 3, idx)
+			return
+		}
+	}
+	e.stats.script_calls += 1
+	write_member_op(e, ins, "rt.call", dest, 3, idx)
+}
+
+@(private)
+write_call_static :: proc(e: ^Emitter, ins: pex.Instruction, idx: int) {
+	class, name := ident_of(arg(ins, 0)), ident_of(arg(ins, 1))
+	if e.opt.index != nil {
+		if call, ok := index_resolve_static(e.opt.index, class, name); ok {
+			e.stats.direct_calls += 1
+			args := slice.concatenate([][]pex.Value{ins.args[min(3, len(ins.args)):], call.extra}, context.temp_allocator)
+			cast_result := call.result != "" && !is_nonevar(arg(ins, 2))
+			if cast_result {sbprint(e, "rt.cast(")}
+			write_call(e, fmt.tprintf("world.%s.%s", call.class, call.fn), args, idx)
+			if cast_result {write_cast_type(e, call.result)}
+			return
+		}
+	}
+	e.stats.script_calls += 1
+	sbprint(e, "rt.static(")
+	write_lua_string(e, class)
+	sbprint(e, ", ")
+	write_lua_string(e, name)
+	write_rest(e, ins, 3, idx)
+	sbprint(e, ")")
+}
+
+@(private = "file")
+Member_Op :: union #no_nil {
+	string,
+	Direct_Call,
+}
+
+// write_member_op writes an operation on a receiver: rt.call, rt.get or rt.set, or a direct call. Papyrus
+// skips the operation when the receiver is None, and the destination gets its type's zero; only `self` needs
+// no test. A nil `dest` is an operation with no result. A folded receiver is evaluated once, into `__r`.
+@(private)
+write_member_op :: proc(e: ^Emitter, ins: pex.Instruction, op: Member_Op, dest: Maybe(pex.Value), rest: int, idx: int) {
 	recv := arg(ins, 1)
 	dest, has_dest := dest.?
-	guarded := !(recv.kind == .Identifier && is_self(recv.str))
+	has_value := has_dest && !is_nonevar(dest)
+	guarded := !is_self_value(recv)
 	folded := is_folded(e, recv, idx)
 
 	if folded {
@@ -356,15 +411,29 @@ write_member_op :: proc(e: ^Emitter, ins: pex.Instruction, fn: string, dest: May
 	}
 
 	if has_dest {write_call_dest(e, dest)}
-	sbprint(e, fn)
-	sbprint(e, "(")
-	if folded {sbprint(e, "__r")} else {write_value(e, recv)}
-	sbprint(e, ", ")
-	write_lua_string(e, ident_of(arg(ins, 0)))
-	write_rest(e, ins, rest, idx)
-	sbprint(e, ")")
+	switch target in op {
+	case Direct_Call:
+		cast_result := target.result != "" && has_value
+		if cast_result {sbprint(e, "rt.cast(")}
+		sbprintf(e, "world.%s.%s(", target.class, target.fn)
+		if folded {sbprint(e, "__r")} else {write_value(e, recv)}
+		write_rest(e, ins, rest, idx)
+		for v in target.extra {
+			sbprint(e, ", ")
+			write_value(e, v)
+		}
+		sbprint(e, ")")
+		if cast_result {write_cast_type(e, target.result)}
+	case string:
+		sbprintf(e, "%s(", target)
+		if folded {sbprint(e, "__r")} else {write_value(e, recv)}
+		sbprint(e, ", ")
+		write_lua_string(e, ident_of(arg(ins, 0)))
+		write_rest(e, ins, rest, idx)
+		sbprint(e, ")")
+	}
 
-	if guarded && has_dest && !is_nonevar(dest) {
+	if guarded && has_value {
 		sbprint(e, " else ")
 		write_value(e, dest)
 		sbprint(e, " = ")

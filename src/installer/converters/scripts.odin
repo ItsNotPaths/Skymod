@@ -113,16 +113,27 @@ convert_scripts :: proc(archives: []string, out_dir: string, progress: ^Progress
 		for k in opt.tick_rates {delete(k)}
 		delete(opt.tick_rates)
 	}
+
+	// The first pass reads what the calls of the second need to know about every other script.
+	idx: transpile.Class_Index
+	transpile.index_init(&idx)
+	defer transpile.index_destroy(&idx)
+	for _, src in winner {
+		p, pok := read_pex(&opened[src.arc], src.entry, context.temp_allocator)
+		if pok {transpile.index_add(&idx, &p)}
+		virtual.arena_free_all(&scratch)
+	}
+	transpile.index_finalize(&idx)
+	opt.index = &idx
+
 	progress_step(progress, "Converting scripts", len(winner))
 	for stem, src in winner {
 		progress_note(progress, stem)
 		defer progress_done(progress)
 		defer virtual.arena_free_all(&scratch)
-		a := &opened[src.arc]
-		data, xok := bsa.extract(a, a.entries[src.entry], context.temp_allocator)
-		p, pok := pex.parse(data, context.temp_allocator)
-		if !xok || !pok {
-			log.warnf("scripts: could not parse %s", a.entries[src.entry].path)
+		p, pok := read_pex(&opened[src.arc], src.entry, context.temp_allocator)
+		if !pok {
+			log.warnf("scripts: could not parse %s", opened[src.arc].entries[src.entry].path)
 			st.failed += 1
 			continue
 		}
@@ -170,6 +181,12 @@ rewrite_for :: proc(p: ^pex.Pex, stem: string) -> (data: []u8, found: bool) {
 	for f in variants {rewrite_pins_match(p, f.name, string(f.data), true)}
 	if len(variants) > 0 {log.warnf("scripts: %s: no rewrite matches this game's code; the converted script runs", stem)}
 	return nil, false
+}
+
+@(private = "file")
+read_pex :: proc(a: ^bsa.Archive, entry: int, allocator: runtime.Allocator) -> (p: pex.Pex, ok: bool) {
+	data := bsa.extract(a, a.entries[entry], allocator) or_return
+	return pex.parse(data, allocator)
 }
 
 // script_stem reads an archive path as a script: "scripts\Foo.pex" -> "foo", owned by the caller.

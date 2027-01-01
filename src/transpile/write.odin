@@ -9,9 +9,10 @@ import "core:slice"
 import "core:strings"
 import "../formats/pex"
 
-// Lua keywords. Lua is case-sensitive, so only an exact lowercase match collides.
+// Lua keywords, and the two modules each chunk holds. Lua is case-sensitive, so only an exact match collides.
 @(private)
 RESERVED := [?]string {
+	"rt", "world",
 	"and", "break", "do", "else", "elseif", "end", "false", "for", "function",
 	"goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then",
 	"true", "until", "while",
@@ -57,6 +58,21 @@ write_mangled :: proc(e: ^Emitter, name: string) {
 			c == '_'
 		strings.write_byte(&e.sb, ok ? c : '_')
 	}
+}
+
+// is_lua_name: `s` can stand after a dot as it is.
+@(private)
+is_lua_name :: proc(s: string) -> bool {
+	for c, i in transmute([]u8)s {
+		switch c {
+		case 'a' ..= 'z', 'A' ..= 'Z', '_':
+		case '0' ..= '9':
+			if i == 0 {return false}
+		case:
+			return false
+		}
+	}
+	return s != "" && !slice.contains(RESERVED[:], s)
 }
 
 @(private)
@@ -164,6 +180,9 @@ ident_of :: proc(v: pex.Value) -> string {
 is_self :: proc(name: string) -> bool {
 	return strings.equal_fold(name, "self")
 }
+
+@(private)
+is_self_value :: proc(v: pex.Value) -> bool {return v.kind == .Identifier && is_self(v.str)}
 
 @(private)
 same_ident :: proc(a, b: pex.Value) -> bool {

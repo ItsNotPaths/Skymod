@@ -707,3 +707,281 @@ test_transpile_split_wait :: proc(t: ^testing.T) {
 		pass(5)
 		assert(probe.vars["::done"] == false, "it runs once")`)
 }
+
+// ── calls with a Class_Index ─────────────────────────────────────────────────
+
+// The engine's part of the class tree: two natives, a native that Gate overrides, and wrappers of each kind.
+@(private = "file")
+engine_objects :: proc() -> []pex.Object {
+	objects := make([]pex.Object, 3, context.temp_allocator)
+	functions := make([]pex.Function, 9, context.temp_allocator)
+	copy(functions, []pex.Function{
+		{name = "Disable", is_native = true, params = slice_of(pex.Var{"abFadeOut", "Bool"})},
+		{name = "IsDisabled", is_native = true, return_type = "Bool"},
+		{name = "GetPositionX", is_native = true, return_type = "Float"},
+		{name = "SetOpen", is_native = true, params = slice_of(pex.Var{"abOpen", "Bool"})},
+		{ // Hide(fade) is Disable(fade)
+			name = "Hide", return_type = "None", params = slice_of(pex.Var{"abFade", "Bool"}), locals = slice_of(pex.Var{"::NoneVar", "None"}),
+			instructions = slice_of(pex.Instruction{op = .CallMethod, args = slice_of(id("Disable"), id("self"), id("::NoneVar"), id("abFade"))}),
+		},
+		{ // Vanish() is Hide(false): a wrapper of a wrapper, with a literal argument
+			name = "Vanish", return_type = "None", locals = slice_of(pex.Var{"::NoneVar", "None"}),
+			instructions = slice_of(pex.Instruction{op = .CallMethod, args = slice_of(id("Hide"), id("self"), id("::NoneVar"), pex.Value{kind = .Bool})}),
+		},
+		{ // WholeX() is GetPositionX() as Int
+			name = "WholeX", return_type = "Int", locals = slice_of(pex.Var{"::temp0", "Float"}, pex.Var{"::temp1", "Int"}),
+			instructions = slice_of(
+				pex.Instruction{op = .CallMethod, args = slice_of(id("GetPositionX"), id("self"), id("::temp0"))},
+				pex.Instruction{op = .Cast, args = slice_of(id("::temp1"), id("::temp0"))},
+				pex.Instruction{op = .Return, args = slice_of(id("::temp1"))},
+			),
+		},
+		{ // Toggle(open) is SetOpen(open), which Gate overrides
+			name = "Toggle", return_type = "None", params = slice_of(pex.Var{"abOpen", "Bool"}), locals = slice_of(pex.Var{"::NoneVar", "None"}),
+			instructions = slice_of(pex.Instruction{op = .CallMethod, args = slice_of(id("SetOpen"), id("self"), id("::NoneVar"), id("abOpen"))}),
+		},
+		{ // HideTwice calls twice, so it is no wrapper
+			name = "HideTwice", return_type = "None", locals = slice_of(pex.Var{"::NoneVar", "None"}),
+			instructions = slice_of(
+				pex.Instruction{op = .CallMethod, args = slice_of(id("Disable"), id("self"), id("::NoneVar"), yes)},
+				pex.Instruction{op = .CallMethod, args = slice_of(id("Disable"), id("self"), id("::NoneVar"), yes)},
+			),
+		},
+	})
+	utility := slice_of(
+		pex.Function{name = "RandomInt", is_native = true, is_global = true, return_type = "Int", params = slice_of(pex.Var{"aiMin", "Int"}, pex.Var{"aiMax", "Int"})},
+		pex.Function{ // RollFrom(min) is RandomInt(min, 4) as Float: a static wrapper with an extra arg and result cast
+			name = "RollFrom", is_global = true, return_type = "Float", params = slice_of(pex.Var{"aiMin", "Int"}),
+			locals = slice_of(pex.Var{"::temp0", "Int"}, pex.Var{"::temp1", "Float"}),
+			instructions = slice_of(
+				pex.Instruction{op = .CallStatic, args = slice_of(id("Utility"), id("RandomInt"), id("::temp0"), id("aiMin"), num(4))},
+				pex.Instruction{op = .Cast, args = slice_of(id("::temp1"), id("::temp0"))},
+				pex.Instruction{op = .Return, args = slice_of(id("::temp1"))},
+			),
+		},
+		pex.Function{name = "Wait", is_native = true, is_global = true, params = slice_of(pex.Var{"afSeconds", "Float"})},
+	)
+	gate := slice_of(
+		pex.Function{
+			name = "SetOpen", return_type = "None", params = slice_of(pex.Var{"abOpen", "Bool"}),
+			instructions = slice_of(pex.Instruction{op = .Assign, args = slice_of(id("::opened"), id("abOpen"))}),
+		},
+		pex.Function{ // GateHide() is Disable(false), on a non-engine script so a patch can still edit it
+			name = "GateHide", return_type = "None", locals = slice_of(pex.Var{"::NoneVar", "None"}),
+			instructions = slice_of(pex.Instruction{op = .CallMethod, args = slice_of(id("Disable"), id("self"), id("::NoneVar"), pex.Value{kind = .Bool})}),
+		},
+	)
+	objects[0] = {name = "ObjectReference", states = slice_of(pex.State{functions = functions})}
+	objects[1] = {name = "Utility", states = slice_of(pex.State{functions = utility})}
+	objects[2] = {
+		name = "Gate", parent = "ObjectReference", states = slice_of(pex.State{functions = gate}),
+		variables = slice_of(pex.Variable{name = "::opened", type_name = "Bool"}, pex.Variable{name = "::target", type_name = "ObjectReference"}),
+	}
+	return objects
+}
+
+@(private = "file")
+slice_of :: proc(items: ..$T) -> []T {
+	out := make([]T, len(items), context.temp_allocator)
+	copy(out, items)
+	return out
+}
+
+// transpile_indexed renders the engine classes and `probe`, each as its own chunk over one index.
+@(private = "file")
+transpile_indexed :: proc(probe: pex.Object) -> (src, probe_src: string, stats: transpile.Stats) {
+	files: [4]pex.Pex
+	for o, i in engine_objects() {files[i].objects = slice_of(o)}
+	files[3].objects = slice_of(probe)
+
+	idx: transpile.Class_Index
+	transpile.index_init(&idx)
+	defer transpile.index_destroy(&idx)
+	for &p in files {transpile.index_add(&idx, &p)}
+	transpile.index_finalize(&idx)
+
+	chunks: [4]string
+	for &p, i in files {
+		chunks[i], stats = transpile.transpile(&p, {index = &idx}, context.temp_allocator)
+		chunks[i] = strings.concatenate({"do local function file()\n", chunks[i], "end file() end\n"}, context.temp_allocator)
+	}
+	return strings.concatenate(chunks[:], context.temp_allocator), chunks[3], stats
+}
+
+@(private = "file")
+expect_source :: proc(t: ^testing.T, src: string, wants: ..string, loc := #caller_location) {
+	for want in wants {testing.expectf(t, strings.contains(src, want), "missing %q in:\n%s", want, src, loc = loc)}
+}
+
+// A call that can only reach one native goes straight to it, through the engine's own wrappers; the receiver's
+// None test stays, and the type of a member that only a parent declares is known.
+@(test)
+test_transpile_direct_calls :: proc(t: ^testing.T) {
+	refs := slice_of(pex.Var{"r", "ObjectReference"})
+	none := slice_of(pex.Var{"::temp0", "Bool"}, pex.Var{"::NoneVar", "None"})
+	src, probe_src, stats := transpile_indexed({
+		name = "Probe", parent = "Gate",
+		states = slice_of(pex.State{functions = slice_of(
+			pex.Function{name = "Off", params = refs, locals = none, instructions = slice_of(
+				pex.Instruction{op = .CallMethod, args = slice_of(id("disable"), id("r"), id("::NoneVar"), pex.Value{kind = .Bool})},
+				pex.Instruction{op = .CallMethod, args = slice_of(id("IsDisabled"), id("r"), id("::temp0"))},
+				pex.Instruction{op = .Return, args = slice_of(id("::temp0"))},
+			)},
+			pex.Function{name = "VanishTarget", locals = none, instructions = slice_of(
+				pex.Instruction{op = .CallMethod, args = slice_of(id("Vanish"), id("::target"), id("::NoneVar"))},
+			)},
+			pex.Function{name = "HideSelf", locals = none, instructions = slice_of(
+				pex.Instruction{op = .CallMethod, args = slice_of(id("Hide"), id("self"), id("::NoneVar"), yes)},
+				pex.Instruction{op = .CallMethod, args = slice_of(id("IsDisabled"), id("self"), id("::temp0"))},
+				pex.Instruction{op = .Return, args = slice_of(id("::temp0"))},
+			)},
+			pex.Function{name = "XOf", params = refs, locals = slice_of(pex.Var{"::temp0", "Int"}), instructions = slice_of(
+				pex.Instruction{op = .CallMethod, args = slice_of(id("WholeX"), id("r"), id("::temp0"))},
+				pex.Instruction{op = .Return, args = slice_of(id("::temp0"))},
+			)},
+			pex.Function{name = "Roll", locals = slice_of(pex.Var{"::temp0", "Int"}), instructions = slice_of(
+				pex.Instruction{op = .CallStatic, args = slice_of(id("utility"), id("randomint"), id("::temp0"), num(4), num(4))},
+				pex.Instruction{op = .Return, args = slice_of(id("::temp0"))},
+			)},
+			pex.Function{name = "RollFloat", locals = slice_of(pex.Var{"::temp0", "Float"}), instructions = slice_of(
+				pex.Instruction{op = .CallStatic, args = slice_of(id("Utility"), id("RollFrom"), id("::temp0"), num(4))},
+				pex.Instruction{op = .Return, args = slice_of(id("::temp0"))},
+			)},
+			pex.Function{name = "HideCast", params = slice_of(pex.Var{"f", "Form"}), locals = slice_of(pex.Var{"::temp0", "ObjectReference"}, pex.Var{"::NoneVar", "None"}), instructions = slice_of(
+				pex.Instruction{op = .Cast, args = slice_of(id("::temp0"), id("f"))},
+				pex.Instruction{op = .CallMethod, args = slice_of(id("Disable"), id("::temp0"), id("::NoneVar"), pex.Value{kind = .Bool})},
+			)},
+		)}),
+	})
+	run_probe(t, src, `
+		assert(rt.call(probe, "Off", nil) === false, "a direct call on None is skipped")
+		assert(rt.call(probe, "Off", other) === true, "a native on a ref")
+		probe.vars["::target"] = ref(0x1235)
+		rt.call(probe, "VanishTarget")
+		assert(rt.call(ref(0x1235), "IsDisabled") === true, "a wrapper of a wrapper")
+		assert(rt.call(probe, "HideSelf") === true, "a native on self")
+		assert(math.type(rt.call(probe, "XOf", other)) == "integer", "a wrapper's cast of the result stays")
+		assert(rt.call(probe, "Roll") == 4, "a global native")
+		local rf = rt.call(probe, "RollFloat")
+		assert(rf == 4.0 and math.type(rf) == "float", "a static wrapper's extra arg and result cast stay")
+		rt.call(probe, "HideCast", ref(0x1236))
+		assert(rt.call(ref(0x1236), "IsDisabled") === true, "a direct call on a folded cast")`)
+	expect_source(t, probe_src,
+		`world.ObjectReference.Disable(r, false)`, // as the class spells it, not the caller
+		`world.ObjectReference.Disable(self.vars["::target"], false)`,
+		`world.ObjectReference.Disable(self, true)`,
+		`world.Utility.RandomInt(4, 4)`,
+		`rt.cast(world.Utility.RandomInt(4, 4), "float")`,
+		`local __r = rt.cast(f, "objectreference"); if __r then world.ObjectReference.Disable(__r, false)`)
+	testing.expect_value(t, stats.direct_calls, 9)
+	testing.expect_value(t, stats.script_calls, 0)
+}
+
+// A call that a script can answer still goes through rt: a native or a wrapper some class overrides, and a
+// function that does more than forward. A wait goes through rt too, which warns of it.
+@(test)
+test_transpile_keeps_dispatch :: proc(t: ^testing.T) {
+	refs := slice_of(pex.Var{"r", "ObjectReference"})
+	none := slice_of(pex.Var{"::NoneVar", "None"})
+	src, probe_src, stats := transpile_indexed({
+		name = "Probe", parent = "Gate",
+		states = slice_of(
+			pex.State{functions = slice_of(
+				pex.Function{name = "Open", params = refs, locals = none, instructions = slice_of(
+					pex.Instruction{op = .CallMethod, args = slice_of(id("SetOpen"), id("r"), id("::NoneVar"), yes)},
+				)},
+				pex.Function{name = "ToggleOn", params = refs, locals = none, instructions = slice_of(
+					pex.Instruction{op = .CallMethod, args = slice_of(id("Toggle"), id("r"), id("::NoneVar"), yes)},
+				)},
+				pex.Function{name = "HideTwiceOn", params = refs, locals = none, instructions = slice_of(
+					pex.Instruction{op = .CallMethod, args = slice_of(id("HideTwice"), id("r"), id("::NoneVar"))},
+				)},
+				pex.Function{name = "Pause", locals = none, instructions = slice_of(
+					pex.Instruction{op = .CallStatic, args = slice_of(id("Utility"), id("Wait"), id("::NoneVar"), pex.Value{kind = .Float, f = 1})},
+				)},
+				pex.Function{name = "XOf", params = refs, locals = slice_of(pex.Var{"::temp0", "Float"}), instructions = slice_of(
+					pex.Instruction{op = .CallMethod, args = slice_of(id("GetPositionX"), id("r"), id("::temp0"))},
+					pex.Instruction{op = .Return, args = slice_of(id("::temp0"))},
+				)},
+				pex.Function{name = "HideGate", params = slice_of(pex.Var{"g", "Gate"}), locals = none, instructions = slice_of(
+					pex.Instruction{op = .CallMethod, args = slice_of(id("GateHide"), id("g"), id("::NoneVar"))},
+				)},
+				pex.Function{name = "HideSelf", params = refs, locals = none, instructions = slice_of(
+					pex.Instruction{op = .CallMethod, args = slice_of(id("IsDisabled"), id("r"), id("::NoneVar"))},
+				)},
+				pex.Function{name = "IsDisabled", is_native = true, return_type = "Bool"},
+			)},
+			pex.State{name = "Busy", functions = slice_of(
+				pex.Function{name = "GetPositionX", return_type = "Float", instructions = slice_of(
+					pex.Instruction{op = .Return, args = slice_of(pex.Value{kind = .Float, f = 42})},
+				)},
+			)},
+		),
+	})
+	run_probe(t, src, `
+		local gate = rt.instance(ref(0x3000), "Gate")
+		rt.call(probe, "Open", gate)
+		assert(gate.vars["::opened"] == true, "the subclass's function runs")
+		gate.vars["::opened"] = false
+		rt.call(probe, "ToggleOn", ref(0x3000))
+		assert(gate.vars["::opened"] == true, "and behind a wrapper, on a bare ref")
+		rt.call(probe, "HideTwiceOn", other)
+		assert(rt.call(other, "IsDisabled") === true)
+		probe.vars["::state"] = "Busy"
+		assert(rt.call(probe, "XOf", probe) == 42, "a named state's function runs")`)
+	expect_source(t, probe_src,
+		`rt.static("Utility", "Wait", 1.0)`,
+		`rt.call(g, "GateHide")`,
+		`rt.call(r, "IsDisabled")`)
+	testing.expect_value(t, stats.direct_calls, 0)
+	testing.expect_value(t, stats.script_calls, 7)
+}
+
+// goto_object is a class with the compiler's GotoState and handlers that log each change.
+@(private = "file")
+goto_object :: proc(own_goto: bool) -> pex.Object {
+	handler :: proc(name: string, mark: i32) -> pex.Function {
+		return {name = name, locals = slice_of(pex.Var{"::temp0", "Int"}), instructions = slice_of(
+			pex.Instruction{op = .IMul, args = slice_of(id("::temp0"), id("::log"), num(10))},
+			pex.Instruction{op = .IAdd, args = slice_of(id("::log"), id("::temp0"), num(mark))},
+		)}
+	}
+	goto_fn := pex.Function{name = "GotoState", params = slice_of(pex.Var{"newState", "String"}), locals = slice_of(pex.Var{"::NoneVar", "None"})}
+	goto_fn.instructions = slice_of(
+		pex.Instruction{op = .CallMethod, args = slice_of(id("onEndState"), id("self"), id("::NoneVar"))},
+		pex.Instruction{op = .Assign, args = slice_of(id("::State"), id("newState"))},
+		pex.Instruction{op = .CallMethod, args = slice_of(id("onBeginState"), id("self"), id("::NoneVar"))},
+	)
+	if own_goto {goto_fn.instructions = slice_of(pex.Instruction{op = .Assign, args = slice_of(id("::log"), num(99))})}
+	return {
+		name = "Probe", parent = "Gate",
+		variables = slice_of(pex.Variable{name = "::log", type_name = "Int"}),
+		states = slice_of(
+			pex.State{functions = slice_of(
+				goto_fn, handler("OnEndState", 1), handler("OnBeginState", 2),
+				pex.Function{name = "Go", params = slice_of(pex.Var{"to", "String"}), locals = slice_of(pex.Var{"::NoneVar", "None"}), instructions = slice_of(
+					pex.Instruction{op = .CallMethod, args = slice_of(id("GotoState"), id("self"), id("::NoneVar"), id("to"))},
+				)},
+			)},
+			pex.State{name = "Busy", functions = slice_of(handler("OnEndState", 3), handler("OnBeginState", 4))},
+		),
+	}
+}
+
+@(test)
+test_transpile_goto_state :: proc(t: ^testing.T) {
+	src, probe_src, stats := transpile_indexed(goto_object(own_goto = false))
+	run_probe(t, src, `
+		rt.call(probe, "Go", "Busy")
+		assert(probe.vars["::log"] == 14 and probe.vars["::state"] == "Busy", "the old state's end, then the new one's begin")
+		rt.call(probe, "GotoState", "")
+		assert(probe.vars["::log"] == 1432 and probe.vars["::state"] == "", "the same from outside")`)
+	expect_source(t, probe_src, `rt.goto_state(self, to)`, `return rt.goto_state(self, newState)`)
+	testing.expect_value(t, stats.goto_states, 1)
+
+	own, _, own_stats := transpile_indexed(goto_object(own_goto = true))
+	run_probe(t, own, `
+		rt.call(probe, "Go", "Busy")
+		assert(probe.vars["::log"] == 99 and probe.vars["::state"] == "", "a GotoState that a script wrote runs as written")`)
+	testing.expect_value(t, own_stats.goto_states, 0)
+}
