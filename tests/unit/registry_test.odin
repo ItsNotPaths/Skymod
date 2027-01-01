@@ -99,7 +99,7 @@ test_registry_unimplemented_and_unknown :: proc(t: ^testing.T) {
 
 	// Declared-but-unimplemented returns its declared type's zero; None only for objects.
 	testing.expect_value(t, ask(&vm, f32, "Actor", "GetWarmthRating", NPC), 0)
-	testing.expect_value(t, ask(&vm, i32, "Actor", "GetBribeAmount", NPC), 0)
+	testing.expect_value(t, ask(&vm, i32, "Actor", "GetFactionReaction", NPC), 0)
 	testing.expect_value(t, ask(&vm, bool, "Actor", "CanFlyHere", NPC), false) // a condition's 0, as a bool
 	testing.expect_value(t, ask(&vm, script.Form_ID, "Actor", "GetForcedLandingMarker", NPC), 0)
 	testing.expect(t, pex.is_latent("Utility", "Wait"), "Wait is latent")
@@ -591,7 +591,7 @@ test_registry_fallbacks :: proc(t: ^testing.T) {
 	defer world_vm_destroy(&vm)
 
 	testing.expect_value(t, ask(&vm, f32, "Actor", "GetLightLevel", script.Form_ID(1)), f32(100))
-	testing.expect_value(t, ask(&vm, bool, "Actor", "WillIntimidateSucceed", script.Form_ID(1)), false)
+	testing.expect_value(t, ask(&vm, bool, "Actor", "IsPlayersLastRiddenHorse", script.Form_ID(1)), false)
 	testing.expect(t, slua.do_string(&vm, `local world = require("skymod.world")
 		assert(world.Debug.GetPlatformName() == "", "global string stub")
 		assert(world.Game.UsingGamepad() == false, "global bool stub")

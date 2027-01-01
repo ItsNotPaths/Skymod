@@ -132,10 +132,10 @@ view_talk :: proc(g: ^Game, s: ^Snapshot) {
 	dc := script.condition_context(&c, 0, 0)
 	v.name = add_text(s, worldstate.display_name(&g.sim.ws, &g.db, t.speaker))
 	if t.info != 0 {
-		v.line = add_text(s, dialogue.line_text(&dc, t.info, t.response))
+		v.line = add_text(s, dialogue.line_text(&dc, t.speaker, t.info, t.response))
 		return
 	}
-	for ch in t.choices {append(&v.choices, Talk_Choice{ch, add_text(s, dialogue.prompt(&dc, ch.info))})}
+	for ch in t.choices {append(&v.choices, Talk_Choice{ch, add_text(s, dialogue.prompt(&dc, t.speaker, ch.info))})}
 }
 
 // dialogue_menu draws the conversation: the subtitle while a line plays, else the choices.
@@ -270,7 +270,7 @@ view_subtitles :: proc(g: ^Game, s: ^Snapshot) {
 		if info == 0 || worldstate.ref_grid_cell(&g.sim.ws, &g.db, speaker) not_in g.sim.ws.attached {return}
 		c := dialogue_call(g)
 		dc := script.condition_context(&c, 0, 0)
-		if line := dialogue.line_text(&dc, info, int(response)); line != "" {
+		if line := dialogue.line_text(&dc, speaker, info, int(response)); line != "" {
 			append(&s.subtitles, add_text(s, fmt.tprintf("%s: %s", worldstate.display_name(&g.sim.ws, &g.db, speaker), line)))
 		}
 	}

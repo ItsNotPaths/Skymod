@@ -22,8 +22,8 @@ line_seconds :: proc(text: string) -> f32 {
 	return max(LINE_MIN_S, f32(len(text)) * LINE_S_PER_CHAR)
 }
 
-// Choice is a topic the player can pick, with the info it plays now. Its text is prompt(info),
-// built each frame: tags fill into temp memory.
+// Choice is a topic the player can pick, with the info it plays now. Its text comes from prompt,
+// built each frame into temp memory.
 Choice :: struct {
 	topic, info: Form_ID,
 }
@@ -180,6 +180,9 @@ said :: proc(c: ^conditions.Context, speaker, info: Form_ID) {
 		exclusive := c.db.branches[t.branch].flags & gamedb.BRANCH_EXCLUSIVE != 0
 		worldstate.set_exclusive_branch(c.ws, speaker, t.branch if exclusive else 0)
 	}
+	if is_subtype(t, "FLAT") || is_subtype(t, "FLTR") {
+		worldstate.queue_story_event(c.ws, {type = worldstate.STORY_FLATTER, ref1 = speaker})
+	}
 	append(&c.ws.info_runs, worldstate.Info_Run{info = info, speaker = speaker})
 }
 
@@ -197,19 +200,19 @@ responses :: proc(db: ^gamedb.DB, info: Form_ID) -> []gamedb.Response {
 
 // prompt is what the player says to reach `info`: its own prompt, else its topic's text, tags
 // filled in. A Rumors info with neither says the game setting's line.
-prompt :: proc(c: ^conditions.Context, info: Form_ID) -> string {
+prompt :: proc(c: ^conditions.Context, speaker, info: Form_ID) -> string {
 	i := c.db.infos[info]
 	raw := i.prompt
 	if raw == "" {raw = gamedb.name_of(c.db, i.topic)}
 	if raw == "" && is_subtype(c.db.topics[i.topic], "RUMO") {raw = "Heard any rumors lately?"} // sTopicSubtypeTextPlayerDialogueRumors
-	return worldstate.fill_tags(c.ws, c.db, raw, c.db.topics[i.topic].quest)
+	return worldstate.fill_tags(c.ws, c.db, raw, c.db.topics[i.topic].quest, speaker = speaker)
 }
 
 // line_text is response `n` of `info` as shown, tags filled in; "" past its last.
-line_text :: proc(c: ^conditions.Context, info: Form_ID, n: int) -> string {
+line_text :: proc(c: ^conditions.Context, speaker, info: Form_ID, n: int) -> string {
 	lines := responses(c.db, info)
 	if n < 0 || n >= len(lines) {return ""}
-	return worldstate.fill_tags(c.ws, c.db, lines[n].text, c.db.topics[c.db.infos[info].topic].quest)
+	return worldstate.fill_tags(c.ws, c.db, lines[n].text, c.db.topics[c.db.infos[info].topic].quest, speaker = speaker)
 }
 
 // pick_subtype is the line `speaker` says to `to` from every topic of one subtype (Hellos, Idle); 0

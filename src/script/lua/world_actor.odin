@@ -134,6 +134,13 @@ WORLD_ACTOR_VERBS := [?]Class_Verb {
 	{"Game", "SetPlayerReportCrime", game_set_player_report_crime},
 	{"Game", "ServeTime", game_serve_time},
 
+	{"Actor", "GetBribeAmount", actor_get_bribe_amount},
+	{"Actor", "IsBribed", actor_is_bribed},
+	{"Actor", "SetBribed", actor_set_bribed},
+	{"Actor", "IsIntimidated", actor_is_intimidated},
+	{"Actor", "SetIntimidated", actor_set_intimidated},
+	{"Actor", "WillIntimidateSucceed", actor_will_intimidate_succeed},
+
 	{"Actor", "GetLevel", actor_get_level},
 	{"Game", "AdvanceSkill", game_advance_skill},
 	{"Game", "IncrementSkill", game_increment_skill},
@@ -800,6 +807,40 @@ game_set_player_report_crime :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 game_serve_time :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	worldstate.serve_time(vm.ctx.ws, vm.ctx.ws.player)
 	return 0
+}
+
+// ── persuasion ───────────────────────────────────────────────────────────────
+
+@(private = "file")
+actor_get_bribe_amount :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_int(L, worldstate.bribe_amount(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)))
+}
+
+@(private = "file")
+actor_is_bribed :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.is_bribed(vm.ctx.ws, opt_ref_arg(vm, 1)))
+}
+
+@(private = "file")
+actor_set_bribed :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	worldstate.set_bribed(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_bool_arg(L, 2, true))
+	return 0
+}
+
+@(private = "file")
+actor_is_intimidated :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.is_intimidated(vm.ctx.ws, opt_ref_arg(vm, 1)))
+}
+
+@(private = "file")
+actor_set_intimidated :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	worldstate.set_intimidated(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_bool_arg(L, 2, true))
+	return 0
+}
+
+@(private = "file")
+actor_will_intimidate_succeed :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.will_intimidate_succeed(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)))
 }
 
 // ── leveling ─────────────────────────────────────────────────────────────────

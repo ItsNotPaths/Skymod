@@ -11,10 +11,9 @@ import "../formats/esm"
 import "../gamedb"
 
 // (hole alias-short-name :tags (dialogue records) :sev polish) <Alias.ShortName=...> shows the full name: NPC_ SHRT is not decoded.
-// (hole text-tag-crime :tags (dialogue combat) :sev polish :needs (persuasion)) <BribeCost> and <CrimeGold> show 0: fill_tags is not told the speaker whose crime faction <CrimeGold> reads (worldstate.bounty), and no bribe cost exists.
 
-// fill_tags is `raw` with its tags filled in for `quest`; `subject` is the form it names, if any.
-fill_tags :: proc(ws: ^World_State, db: ^gamedb.DB, raw: string, quest: Form_ID, subject: Form_ID = 0) -> string {
+// fill_tags returns `raw` with tags resolved for `quest`, `subject`, and `speaker`.
+fill_tags :: proc(ws: ^World_State, db: ^gamedb.DB, raw: string, quest: Form_ID, subject: Form_ID = 0, speaker: Form_ID = 0) -> string {
 	if strings.index_byte(raw, '<') < 0 {return raw}
 	b := strings.builder_make(context.temp_allocator)
 	rest := raw
@@ -24,7 +23,7 @@ fill_tags :: proc(ws: ^World_State, db: ^gamedb.DB, raw: string, quest: Form_ID,
 		if i < 0 || j < 0 {break}
 		strings.write_string(&b, rest[:i])
 		tag := rest[i + 1:i + j]
-		if value, ok := tag_value(ws, db, tag, quest, subject); ok {
+		if value, ok := tag_value(ws, db, tag, quest, subject, speaker); ok {
 			strings.write_string(&b, value)
 		} else {
 			strings.write_string(&b, rest[i:i + j + 1])
@@ -36,7 +35,7 @@ fill_tags :: proc(ws: ^World_State, db: ^gamedb.DB, raw: string, quest: Form_ID,
 }
 
 @(private = "file")
-tag_value :: proc(ws: ^World_State, db: ^gamedb.DB, tag: string, quest, subject: Form_ID) -> (string, bool) {
+tag_value :: proc(ws: ^World_State, db: ^gamedb.DB, tag: string, quest, subject, speaker: Form_ID) -> (string, bool) {
 	kind, _, arg := strings.partition(tag, "=")
 	switch strings.to_lower(kind, context.temp_allocator) {
 	case "global":
@@ -46,8 +45,10 @@ tag_value :: proc(ws: ^World_State, db: ^gamedb.DB, tag: string, quest, subject:
 		return fmt.tprintf("%d", i64(v)) if v == f32(i64(v)) else fmt.tprintf("%.2f", v), true
 	case "basename":
 		return base_name(ws, db, subject), subject != 0
-	case "bribecost", "crimegold":
-		return "0", true
+	case "bribecost":
+		return fmt.tprintf("%d", bribe_amount(ws, db, speaker) if speaker != 0 else 0), true
+	case "crimegold":
+		return fmt.tprintf("%d", total(bounty(ws, db, speaker, ws.player)) if speaker != 0 else 0), true
 	case "alias", "alias.shortname":
 		ref, ok := alias_named(ws, db, quest, arg)
 		return display_name(ws, db, ref) if ok else "", ok
