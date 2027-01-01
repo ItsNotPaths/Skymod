@@ -35,7 +35,7 @@ save_deltas :: proc(m: Deltas) -> []Saved_Inv {
 
 // load_deltas drops an entry whose owner or form comes from a missing mod.
 @(private)
-load_deltas :: proc(m: ^Deltas, saved: []Saved_Inv, remap: map[u32]u32, on: bool, rf: proc(map[u32]u32, bool, Form_ID) -> (Form_ID, bool)) {
+load_deltas :: proc(m: ^Deltas, saved: []Saved_Inv, remap: Save_Remap, on: bool, rf: proc(Save_Remap, bool, Form_ID) -> (Form_ID, bool)) {
 	for s in saved {
 		owner, ook := rf(remap, on, s.owner)
 		form, fok := rf(remap, on, s.item)
@@ -55,7 +55,7 @@ save_set :: proc(m: Form_Set) -> []Form_ID {
 
 // load_set drops a form from a missing mod.
 @(private)
-load_set :: proc(m: ^Form_Set, saved: []Form_ID, remap: map[u32]u32, on: bool, rf: proc(map[u32]u32, bool, Form_ID) -> (Form_ID, bool)) {
+load_set :: proc(m: ^Form_Set, saved: []Form_ID, remap: Save_Remap, on: bool, rf: proc(Save_Remap, bool, Form_ID) -> (Form_ID, bool)) {
 	for s in saved {
 		if f, ok := rf(remap, on, s); ok {m[f] = true}
 	}
@@ -71,7 +71,7 @@ save_pairs :: proc(m: map[Form_ID]Form_ID) -> []Saved_Alias {
 
 // load_pairs drops a pair either side of which comes from a missing mod.
 @(private)
-load_pairs :: proc(m: ^map[Form_ID]Form_ID, saved: []Saved_Alias, remap: map[u32]u32, on: bool, rf: proc(map[u32]u32, bool, Form_ID) -> (Form_ID, bool)) {
+load_pairs :: proc(m: ^map[Form_ID]Form_ID, saved: []Saved_Alias, remap: Save_Remap, on: bool, rf: proc(Save_Remap, bool, Form_ID) -> (Form_ID, bool)) {
 	for s in saved {
 		k, kok := rf(remap, on, s.alias)
 		v, vok := rf(remap, on, s.form)
