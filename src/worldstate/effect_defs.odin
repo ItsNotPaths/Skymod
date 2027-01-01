@@ -43,9 +43,9 @@ Behavior_Param :: struct {
 // Script_Fn is a Lua function the VM pinned (a luaL_ref handle); 0 = unset.
 Script_Fn :: distinct i32
 
-// Effect_Hooks are the callbacks of an effect's behavior module.
+// Effect_Hooks are the callbacks of an effect's behavior module, in the order an effect reaches them.
 Effect_Hooks :: struct {
-	on_land, on_start, on_tick, on_finish, on_hit: Script_Fn,
+	on_cast, on_land, on_hit, on_start, on_tick, on_finish: Script_Fn,
 }
 
 // Stack_Rule is what a defined effect does when the same caster lands it again from the same source.
@@ -68,14 +68,16 @@ hooked_value :: proc(n: Hooked) -> f32 {return combat.apply(n.part, n.value)}
 // Hooks run the Lua hooks (rt.hook; the VM sets them) after the perks, on the same parts; each false to stop
 // its moment. magic_hit runs the magichit hooks, then own_hit the effect's own on_land and on_hit. An
 // effect never starts another: a spell names all its effects.
-// magic_cost runs magiccost; weapon_cost meleecost or archcost, weapon_hit meleehit or archhit, by
-// `ranged`, and gives back the spells its hooks put on the target; armor_hit runs armorhit on one worn piece, and cannot stop anything.
+// magic_cost runs magiccost, then own_cast the on_cast of the spell's effects. weapon_cost runs meleecost or
+// archcost, and weapon_hit meleehit or archhit, by `ranged`; weapon_hit gives back the spells its hooks put on
+// the target. armor_hit runs armorhit on one worn piece, and cannot stop anything.
 // unpin releases a definition's callback. quest_var reads a quest script's member, for conditions.
 Hooks :: struct {
 	data:        rawptr,
 	magic_hit:   proc(data: rawptr, e: ^Active_Effect, m, d: ^Hooked) -> bool,
 	own_hit:     proc(data: rawptr, def: ^Effect_Def, e: ^Active_Effect) -> bool,
 	magic_cost:  proc(data: rawptr, caster, spell: Form_ID, cost: ^Hooked) -> bool,
+	own_cast:    proc(data: rawptr, caster, spell: Form_ID, cost: ^Hooked) -> bool,
 	weapon_cost: proc(data: rawptr, actor, weapon: Form_ID, kind: combat.Attack_Kind, ranged: bool, cost: ^Hooked) -> bool,
 	weapon_hit:  proc(data: rawptr, a: ^combat.Attack, ranged: bool, spells: ^[dynamic]Form_ID) -> bool,
 	armor_hit:   proc(data: rawptr, wearer, item: Form_ID, rating: ^combat.Part),

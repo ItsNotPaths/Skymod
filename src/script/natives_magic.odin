@@ -306,9 +306,15 @@ n_interrupt_cast :: proc(c: ^Call, args: []Value) -> Value {return nil}
 // (hole actor-knockdown :tags (combat physics unclaimed) :sev gap :needs (actor-ragdoll)) KnockAreaEffect (29 calls) and PushActorAway (10, not a native yet) knock no one down: no actor ragdolls.
 n_knock_area_effect :: proc(c: ^Call, args: []Value) -> Value {return nil}
 
-// cast_spell sends a spell from `caster` at `target`: a self spell starts at once, any other goes to
-// the magicphys seam for its body.
+// cast_spell casts a spell at no cost, unless an on_cast of its effects cancels it.
 cast_spell :: proc(c: ^Call, spell, target, caster: Form_ID) {
+	if worldstate.run_cast_behaviors(c.ws, caster, spell) {launch_spell(c, spell, target, caster)}
+}
+
+// launch_spell sends a spell from `caster` at `target`: a self spell starts at once, any other goes to
+// the magicphys seam for its body.
+@(private)
+launch_spell :: proc(c: ^Call, spell, target, caster: Form_ID) {
 	v, ok := worldstate.spell_view(c.ws, c.db, spell)
 	if !ok {return}
 	if v.self || target == caster {

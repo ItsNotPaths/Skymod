@@ -219,6 +219,172 @@ test_behaviors_from_two_mods :: proc(t: ^testing.T) {
 	expect_log(t, &b, "spark.land;smoke.land;spark.start;smoke.start;spark.tick;smoke.tick;spark.finish;smoke.finish;")
 }
 
+@(private = "file") HAND_SPELL :: `{"verb": "define", "kind": "spell", "id": "bolt", "use": "charged", "cost": 20, "shape": {"form": "self"}, "effects": [{"effect": "burn", "magnitude": 10, "duration": 4}]}`
+
+@(private = "file")
+hold :: proc(t: ^testing.T, b: ^Bench, item: gamedb.Form_ID, loc := #caller_location) {
+	b.db.equip_slots = make(map[gamedb.Form_ID]gamedb.Equip_Slot, context.temp_allocator)
+	b.db.equip_slots[item] = {kind = .Spell, etyp = gamedb.EQUP_RIGHT_HAND}
+	testing.expect(t, worldstate.equip(&b.ws, &b.db, CASTER, item, gamedb.Slot.RightHand), "it goes in the hand", loc = loc)
+}
+
+@(private = "file")
+cast_hand :: proc(b: ^Bench) -> bool {return script.cast_hand(&b.vm.ctx, CASTER, .RightHand, 0)}
+
+@(private = "file")
+magicka :: proc(b: ^Bench) -> f32 {return worldstate.av_current(&b.ws, &b.db, CASTER, "Magicka")}
+
+// A cast takes its effect through six phases. Every behavior finishes one before any starts the next.
+@(test)
+test_behaviors_phases :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, "skymod_behaviors_phases")
+	defer bench_destroy(&b)
+	slua.register_behavior(&b.vm, "note", `
+		local function note(event) return function(fx) log = log .. event .. "." .. fx.behavior .. ";" end end
+		return {
+			on_cast = function(fx)
+				assert(fx.kind == "on_cast" and fx.actor == caster and fx.caster == caster and fx.params.label == fx.behavior)
+				assert(fx.effect == world.ref("burn") and fx.spell == fx.source and fx.cost.value == 20 and fx.global)
+				note("cast")(fx)
+			end,
+			on_land = note("land"), on_hit = note("hit"), on_start = note("start"), on_tick = note("tick"), on_finish = note("finish"),
+		}`)
+	load_records(t, &b.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "burn"},
+		{"verb": "define", "kind": "effect_behavior", "id": "a", "magic_effect": "burn", "behavior": "note", "params": [{"name": "label", "text": "a"}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "b", "magic_effect": "burn", "behavior": "note", "params": [{"name": "label", "text": "b"}]},
+		{"verb": "define", "kind": "spell", "id": "bolt", "cost": 20, "shape": {"form": "self"}, "effects": [{"effect": "burn", "magnitude": 10, "duration": 2}]}`)
+	worldstate.av_set_base(&b.ws, CASTER, "Magicka", 50)
+	hold(t, &b, form_of(&b.ws, &b.db, "spell", "bolt"))
+	testing.expect(t, cast_hand(&b), "it casts")
+	expect_log(t, &b, "cast.a;cast.b;land.a;land.b;hit.a;hit.b;")
+	tick(&b, 4)
+	expect_log(t, &b, "cast.a;cast.b;land.a;land.b;hit.a;hit.b;start.a;start.b;tick.a;tick.b;finish.a;finish.b;")
+}
+
+// Behaviors that change one number do not see each other's change, so their order does not matter. A set
+// replaces the others' adds and mults. on_hit starts from what on_land made.
+@(test)
+test_behaviors_order_independent :: proc(t: ^testing.T) {
+	Case :: struct {
+		behaviors: []string,
+		cost:      f32,
+		land, hit: [2]f32, // m and d: what on_hit sees, and what the effect starts with
+	}
+	for c, i in ([]Case{
+		{{"add", "mult"}, 60, {30, 12}, {70, 28}}, // cost (20 + 10) * 2; m (10 + 5) * 2, d (4 + 2) * 2, then again
+		{{"mult", "add"}, 60, {30, 12}, {70, 28}},
+		{{"set", "add", "mult"}, 7, {7, 7}, {7, 7}},
+		{{"mult", "set", "add"}, 7, {7, 7}, {7, 7}},
+		{{"add", "mult", "set"}, 7, {7, 7}, {7, 7}},
+	}) {
+		b: Bench
+		bench_init(t, &b, fmt.tprintf("skymod_behaviors_order_%d", i))
+		defer bench_destroy(&b)
+		run(t, &b, `seen = {}
+			function module(change)
+				local function fresh(part) assert(part.add == 0 and part.mult == 1 and part.set == nil, "another behavior's change") end
+				local function landing(fx)
+					fresh(fx.m); fresh(fx.d)
+					change(fx.m, 5); change(fx.d, 2)
+				end
+				return {
+					on_cast = function(fx)
+						assert(fx.cost.value == 20, "the cost after the magiccost hook")
+						fresh(fx.cost); change(fx.cost, 10)
+					end,
+					on_land = landing,
+					on_hit = function(fx) seen[#seen] = { m = fx.m.value, d = fx.d.value }; landing(fx) end,
+				}
+			end
+			world.hook("Half", { magiccost = function(c) c.cost.mult = 0.5 end })`)
+		slua.register_behavior(&b.vm, "add", `return module(function(part, n) part.add = part.add + n end)`)
+		slua.register_behavior(&b.vm, "mult", `return module(function(part) part.mult = part.mult * 2 end)`)
+		slua.register_behavior(&b.vm, "set", `return module(function(part) part.set = 7 end)`)
+		records := `{"verb": "define", "kind": "magic_effect", "id": "burn"}, ` + HAND_SPELL
+		for name in c.behaviors {
+			records = fmt.tprintf(`%s, {{"verb": "define", "kind": "effect_behavior", "id": "burn_%s", "magic_effect": "burn", "behavior": "%s"}}`, records, name, name)
+		}
+		load_records(t, &b.vm, records)
+		def := b.ws.content.effect_defs[formid.lua_form("magic_effect", "burn")]
+		for behavior, at in def.behaviors {testing.expect_value(t, behavior.module, c.behaviors[at])}
+
+		cost, ok := worldstate.cast_cost(&b.ws, &b.db, CASTER, form_of(&b.ws, &b.db, "spell", "bolt"), "", 40)
+		testing.expect(t, ok, "the cast goes on")
+		testing.expect_value(t, cost, c.cost)
+		run(t, &b, `world.start_effect("burn", target, caster, { magnitude = 10, duration = 4 })`)
+		run(t, &b, fmt.tprintf(`assert(#seen == %d)
+			for _, s in ipairs(seen) do assert(s.m == %v and s.d == %v, s.m .. " " .. s.d) end`, len(c.behaviors), c.land.x, c.land.y))
+		e := only_effect(t, &b)
+		testing.expect_value(t, [2]f32{e.magnitude, e.duration}, c.hit)
+	}
+}
+
+// on_cast runs once on every way to cast, and false from it cancels the cast before it takes anything.
+@(test)
+test_behaviors_cancel_cast :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, "skymod_behaviors_cancel")
+	defer bench_destroy(&b)
+	SCROLL :: gamedb.Form_ID(0x5001)
+	b.db.form_by_edid = make(map[string]gamedb.Form_ID, context.temp_allocator)
+	b.db.form_by_edid["boltscroll"] = SCROLL
+	slua.register_behavior(&b.vm, "test/burn", `return { on_cast = function(fx) casts = casts + 1; return allow end }`)
+	load_records(t, &b.vm, BURN + ", " + HAND_SPELL + `,
+		{"verb": "define", "kind": "consumable", "id": "scroll", "editor_id": "BoltScroll", "use": "hand", "casts": "bolt"},
+		{"verb": "define", "kind": "spell", "id": "blessing", "use": "power", "cooldown": "24h", "shape": {"form": "self"}, "effects": [{"effect": "burn", "magnitude": 3, "duration": 4}]}`)
+	worldstate.av_set_base(&b.ws, CASTER, "Magicka", 50)
+	worldstate.inv_add(&b.ws, CASTER, SCROLL, 1)
+	bolt, blessing := form_of(&b.ws, &b.db, "spell", "bolt"), form_of(&b.ws, &b.db, "spell", "blessing")
+
+	// attempt runs one cast and expects one on_cast; an effect starts only when it is allowed.
+	attempt :: proc(t: ^testing.T, b: ^Bench, allow: bool, cast_it: proc(b: ^Bench, form: gamedb.Form_ID), form: gamedb.Form_ID, loc := #caller_location) {
+		run(t, b, fmt.tprintf("casts, allow = 0, %v", allow), loc)
+		before := len(b.ws.effects)
+		cast_it(b, form)
+		run(t, b, `assert(casts == 1, casts)`, loc)
+		testing.expect_value(t, len(b.ws.effects) - before, 1 if allow else 0, loc = loc)
+		for h in b.ws.effects {worldstate.end_effect(&b.ws, h)}
+		tick(b, 2)
+	}
+	from_hand :: proc(b: ^Bench, _: gamedb.Form_ID) {cast_hand(b)}
+	from_script :: proc(b: ^Bench, form: gamedb.Form_ID) {slua.do_string(&b.vm, fmt.tprintf(`rt.call(ref(0x%X), "Cast", caster, caster)`, form))}
+	from_remote :: proc(b: ^Bench, form: gamedb.Form_ID) {slua.do_string(&b.vm, fmt.tprintf(`rt.call(ref(0x%X), "RemoteCast", caster, caster, caster)`, form))}
+	from_package :: proc(b: ^Bench, form: gamedb.Form_ID) {
+		append(&b.ws.ai.casts, worldstate.Cast_Order{caster = CASTER, spell = form, target = CASTER})
+		script.tick_ai_casts(&b.vm.ctx)
+	}
+	power :: proc(b: ^Bench, form: gamedb.Form_ID) {script.use_power(&b.vm.ctx, CASTER, form, 1, 0)}
+
+	hold(t, &b, bolt)
+	attempt(t, &b, false, from_hand, bolt)
+	testing.expect_value(t, magicka(&b), 50)
+	testing.expect_value(t, len(b.ws.casts), 0)
+	attempt(t, &b, true, from_hand, bolt)
+	testing.expect_value(t, magicka(&b), 30)
+
+	hold(t, &b, SCROLL)
+	attempt(t, &b, false, from_hand, SCROLL)
+	testing.expect_value(t, worldstate.inv_count(&b.ws, &b.db, CASTER, SCROLL), 1)
+	testing.expect_value(t, worldstate.in_slot(&b.ws, &b.db, CASTER, .RightHand), SCROLL)
+	attempt(t, &b, true, from_hand, SCROLL)
+	testing.expect_value(t, worldstate.inv_count(&b.ws, &b.db, CASTER, SCROLL), 0)
+
+	attempt(t, &b, false, power, blessing)
+	testing.expect_value(t, worldstate.power_ready(&b.ws, &b.db, CASTER, blessing), 0)
+	attempt(t, &b, true, power, blessing)
+	testing.expect_value(t, worldstate.power_ready(&b.ws, &b.db, CASTER, blessing), 24)
+	run(t, &b, `casts = 0`)
+	power(&b, blessing)
+	run(t, &b, `assert(casts == 0, "a power that cools down is not cast")`)
+
+	for cast_it in ([]proc(b: ^Bench, form: gamedb.Form_ID){from_script, from_remote, from_package}) {
+		attempt(t, &b, false, cast_it, bolt)
+		attempt(t, &b, true, cast_it, bolt)
+	}
+}
+
 // One module serves many effect_behavior records: each call gets the params of its own record.
 @(test)
 test_behaviors_params :: proc(t: ^testing.T) {
@@ -286,6 +452,23 @@ test_behaviors_isolated_state :: proc(t: ^testing.T) {
 	run(t, &b, `for behavior, step in pairs({ ones = 1, tens = 10, hundreds = 100 }) do
 			assert(total[behavior] == 6 * step, behavior .. " " .. tostring(total[behavior])) -- land, hit, start, 2 ticks, finish
 		end`)
+}
+
+// on_hit can empty the fx.state that on_land wrote: the effect starts with none.
+@(test)
+test_behaviors_emptied_state :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, "skymod_behaviors_emptied")
+	defer bench_destroy(&b)
+	slua.register_behavior(&b.vm, "test/burn", `return {
+		on_land = function(fx) fx.state.stale = true end,
+		on_hit = function(fx) assert(fx.state.stale); fx.state = {} end,
+		on_start = function(fx) log = next(fx.state) == nil and "empty" or "stale" end,
+	}`)
+	load_records(t, &b.vm, BURN)
+	run(t, &b, `world.start_effect("burn", target, caster, { duration = 2 })`)
+	tick(&b)
+	expect_log(t, &b, "empty")
 }
 
 // Modules load from nested folders by lower-case ID; a later mod's file wins, unless it is broken.
@@ -663,6 +846,7 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 		context.allocator = mem.tracking_allocator(&track)
 		b: Bench
 		bench_init(t, &b, "skymod_behaviors_leaks", {{"behaviors/a/b.lua", `return {
+			on_cast = function(fx) fx.cost.add = 1; return fx.cost.value <= 40 end,
 			on_land = function(fx)
 				assert(fx.params.label == "hot")
 				fx.state.from_land, fx.state.ticks = "more", 0
@@ -671,7 +855,7 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 			on_tick = function(fx) fx.state = { from_land = fx.state.from_land, ticks = fx.state.ticks + 1 } end,
 		}`}})
 		defer bench_destroy(&b)
-		set_records(t, &b.ws, BURN + `,
+		set_records(t, &b.ws, BURN + ", " + HAND_SPELL + `,
 			{"verb": "define", "kind": "effect_behavior", "id": "burn_more", "magic_effect": "burn", "behavior": "a/b", "params": [
 				{"name": "label", "text": "hot"}, {"name": "effect", "ref": "burn"}, {"name": "bones", "list": ["head", "hand"]}]}`)
 		cycle :: proc(t: ^testing.T, b: ^Bench) {
@@ -691,6 +875,10 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 			tick(b, 3)
 			testing.expect(t, len(b.ws.effects) == 0 && len(b.ws.effect_states) == 0, "a saved state goes with its effect")
 			run(t, b, `assert(world.start_effect("burn", target, caster, { magnitude = 95 }) == nil, "the second behavior stops it, after the first wrote state")`)
+			for cost in ([]f32{40, 41}) { // on_cast allows one and cancels the other
+				paid, ok := worldstate.cast_cost(&b.ws, &b.db, CASTER, form_of(&b.ws, &b.db, "spell", "bolt"), "", cost)
+				testing.expect(t, paid == (41 if ok else 0) && ok == (cost == 40), "the second behavior's on_cast")
+			}
 			// a landing the effect never starts from
 			e := worldstate.Active_Effect{effect = formid.lua_form("magic_effect", "burn"), target = TARGET, caster = CASTER, magnitude = 1}
 			testing.expect(t, worldstate.land_effect(&b.ws, &b.db, &e), "it lands")

@@ -16,10 +16,10 @@ import "../../worldstate"
 @(private = "file")
 Script_Fn :: worldstate.Script_Fn
 
-// Behavior_Hooks are a module's callbacks; on_cast and on_action are unused yet.
+// Behavior_Hooks are a module's callbacks; on_action is unused yet.
 Behavior_Hooks :: struct {
-	using effect:                          worldstate.Effect_Hooks,
-	on_cast, on_enter, on_leave, on_action: worldstate.Script_Fn,
+	using effect:                  worldstate.Effect_Hooks,
+	on_enter, on_leave, on_action: worldstate.Script_Fn,
 }
 
 // ── modules ──────────────────────────────────────────────────────────────────
@@ -46,13 +46,13 @@ register_behavior :: proc(vm: ^VM, id: string, lua_src: string) -> (hooks: Behav
 	}
 	hooks = {
 		effect    = {
+			on_cast   = pin_field(L, -1, "on_cast"),
 			on_land   = pin_field(L, -1, "on_land"),
+			on_hit    = pin_field(L, -1, "on_hit"),
 			on_start  = pin_field(L, -1, "on_start"),
 			on_tick   = pin_field(L, -1, "on_tick"),
 			on_finish = pin_field(L, -1, "on_finish"),
-			on_hit    = pin_field(L, -1, "on_hit"),
 		},
-		on_cast   = pin_field(L, -1, "on_cast"),
 		on_enter  = pin_field(L, -1, "on_enter"),
 		on_leave  = pin_field(L, -1, "on_leave"),
 		on_action = pin_field(L, -1, "on_action"),
@@ -319,14 +319,19 @@ run_hooks :: proc(vm: ^VM, kind: Hook_Kind, forms: []script.Form_ID, ctx: c.int)
 	return true
 }
 
-// push_ctx pushes a hook's context, { kind, actor, source, global }, and returns its index.
 @(private)
 push_ctx :: proc(vm: ^VM, kind: Hook_Kind, actor, source: script.Form_ID) -> c.int {
+	return push_named_ctx(vm, HOOK_KEYS[kind], actor, source)
+}
+
+// push_named_ctx pushes a moment's context, { kind, actor, source, global }, and returns its index.
+@(private)
+push_named_ctx :: proc(vm: ^VM, kind: cstring, actor, source: script.Form_ID) -> c.int {
 	L := vm.L
 	vm.host_context = context
 	lua.createtable(L, 0, 16)
 	ctx := lua.gettop(L)
-	lua.pushstring(L, HOOK_KEYS[kind])
+	lua.pushstring(L, kind)
 	lua.setfield(L, ctx, "kind")
 	set_ref(L, ctx, "actor", actor)
 	set_ref(L, ctx, "source", source)
@@ -509,29 +514,35 @@ pin_fx_state :: proc(vm: ^VM, h: script.Form_ID, behavior: string) {
 	states[strings.clone(behavior)] = c.int(pin(vm.L))
 }
 
-// keep_landed puts the fx.state of the landing context at `ctx` in the table at `landed`, by behavior id.
-// The slot at `landed` stays nil until a behavior writes something.
+// push_landed pushes the fx.state that a behavior wrote earlier in the same landing, else a new table.
+@(private)
+push_landed :: proc(L: ^lua.State, landed: c.int, behavior: string) {
+	if lua.getfield(L, landed, strings.clone_to_cstring(behavior, context.temp_allocator)) == i32(lua.TTABLE) {return}
+	lua.pop(L, 1)
+	lua.newtable(L)
+}
+
+// keep_landed puts the fx.state of the landing context at `ctx` in the table at `landed`, by behavior id. An
+// empty one has no entry.
 @(private)
 keep_landed :: proc(L: ^lua.State, landed, ctx: c.int, behavior: string) {
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 	if lua.getfield(L, ctx, "state") != i32(lua.TTABLE) {return}
 	lua.pushnil(L)
-	if lua.next(L, -2) == 0 {return} // it wrote nothing
-	lua.pop(L, 2)
-	if lua.isnil(L, landed) {
-		lua.newtable(L)
-		lua.replace(L, landed)
-	}
+	if lua.next(L, -2) == 0 {lua.pushnil(L)} else {lua.pop(L, 2)}
 	lua.setfield(L, landed, strings.clone_to_cstring(behavior, context.temp_allocator))
 }
 
 // pin_landed keeps the table at `landed` for the effect that the landing may start (claim_landed).
 @(private)
 pin_landed :: proc(vm: ^VM, e: ^worldstate.Active_Effect, landed: c.int) {
-	if lua.isnil(vm.L, landed) {return}
-	lua.pushvalue(vm.L, landed)
-	e.landed = i32(pin(vm.L))
+	L := vm.L
+	lua.pushnil(L)
+	if lua.next(L, landed) == 0 {return} // no behavior wrote anything
+	lua.pop(L, 2)
+	lua.pushvalue(L, landed)
+	e.landed = i32(pin(L))
 	append(&vm.landed, e.landed)
 }
 

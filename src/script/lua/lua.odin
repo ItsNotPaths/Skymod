@@ -74,7 +74,7 @@ init_behaviors :: proc(vm: ^VM, ctx: script.Call) -> bool {
 	vm.host_context = context
 	vm.ctx = ctx
 	vm.ctx.quest_vars = {vm, quest_var}
-	if ctx.ws != nil {ctx.ws.hooks = {vm, run_magic_hit, run_own_hit, run_magic_cost, run_weapon_cost, run_weapon_hit, run_armor_hit, unpin_effect_fn, quest_var}}
+	if ctx.ws != nil {ctx.ws.hooks = {vm, run_magic_hit, run_own_hit, run_magic_cost, run_own_cast, run_weapon_cost, run_weapon_hit, run_armor_hit, unpin_effect_fn, quest_var}}
 	setup_refs(vm)
 	setup_world(vm)
 	setup_handlers(vm)

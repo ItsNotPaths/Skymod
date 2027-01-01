@@ -1,7 +1,7 @@
 package script
 
 // Casting: an actor uses the spell in one of its hands. Rudimentary for now: its cost is paid up
-// front, a Self spell hits the caster and any other goes to `target` through cast_spell.
+// front, a Self spell hits the caster and any other goes to `target` through launch_spell.
 // (hole cast-animation :tags (magic animation unclaimed) :sev gap :needs (animation)) casting is instant: no charge and release from the cast clip.
 // (hole spell-use :tags (magic unclaimed) :sev gap) one way to use a spell: pay its SPIT cost at once. Wanted: unified Use -> Delivery -> Payload pipeline (tap, charge, hold, words; cost on any AV such as Magicka, Charge or Voice cooldown) so spells, powers, shouts, scrolls and staves run one path. Leaning (proposed 2026-09-30, not confirmed): a caster asks once for a Cast state (hand, spell); the state owns the timing, a charged spell releasing itself when charged (AI) or on button-up (player; early is a cancel), a held one draining until asked to leave; ai.proc_use_magic then asks for that state instead of an instant cast, CastTimeMin/Max (inputs 4, 5) as the hold time.
 // (hole concentration :tags (magic unclaimed) :sev gap :needs (spell-use)) no held cast: a concentration spell should drain its cost while held and re-apply its effects once a second to what its shape touches, restarting the running copy.
@@ -31,12 +31,16 @@ cast_hand :: proc(c: ^Call, caster: Form_ID, hand: gamedb.Slot, target: Form_ID)
 	if !ok || !(v.castable || used_up) {return false}
 	school, trains := spell_school(c.ws, c.db, spell)
 	cost: f32
-	if !used_up {cost = worldstate.cast_cost(c.ws, c.db, caster, spell, school, v.cost) or_return}
+	if used_up {
+		worldstate.run_cast_behaviors(c.ws, caster, spell) or_return
+	} else {
+		cost = worldstate.cast_cost(c.ws, c.db, caster, spell, school, v.cost) or_return
+	}
 	if worldstate.av_current(c.ws, c.db, caster, "Magicka") < cost {return false}
 	worldstate.av_damage(c.ws, c.db, caster, "Magicka", cost)
 	hit := caster if v.self else target
 	if sp, record := gamedb.spell_of(c.db, spell); record && !v.defined {cast_sounds(c, spell, sp, caster, hit)}
-	cast_spell(c, spell, hit, caster)
+	launch_spell(c, spell, hit, caster)
 	append(&c.ws.casts, worldstate.Spell_Cast{caster, held})
 	worldstate.make_noise(c.ws, c.db, caster, caster, worldstate.sound_level(c.db, .Normal))
 	if used_up {
@@ -50,12 +54,15 @@ cast_hand :: proc(c: ^Call, caster: Form_ID, hand: gamedb.Slot, target: Form_ID)
 }
 
 // use_power uses `words` words of a defined power or shout at `target` (0 = nothing under the aim):
-// a self-shaped one hits `caster`. False while it cools down.
+// a self-shaped one hits `caster`. False while it cools down, or when an on_cast cancels it: no cooldown starts.
 // (hole shouts :tags (magic input player unclaimed) :sev gap) nothing uses the Voice slot: no Shout action or hold to charge more words (tap for one, hold for more, up to the unlocked words), no SetVoiceRecoveryTime/GetVoiceRecoveryTime on the Voice timer AV, no GetCurrentShoutVariation, and the Powers menu does not list them.
 // (hole power-bodies :tags (magic unclaimed) :sev gap) a power or shout lands on its target at once: it does not go through world-bodies, so a shout has no cone.
 use_power :: proc(c: ^Call, caster, power: Form_ID, words: int, target: Form_ID) -> bool {
+	def := c.ws.content.power_defs[power] or_return
+	if worldstate.power_ready(c.ws, c.db, caster, power) > 0 {return false}
+	worldstate.run_cast_behaviors(c.ws, caster, power) or_return // before power_word starts the cooldown
 	entries, first := worldstate.power_word(c.ws, c.db, caster, power, words) or_return
-	hit := caster if c.ws.content.power_defs[power].self else target
+	hit := caster if def.self else target
 	start_effects(c, power, entries, false, hit, caster, first)
 	append(&c.ws.casts, worldstate.Spell_Cast{caster, power})
 	worldstate.make_noise(c.ws, c.db, caster, caster, worldstate.sound_level(c.db, .Normal))

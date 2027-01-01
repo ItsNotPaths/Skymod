@@ -58,7 +58,7 @@ source_entries :: proc(ws: ^World_State, source: Form_ID) -> ([]Spell_Entry, boo
 
 // cast_cost is a spell's cost as `caster` casts it: the base times 1 - (skill x
 // fMagicCasterPCSkillCostBase)^fMagicPCSkillCostScale in the spell's `school` ("" = none), then the
-// caster's perks and the magiccost hooks (rt.hook): false, and the cast is refused.
+// caster's perks, the magiccost hooks (rt.hook) and its effects' on_cast: false, and the cast is refused.
 // (hole npc-cast-cost :tags magic :sev polish) unsourced: how fMagicCasterSkillCostMult 0.5 and fMagicSkillCostScale 0.5 shape an NPC's cost; every actor uses the PC settings.
 cast_cost :: proc(ws: ^World_State, db: ^gamedb.DB, caster, spell: Form_ID, school: string, cost: f32) -> (f32, bool) {
 	cost := cost
@@ -71,7 +71,15 @@ cast_cost :: proc(ws: ^World_State, db: ^gamedb.DB, caster, spell: Form_ID, scho
 	n := hooked(cost)
 	run_perks(ws, db, {owner = caster, tabs = {spell, 0}, effect = spell}, {{point = .Mod_Spell_Cost, part = &n.part}})
 	if ws.hooks.magic_cost != nil && !ws.hooks.magic_cost(ws.hooks.data, caster, spell, &n) {return 0, false}
+	if ws.hooks.own_cast != nil && !ws.hooks.own_cast(ws.hooks.data, caster, spell, &n) {return 0, false}
 	return max(hooked_value(n), 0), true
+}
+
+// run_cast_behaviors runs on_cast for a cast that does not go through cast_cost: it costs nothing. False, and
+// the cast is refused.
+run_cast_behaviors :: proc(ws: ^World_State, caster, spell: Form_ID) -> bool {
+	free := hooked(0)
+	return ws.hooks.own_cast == nil || ws.hooks.own_cast(ws.hooks.data, caster, spell, &free)
 }
 
 // weapon_cost runs the attacker's perks, then the meleecost hooks, or archcost for a shot (rt.hook), on the

@@ -25,34 +25,47 @@ run_magic_hit :: proc(data: rawptr, e: ^worldstate.Active_Effect, m, d: ^worldst
 	return true
 }
 
-// run_own_hit is worldstate.Hooks.own_hit: each behavior of a defined effect runs on_land, then on_hit, on the
-// same m and d. Each behavior has its own fx.state.
+// run_own_hit is worldstate.Hooks.own_hit: every behavior of a defined effect runs on_land, then every one
+// runs on_hit, on what on_land made of m and d. A behavior has its own fx.state through both.
 @(private)
 run_own_hit :: proc(data: rawptr, def: ^worldstate.Effect_Def, e: ^worldstate.Active_Effect) -> bool {
 	vm := cast(^VM)data
 	L := vm.L
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
-	m, d := worldstate.hooked(e.magnitude), worldstate.hooked(e.duration)
-	lua.pushnil(L) // for keep_landed
+	lua.newtable(L)
 	landed := lua.gettop(L)
-	ctx := push_landing(vm, e, m, d)
-	set_ref(L, ctx, "caster", e.caster) // what a running effect's fx has besides
-	set_ref(L, ctx, "spell", e.spell)
-	set_num(L, ctx, "elapsed", 0)
+	run_landing_phase(vm, def, e, landed, hit = false) or_return
+	run_landing_phase(vm, def, e, landed, hit = true) or_return
+	pin_landed(vm, e, landed)
+	return true
+}
+
+// run_landing_phase runs on_land, or on_hit, of every behavior on the same m and d, then applies their
+// combined parts.
+@(private = "file")
+run_landing_phase :: proc(vm: ^VM, def: ^worldstate.Effect_Def, e: ^worldstate.Active_Effect, landed: c.int, hit: bool) -> bool {
+	L := vm.L
+	name := "on_hit" if hit else "on_land"
+	m, d := combat.KEEP, combat.KEEP
 	for &b in def.behaviors {
-		if b.hooks.on_land == 0 && b.hooks.on_hit == 0 {continue}
+		fn := b.hooks.on_hit if hit else b.hooks.on_land
+		if fn == 0 {continue}
+		top := lua.gettop(L)
+		defer lua.settop(L, top)
+		ctx := push_landing(vm, e, worldstate.hooked(e.magnitude), worldstate.hooked(e.duration))
+		set_ref(L, ctx, "caster", e.caster) // what a running effect's fx has besides
+		set_ref(L, ctx, "spell", e.spell)
+		set_num(L, ctx, "elapsed", 0)
 		set_behavior(L, ctx, &b)
-		lua.newtable(L)
+		push_landed(L, landed, b.id)
 		lua.setfield(L, ctx, "state")
-		if b.hooks.on_land != 0 {run_fn(vm, effect_label(vm, e.effect, &b, "on_land"), b.hooks.on_land, ctx) or_return}
-		if b.hooks.on_hit != 0 {run_fn(vm, effect_label(vm, e.effect, &b, "on_hit"), b.hooks.on_hit, ctx) or_return}
+		run_fn(vm, effect_label(vm, e.effect, &b, name), fn, ctx) or_return
+		merge_part(L, "m", &m)
+		merge_part(L, "d", &d)
 		keep_landed(L, landed, ctx, b.id)
 	}
-	get_hooked(L, "m", &m)
-	get_hooked(L, "d", &d)
-	e.magnitude, e.duration = worldstate.hooked_value(m), worldstate.hooked_value(d)
-	pin_landed(vm, e, landed)
+	e.magnitude, e.duration = combat.apply(m, e.magnitude), combat.apply(d, e.duration)
 	return true
 }
 
@@ -78,6 +91,34 @@ run_magic_cost :: proc(data: rawptr, caster, spell: worldstate.Form_ID, cost: ^w
 	defer lua.settop(vm.L, top)
 	ctx := push_ctx(vm, .Magic_Cost, caster, spell)
 	return run_cost_hooks(vm, .Magic_Cost, forms, ctx, cost)
+}
+
+// run_own_cast is worldstate.Hooks.own_cast: on_cast of every behavior on the spell's effects runs on the same
+// cost, what the perks and the magiccost hooks made of it. False cancels the cast.
+@(private)
+run_own_cast :: proc(data: rawptr, caster, spell: worldstate.Form_ID, cost: ^worldstate.Hooked) -> bool {
+	vm := cast(^VM)data
+	L := vm.L
+	base := worldstate.hooked(worldstate.hooked_value(cost^))
+	acc := combat.KEEP
+	v, _ := worldstate.spell_view(vm.ctx.ws, vm.ctx.db, spell)
+	for entry in v.entries {
+		for &b in vm.ctx.ws.content.effect_defs[entry.effect].behaviors {
+			if b.hooks.on_cast == 0 {continue}
+			top := lua.gettop(L)
+			defer lua.settop(L, top)
+			ctx := push_named_ctx(vm, "on_cast", caster, spell)
+			set_ref(L, ctx, "caster", caster)
+			set_ref(L, ctx, "spell", spell)
+			set_ref(L, ctx, "effect", entry.effect)
+			set_behavior(L, ctx, &b)
+			set_hooked(L, "cost", base)
+			run_fn(vm, effect_label(vm, entry.effect, &b, "on_cast"), b.hooks.on_cast, ctx) or_return
+			merge_part(L, "cost", &acc)
+		}
+	}
+	cost^ = {base.value, acc}
+	return true
 }
 
 // run_weapon_cost is worldstate.Hooks.weapon_cost: the meleecost or archcost hooks run on an attack's
@@ -223,6 +264,14 @@ get_hooked :: proc(L: ^lua.State, key: cstring, n: ^worldstate.Hooked) {
 get_part :: proc(L: ^lua.State, key: cstring, p: ^combat.Part) {
 	if lua.getfield(L, -1, key) == i32(lua.TTABLE) {read_part(L, p)}
 	lua.pop(L, 1)
+}
+
+// merge_part combines the part `key` of the table on top of the stack into `acc`.
+@(private = "file")
+merge_part :: proc(L: ^lua.State, key: cstring, acc: ^combat.Part) {
+	p := combat.KEEP
+	get_part(L, key, &p)
+	acc^ = combat.combine(acc^, p)
 }
 
 // read_part reads the part on top of the stack: add, mult and set.

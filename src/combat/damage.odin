@@ -60,6 +60,16 @@ apply :: proc "contextless" (p: Part, v: f32) -> f32 {
 	return p.set if p.has_set else (v + p.add) * p.mult
 }
 
+// combine merges two parts: add sums, mult multiplies, and a later set replaces an earlier one.
+combine :: proc "contextless" (a, b: Part) -> Part {
+	return {
+		add     = a.add + b.add,
+		mult    = a.mult * b.mult,
+		set     = b.set if b.has_set else a.set,
+		has_set = a.has_set || b.has_set,
+	}
+}
+
 // (hole armor-base-factor :tags combat :sev polish) unsourced: fArmorBaseFactor 0.03 per worn piece (Skyrim.esm) is not applied; nothing says what it adds to.
 // (hole crit-rules :tags combat :sev polish) unsourced: a crit adds CRDT damage after skill and before the power and sneak multipliers, and CRDT's crit % mult is unread (IronSword's is 0 and it still crits with Bladesman, UESP); nothing says what it scales. The crit spell is not cast.
 // (hole bash-damage :tags (combat unclaimed) :sev gap :needs (hit-model)) a bash deals its weapon's damage: no bash formula (fShieldBashMin 0.05, fShieldBashMax 0.25, fShieldBashPCMax, fWeaponBashMax 0.25, all unsourced in shape) and no part for its perks (Mod_Bashing_Damage, 2 entries).
