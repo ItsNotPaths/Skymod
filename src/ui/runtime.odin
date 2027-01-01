@@ -244,14 +244,20 @@ read_num_field :: proc(L: ^lua.State, key: cstring, dst: ^f32) {
 	lua.settop(L, -2)
 }
 
-// (hole ui-num-index-helper :tags ui :sev struct) read_num_index and tree_lua.elem_num duplicate 1-based numeric Lua table reads in package ui; share one helper.
 // read_num_index reads numeric array element `i` of the table at the top of the stack into `dst`.
 read_num_index :: proc(L: ^lua.State, i: lua.Integer, dst: ^f32) {
-	lua.geti(L, -1, i)
+	if v, ok := read_num_at(L, -1, i); ok {dst^ = v}
+}
+
+// read_num_at reads numeric array element `i` of the table at stack index `idx`.
+@(private)
+read_num_at :: proc(L: ^lua.State, idx: c.int, i: lua.Integer) -> (v: f32, ok: bool) {
+	lua.geti(L, idx, i)
 	if lua.type(L, -1) == .NUMBER {
-		dst^ = f32(lua.tonumber(L, -1))
+		v, ok = f32(lua.tonumber(L, -1)), true
 	}
 	lua.settop(L, -2)
+	return
 }
 
 // call_ui_method0 calls ui[name]() with no args, discarding results.

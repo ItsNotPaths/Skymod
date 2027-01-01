@@ -184,12 +184,7 @@ field_color :: proc(L: ^lua.State, idx: c.int, key: cstring) -> (Color, bool) {
 // elem_num reads numeric array element n of the table at absolute index `ti` (0 if absent).
 @(private = "file")
 elem_num :: proc(L: ^lua.State, ti: c.int, n: c.int) -> f32 {
-	lua.geti(L, ti, lua.Integer(n))
-	v: f32
-	if lua.type(L, -1) == .NUMBER {
-		v = f32(lua.tonumber(L, -1))
-	}
-	lua.settop(L, -2)
+	v, _ := read_num_at(L, ti, lua.Integer(n))
 	return v
 }
 
