@@ -40,6 +40,13 @@ end
 -- ── classes ─────────────────────────────────────────────────────────────────
 
 local classes = {} -- lowercase name -> class table, or false when no file exists
+local class_gen = 0 -- a class whose __gen differs has stale flat tables
+local ensure_flat
+
+-- changed makes every flat table stale, unless no flat table holds `cls` yet.
+local function changed(cls)
+  if cls.__gen then class_gen = class_gen + 1 end
+end
 
 -- run calls a chunk, warning with its file on error.
 local function run(path, f, ...)
@@ -67,8 +74,11 @@ rt.loader = function(lname)
     else
       local edit = run(layer.path, chunk)
       if edit then run(layer.path, edit, cls) end
-      cls.__cache = {}
     end
+  end
+  if cls then
+    changed(cls)
+    ensure_flat(cls)
   end
   return cls
 end
@@ -79,6 +89,7 @@ local Class = {
   __newindex = function(cls, k, v)
     if type(v) == "function" then
       cls.__fn[low(k)] = v
+      changed(cls)
     else
       rawset(cls, k, v)
     end
@@ -93,12 +104,11 @@ function rt.class(name, parent)
     __states = {},
     __vars = {},
     __autoprop = {},
-    __cache = {},
-    __names = {},
-    __plain = {}, -- name -> vars key, for a field read and written as stored (Instance's fast path)
     __params = {},
   }, Class)
-  classes[low(name)] = cls
+  local l = low(name)
+  if classes[l] then changed(classes[l]) end
+  classes[l] = cls
   return cls
 end
 
@@ -114,49 +124,70 @@ end
 
 local function parent_of(cls) return cls.__parent and rt.load(cls.__parent) end
 
--- (hole lua-startup-bind :tags script :sev polish) flatten inherited class tables and bind direct Odin C-functions once at startup so calls skip class-chain walks and dynamic native dispatch.
--- lookup finds a function up the class chain, the current state's table before each level's
--- default one. Cached per class and state; a miss caches false.
-local function lookup(cls, state, lname)
-  local sk = (state and state ~= "") and low(state) or ""
-  local per = cls.__cache[sk]
-  if per == nil then
-    per = {}
-    cls.__cache[sk] = per
+local function overlay(to, from)
+  if from then
+    for k, v in pairs(from) do to[k] = v end
   end
-  local f = per[lname]
-  if f == nil then
-    local c = cls
-    while c do
-      local st = sk ~= "" and c.__states[sk]
-      f = (st and st[lname]) or c.__fn[lname]
-      if f then break end
-      c = parent_of(c)
-    end
-    f = f or false
-    per[lname] = f
-  end
-  return f or nil
+  return to
 end
 
-local function is_subclass(cls, lname)
-  local c = cls
-  while c do
-    if low(c.__name) == lname then return true end
-    c = parent_of(c)
+-- accessors maps "__propget_<name>" and "__propset_<name>" to a function or an auto-property's backer.
+local function accessors(cls, inherited)
+  local out = overlay({}, inherited)
+  for k, f in pairs(cls.__fn) do
+    if k:find("^__prop[gs]et_") then out[k] = f end
   end
-  return false
+  for name, backer in pairs(cls.__autoprop) do
+    out["__propget_" .. name], out["__propset_" .. name] = backer, backer
+  end
+  return out
+end
+
+local ROOT = { __flat = { [""] = {} }, __ancestors = {}, __all_autoprop = {}, __all_params = {}, __accessors = {} }
+
+-- ensure_flat merges what a class inherits into its own tables. In a state, each level's state functions
+-- come before its default ones, and both before its parent's.
+ensure_flat = function(cls)
+  if cls.__gen == class_gen then return end
+  local parent = parent_of(cls) or ROOT
+  if parent ~= ROOT then ensure_flat(parent) end
+
+  local flat = {}
+  local function flatten_state(sk)
+    local inherited = parent.__flat[sk] or parent.__flat[""]
+    flat[sk] = overlay(overlay(overlay({}, inherited), cls.__fn), cls.__states[sk])
+  end
+  for sk in pairs(parent.__flat) do flatten_state(sk) end
+  for sk in pairs(cls.__states) do
+    if not flat[sk] then flatten_state(sk) end
+  end
+
+  cls.__flat = flat
+  cls.__ancestors = overlay({ [low(cls.__name)] = true }, parent.__ancestors)
+  cls.__all_autoprop = overlay(overlay({}, parent.__all_autoprop), cls.__autoprop)
+  cls.__all_params = overlay(overlay({}, parent.__all_params), cls.__params)
+  cls.__accessors = accessors(cls, parent.__accessors)
+  cls.__names = {}
+  cls.__plain = {} -- name -> vars key, for a field read and written as stored (Instance's fast path)
+  cls.__gen = class_gen
+end
+
+local function lookup(cls, state, lname)
+  ensure_flat(cls)
+  local flat = cls.__flat
+  return (state and flat[low(state)] or flat[""])[lname]
+end
+
+local function is_subclass(cls, name)
+  ensure_flat(cls)
+  return cls.__ancestors[low(name)] == true
 end
 
 -- defines reports whether `lname` is a function anywhere in the chain, in any state.
 local function defines(cls, lname)
-  local c = cls
-  while c do
-    if c.__fn[lname] then return true end
-    for _, st in pairs(c.__states) do
-      if st[lname] then return true end
-    end
-    c = parent_of(c)
+  ensure_flat(cls)
+  for _, fns in pairs(cls.__flat) do
+    if fns[lname] then return true end
   end
   return false
 end
@@ -255,13 +286,21 @@ end
 
 -- rt.state returns a class's state table, made on first use; `function Busy:OnActivate()` on it
 -- lands lowercase, as converted state handlers are.
-local State = { __newindex = function(st, k, v) rawset(st, low(k), v) end }
 function rt.state(cls, name)
   local l = low(name)
-  local st = setmetatable(cls.__states[l] or {}, State)
-  cls.__states[l] = st
-  cls.__cache = {}
-  return st
+  local st = cls.__states[l]
+  if not st then
+    st = {}
+    cls.__states[l] = st
+  end
+  return setmetatable({}, {
+    __index = function(_, k) return st[low(k)] end,
+    __newindex = function(_, k, v)
+      st[low(k)] = v
+      changed(cls)
+    end,
+    __pairs = function() return pairs(st) end,
+  })
 end
 
 -- Clocks: the engine moves them every tick (rt.advance). Sign is the direction, game marks game time.
@@ -457,6 +496,7 @@ function rt.instance(form, script, props)
     chain[#chain + 1] = c
     c = parent_of(c)
   end
+  ensure_flat(cls)
   local specs = cls.__specs or merged_specs(chain)
   local vars = {}
   for k, s in pairs(specs) do vars[k] = type_default(s.type, s.default, s.stopped) end
@@ -477,13 +517,8 @@ function rt.instance(form, script, props)
   end
   for name, value in pairs(props or {}) do
     if type(value) == "table" and getmetatable(value) == nil then rt.as_array(value) end
-    for i = 1, #chain do
-      local backer = chain[i].__autoprop[name]
-      if backer then
-        vars[backer] = value
-        break
-      end
-    end
+    local backer = cls.__all_autoprop[name]
+    if backer then vars[backer] = value end
   end
   local inst = setmetatable({ form = form, class = cls, vars = vars, base = snapshot(vars, specs) }, Instance)
   local per = instances[form]
@@ -745,20 +780,19 @@ end
 
 -- rt.params declares a script function's parameters, for hand-written scripts:
 -- `rt.params(C, "Launch", { {"target"}, {"speed", 1.0} })`.
-function rt.params(cls, name, list) cls.__params[low(name)] = list end
+function rt.params(cls, name, list)
+  cls.__params[low(name)] = list
+  changed(cls)
+end
 
 local function params_of(cls, lname)
-  local c = cls
-  while c do
-    local p = c.__params[lname]
-    if p then return p end
-    c = parent_of(c)
-  end
+  ensure_flat(cls)
+  return cls.__all_params[lname]
 end
 
 -- Waits return at once: the splitter and the rewrites own every vanilla wait, so a call that gets
 -- here is a function neither covers. It is named once, by where it is defined.
-local waits = { ["utility.wait"] = true, ["utility.waitgametime"] = true }
+local waits = { ["utility.wait"] = true, ["utility.waitgametime"] = true, ["utility.waitmenumode"] = true }
 local rt_source = debug.getinfo(1, "S").source
 
 local function warn_wait(fn)
@@ -849,6 +883,7 @@ end
 -- converted member (lowercase) or a property's backer, a full property, then a native. Cached per class.
 local PROP = {}
 local function name_of(inst, k)
+  ensure_flat(inst.class)
   local names = inst.class.__names
   local n = names[k]
   if n ~= nil then return n end
@@ -863,11 +898,7 @@ local function name_of(inst, k)
   elseif specs[l] then
     n = l
   else
-    local c = inst.class
-    while c and not n do
-      n = c.__autoprop[l]
-      c = parent_of(c)
-    end
+    n = inst.class.__all_autoprop[l]
     if not n and defines(inst.class, "__propget_" .. l) then n = PROP end
     n = n or engine_method(inst, k) ~= nil
   end
@@ -888,12 +919,13 @@ end
 local function no_name(recv, k) error("no field or function '" .. tostring(k) .. "' on " .. tostring(recv), 3) end
 
 Instance.__index = function(inst, k)
-  local n = inst.class.__plain[k]
+  local cls = inst.class
+  local n = cls.__gen == class_gen and cls.__plain[k]
   if n then return inst.vars[n] end
   n = name_of(inst, k)
   if type(n) == "string" then
-    local v, t = inst.vars[n], inst.class.__script_typed[n]
-    if not t and n ~= "TickRate" then inst.class.__plain[k] = n end
+    local v, t = inst.vars[n], cls.__script_typed[n]
+    if not t and n ~= "TickRate" then cls.__plain[k] = n end
     if t and type(v) == "userdata" then return find_instance(v, t) or v end
     return v
   end
@@ -904,7 +936,8 @@ end
 
 -- A write must name a declared field, so a typo cannot make a member that is never saved.
 Instance.__newindex = function(inst, k, v)
-  local n = inst.class.__plain[k]
+  local cls = inst.class
+  local n = cls.__gen == class_gen and cls.__plain[k]
   if not n then
     n = name_of(inst, k)
     if n == PROP then return rt.set(inst, k, v) end
@@ -1342,33 +1375,22 @@ end
 
 -- ── properties ──────────────────────────────────────────────────────────────
 
+-- find_prop gives the receiver, then an auto-property's backer or a get/set function.
 local function find_prop(recv, lp, kind)
-  local inst = recv
-  if not is_instance(inst) then
-    -- an engine class's own property (GlobalVariable.Value), self being the ref
-    local c = rt.load(class_of(recv))
-    while c do
-      local f = c.__fn[kind .. lp]
-      if f then return recv, nil, f end
-      c = parent_of(c)
-    end
-    for _, i in ipairs(ordered[recv] or {}) do
-      if find_prop(i, lp, kind) then
-        inst = i
-        break
-      end
-    end
-    if not is_instance(inst) then return nil end
+  if is_instance(recv) then
+    ensure_flat(recv.class)
+    local found = recv.class.__accessors[kind .. lp]
+    if type(found) == "string" then return recv, found end
+    return found and recv, nil, found
   end
-  local c = inst.class
-  while c do
-    local backer = c.__autoprop[lp]
-    if backer then return inst, backer end
-    local f = c.__fn[kind .. lp]
-    if f then return inst, nil, f end
-    c = parent_of(c)
+  -- an engine class's own property (GlobalVariable.Value), self being the ref
+  local cls = rt.load(class_of(recv))
+  local f = cls and lookup(cls, nil, kind .. lp)
+  if f then return recv, nil, f end
+  for _, inst in ipairs(ordered[recv] or {}) do
+    local owner, backer, fn = find_prop(inst, lp, kind)
+    if owner then return owner, backer, fn end
   end
-  return nil
 end
 
 function rt.get(obj, prop)

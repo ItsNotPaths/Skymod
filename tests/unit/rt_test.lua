@@ -458,3 +458,71 @@ assert(fuses.on == -1, "a timer with no default runs from zero")
 fuses.off = 2.0
 rt.advance(0.5, 0)
 assert(fuses.off == 1.5, "a stopped clock starts when it is set")
+
+-- a state's function: the child's state, the child's default, the parent's state, the parent's default
+files.stateparent = [[
+  local rt = require('skymod.rt')
+  local C = rt.class("StateParent", "ObjectReference")
+  for _, name in ipairs({ "a", "b", "c", "d" }) do C.__fn[name] = function() return "parent" end end
+  C.__states["s"] = {}
+  for _, name in ipairs({ "a", "b", "c" }) do C.__states["s"][name] = function() return "parent in S" end end
+  return C
+]]
+files.statechild = [[
+  local rt = require('skymod.rt')
+  local C = rt.class("StateChild", "StateParent")
+  C.__fn["a"] = function() return "child" end
+  C.__fn["b"] = function() return "child" end
+  C.__states["s"] = { a = function() return "child in S" end }
+  return C
+]]
+local stateful = rt.instance(ref(0x2200), "StateChild")
+local function answers()
+  return table.concat({ stateful:A(), stateful:B(), stateful:C(), stateful:D() }, ", ")
+end
+assert(answers() === "child, child, parent, parent", "the default state")
+rt.goto_state(stateful, "S")
+assert(answers() === "child in S, child, parent in S, parent", "a named state")
+rt.goto_state(stateful, "Undeclared")
+assert(answers() === "child, child, parent, parent", "an undeclared state acts as the default one")
+
+-- a child's setter goes before its parent's auto-property; the getter stays the parent's
+files.gate = [[
+  local rt = require('skymod.rt')
+  local C = rt.class("Gate", "ObjectReference")
+  C.__vars = { ["::open_var"] = rt.int(1) }
+  C.__autoprop["open"] = "::open_var"
+  return C
+]]
+files.safegate = [[
+  local rt = require('skymod.rt')
+  local C = rt.class("SafeGate", "Gate")
+  C.__fn["__propset_open"] = function(self, v) self.vars["::open_var"] = v * 10 end
+  return C
+]]
+local gate = rt.instance(ref(0x2201), "SafeGate")
+rt.set(gate, "Open", 2)
+assert(rt.get(gate, "Open") == 20, "the child's setter, the parent's backer")
+
+-- a native is the engine's own function, with nothing around it
+assert(rawequal(rt.native("ObjectReference", "Disable", false), world.ObjectReference.Disable), "a native binds direct")
+
+-- a change to a parent class reaches a child that is already in use
+assert(not pcall(function() return stateful:Added() end), "no such function yet")
+local Parent = rt.load("StateParent")
+function Parent:D() return "patched" end
+function Parent:Added(n) return n end
+rt.params(Parent, "Added", { { "n", 4 } })
+local InS = rt.state(Parent, "S")
+function InS:D() return "patched in S" end
+assert(stateful:D() === "patched" and stateful:Added() == 4, "a new default function and its parameters")
+rt.goto_state(stateful, "S")
+assert(stateful:D() === "patched in S", "a new state function")
+InS.d = function() return "patched in S again" end
+assert(stateful:D() === "patched in S again", "replacing a lowercase state function reaches children")
+
+-- a cached plain field lookup invalidates when a parent adds a method of that name
+assert(gate.Open == 20, "populates __plain on SafeGate")
+local Gate = rt.load("Gate")
+function Gate:Open() return "opened" end
+assert(gate:Open() === "opened", "stale __plain does not shadow a new parent method")

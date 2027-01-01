@@ -5,5 +5,4 @@
 return function(C)
 	C.__fn.deletewhenable = nil
 	C.__fn.movetowhenunloaded = nil
-	C.__cache = {}
 end
