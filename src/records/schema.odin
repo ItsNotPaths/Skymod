@@ -1,9 +1,9 @@
-package converters
+package records
 
 // The inklib schema of imported records. A link that can name several kinds is a symbol; only a
 // parent and `after` are references.
 
-import ink "../../inklib/bindings"
+import ink "../inklib/bindings"
 
 // rpg_ink_config is an inklib config for imported mods. Zero caps keep inklib's defaults.
 rpg_ink_config :: proc(record_cap: u32 = 0, entry_cap: u32 = 0, mod_bytes: uint = 0) -> ink.Config {
