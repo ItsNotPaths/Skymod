@@ -111,12 +111,17 @@ open_world :: proc "c" (L: ^lua.State) -> c.int {
 		lua.setfield(L, -2, v.name)
 	}
 	register_class_verbs(vm, L, world, WORLD_REF_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_FORMS_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_GAME_VERBS[:])
 	register_class_verbs(vm, L, world, WORLD_ACTOR_VERBS[:])
 	register_class_verbs(vm, L, world, WORLD_INVENTORY_VERBS[:])
-	register_class_verbs(vm, L, world, WORLD_MISC_VERBS[:])
-	register_class_verbs(vm, L, world, WORLD_QUEST_VERBS[:])
 	register_class_verbs(vm, L, world, WORLD_MAGIC_VERBS[:])
-	register_class_verbs(vm, L, world, WORLD_QUERY_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_QUEST_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_DIALOGUE_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_SOUND_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_VISUALS_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_WEATHER_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_MATH_VERBS[:])
 	install_stubs(vm, L, world)
 	lua.pushvalue(L, world)
 	lua.setfield(L, lua.REGISTRYINDEX, WORLD_KEY)
@@ -259,6 +264,12 @@ opt_bool_arg :: proc(L: ^lua.State, i: c.int, def := false) -> bool {
 opt_str_arg :: proc(L: ^lua.State, i: c.int, def := "") -> string {
 	if lua.isnoneornil(L, i) {return def}
 	return to_string(L, i)
+}
+
+// opt_vec_arg is arguments `i` to `i + 2` as x, y, z.
+@(private)
+opt_vec_arg :: proc(L: ^lua.State, i: c.int) -> [3]f32 {
+	return {opt_num_arg(L, i), opt_num_arg(L, i + 1), opt_num_arg(L, i + 2)}
 }
 
 @(private)

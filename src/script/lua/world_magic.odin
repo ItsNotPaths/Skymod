@@ -1,11 +1,13 @@
 package script_lua
 
-// world.ActiveMagicEffect, Spell and Scroll, and the magic verbs of Actor, Game and ObjectReference.
+// world.ActiveMagicEffect, MagicEffect, Spell, Scroll and the other magic items, and the magic verbs of Actor,
+// Game and ObjectReference.
 // The self of an ActiveMagicEffect is its effect handle.
 
 import "core:c"
 import lua "../../../vendor/lua"
 import script ".."
+import "../../gamedb"
 import "../../worldstate"
 
 // (hole soul-gems :tags (magic unclaimed) :sev gap) soul trap fills no gem: Actor.TrapSoul is not a native, SLGM capacity and fill are not indexed, an inventory stack holds no soul and the Soul Trap perk entries are unread; nothing recharges an item.
@@ -23,6 +25,9 @@ WORLD_MAGIC_VERBS := [?]Class_Verb {
 	{"Actor", "ApplyEffect", actor_apply_effect},
 	{"Actor", "DispelEffect", actor_dispel_effect},
 	{"Actor", "DispelTagged", actor_dispel_tagged},
+	{"Actor", "HasMagicEffect", actor_has_magic_effect},
+	{"Actor", "HasMagicEffectWithKeyword", ref_has_effect_keyword},
+	{"ObjectReference", "HasEffectKeyword", ref_has_effect_keyword},
 	{"Actor", "DoCombatSpellApply", actor_combat_spell_apply},
 	{"Actor", "SetAlpha", actor_set_alpha},
 	{"Actor", "IsCommandedActor", actor_is_commanded},
@@ -37,6 +42,12 @@ WORLD_MAGIC_VERBS := [?]Class_Verb {
 	{"Scroll", "Cast", spell_cast},
 	{"ObjectReference", "InterruptCast", no_effect_yet},
 	{"ObjectReference", "KnockAreaEffect", no_effect_yet},
+	{"Spell", "IsHostile", item_is_hostile},
+	{"Enchantment", "IsHostile", item_is_hostile},
+	{"Potion", "IsHostile", item_is_hostile},
+	{"Ingredient", "IsHostile", item_is_hostile},
+	{"MagicEffect", "GetAssociatedSkill", effect_get_associated_skill},
+	{"MagicEffect", "GetResistance", effect_get_resistance},
 
 	{"ActiveMagicEffect", "Dispel", effect_dispel},
 	{"ActiveMagicEffect", "SetActive", effect_set_active},
@@ -54,6 +65,10 @@ WORLD_MAGIC_VERBS := [?]Class_Verb {
 	{"ActiveMagicEffect", "UnregisterForUpdateGameTime", unregister_update_game_time},
 	{"ActiveMagicEffect", "RegisterForAnimationEvent", register_anim_event},
 	{"ActiveMagicEffect", "UnregisterForAnimationEvent", unregister_anim_event},
+	{"ActiveMagicEffect", "RegisterForLOS", form_register_los},
+	{"ActiveMagicEffect", "RegisterForSingleLOSGain", form_register_single_los_gain},
+	{"ActiveMagicEffect", "RegisterForSingleLOSLost", form_register_single_los_lost},
+	{"ActiveMagicEffect", "UnregisterForLOS", form_unregister_los},
 }
 
 // ── spell lists ──────────────────────────────────────────────────────────────
@@ -163,6 +178,24 @@ actor_combat_spell_apply :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 @(private = "file")
 no_effect_yet :: proc(vm: ^VM, L: ^lua.State) -> c.int {return 0}
 
+// ── magic records ────────────────────────────────────────────────────────────
+
+@(private = "file")
+item_is_hostile :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, gamedb.is_hostile(vm.ctx.db, opt_ref_arg(vm, 1)))
+}
+
+@(private = "file")
+effect_get_associated_skill :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_str(L, script.associated_skill(&vm.ctx, opt_ref_arg(vm, 1)))
+}
+
+// GetResistance(effect), SKSE's name: the actor value that resists the effect, "" for none.
+@(private = "file")
+effect_get_resistance :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_str(L, worldstate.effect_resistance(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)))
+}
+
 // ── effects on an actor ──────────────────────────────────────────────────────
 
 // ApplyEffect(actor, effect, magnitude = 0[, duration]), not Papyrus: with no duration the effect
@@ -197,6 +230,16 @@ actor_dispel_spell :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 actor_dispel_all_spells :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	script.dispel_all_spells(&vm.ctx, opt_ref_arg(vm, 1))
 	return 0
+}
+
+@(private = "file")
+actor_has_magic_effect :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.has_effect(vm.ctx.ws, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2)))
+}
+
+@(private = "file")
+ref_has_effect_keyword :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.has_effect_keyword(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2)))
 }
 
 // ── running effects ──────────────────────────────────────────────────────────

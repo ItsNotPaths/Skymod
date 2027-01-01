@@ -201,20 +201,6 @@ hook_apply :: proc "c" (L: ^lua.State) -> c.int {
 	return 0
 }
 
-// (hole named-form-home :tags script :sev struct) named_form is a general ref helper shared by world_api.odin and hooks.odin; move it to ref.odin or world_api.odin.
-// named_form is the form at `idx`: a ref, or the one a string names
-// (worldstate.form_by_name). 0 for none.
-@(private)
-named_form :: proc(vm: ^VM, idx: c.int) -> script.Form_ID {
-	form: script.Form_ID
-	if lua.type(vm.L, idx) == .STRING {
-		form, _ = worldstate.form_by_name(vm.ctx.ws, vm.ctx.db, to_string(vm.L, idx))
-	} else {
-		form, _ = read_ref(vm, vm.L, idx)
-	}
-	return form
-}
-
 // run_armor_hit is worldstate.Hooks.armor_hit: the armorhit hooks run on one worn piece's rating.
 @(private)
 run_armor_hit :: proc(data: rawptr, wearer, item: worldstate.Form_ID, rating: ^combat.Part) {

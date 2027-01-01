@@ -9,22 +9,27 @@ import script ".."
 import "../../formid"
 import "../../worldstate"
 
+// (hole warmth-rating :tags (records player) :sev polish) GetWarmthRating (Actor, Armor, Light; Survival mode) reads 0: no source gives how Survival rates warmth.
 @(private)
 WORLD_INVENTORY_VERBS := [?]Class_Verb {
 	{"ObjectReference", "AddItem", objref_add_item},
 	{"ObjectReference", "RemoveItem", objref_remove_item},
 	{"ObjectReference", "GetItemCount", objref_get_item_count},
+	{"ObjectReference", "GetAllItemsCount", ref_get_all_items_count},
+	{"ObjectReference", "IsContainerEmpty", ref_is_container_empty},
 	{"ObjectReference", "RemoveAllItems", objref_remove_all_items},
 	{"ObjectReference", "DropObject", objref_drop_object},
 	{"ObjectReference", "AddInventoryEventFilter", add_item_filter},
 	{"ObjectReference", "RemoveInventoryEventFilter", remove_item_filter},
 	{"ObjectReference", "RemoveAllInventoryEventFilters", remove_all_item_filters},
 	{"Actor", "GetGoldAmount", actor_get_gold_amount},
+	{"Actor", "IsOverEncumbered", actor_is_over_encumbered},
 	{"Courier", "RemoveRef", courier_remove_ref},
 
 	{"Actor", "EquipItem", actor_equip_item},
 	{"Actor", "UnequipItem", actor_unequip_item},
 	{"Actor", "IsEquipped", actor_is_equipped},
+	{"Actor", "WornHasKeyword", actor_worn_has_keyword},
 	{"Actor", "UnequipAll", actor_unequip_all},
 	{"Actor", "UnequipItemSlot", actor_unequip_item_slot},
 	{"Actor", "GetEquippedArmorInSlot", actor_get_equipped_armor_in_slot},
@@ -119,6 +124,21 @@ courier_remove_ref :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 		count     = opt_ref_arg(vm, 5),
 	})
 	return 0
+}
+
+@(private = "file")
+ref_get_all_items_count :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_int(L, script.all_items_count(&vm.ctx, opt_ref_arg(vm, 1)))
+}
+
+@(private = "file")
+ref_is_container_empty :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, len(worldstate.inv_items(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1))) == 0)
+}
+
+@(private = "file")
+actor_is_over_encumbered :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.over_encumbered(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)))
 }
 
 // ── equipment ────────────────────────────────────────────────────────────────
@@ -228,6 +248,11 @@ actorbase_set_outfit :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	ws := vm.ctx.ws
 	if outfit := opt_ref_arg(vm, 2); outfit != 0 {(&ws.sleep_outfits if opt_bool_arg(L, 3) else &ws.outfits)[opt_ref_arg(vm, 1)] = outfit}
 	return 0
+}
+
+@(private = "file")
+actor_worn_has_keyword :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.worn_has_keyword(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2)))
 }
 
 // ── projectiles ──────────────────────────────────────────────────────────────

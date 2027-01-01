@@ -1,7 +1,7 @@
 package script_lua
 
-// world.<Class>.<Method> over actors: actor values, perks, factions, AI orders, crime, levels and
-// encounter zones. An instance verb takes its receiver as argument 1.
+// world.<Class>.<Method> over actors and their bases: traits, senses, actor values, perks, factions, AI orders,
+// crime, levels and encounter zones. An instance verb takes its receiver as argument 1.
 
 import "core:c"
 import "core:log"
@@ -9,14 +9,46 @@ import "core:strings"
 import lua "../../../vendor/lua"
 import script ".."
 import "../../actorstate"
+import "../../formats/esm"
 import "../../formid"
 import "../../gamedb"
+import "../../sighthost"
 import "../../worldstate"
 
 // (hole look-at-target :tags (threading animation ai unclaimed) :sev gap :needs (anim-state-snapshot)) SetLookAt has no store. Wanted: a look-at target per actor on the sim (script or AI), published in the actor view; main applies the head turn when it samples.
 // (hole look-at :tags (ai animation unclaimed) :sev gap :needs animation) SetLookAt and ClearLookAt are stubs: no head tracking.
+// (hole ai-reads :tags ai :sev gap) no read for SetNotShowOnStealthMeter, SetAllowFlyingMountLandingRequests.
 @(private)
 WORLD_ACTOR_VERBS := [?]Class_Verb {
+	{"Actor", "GetActorBase", objref_get_base_object},
+	{"Actor", "GetLeveledActorBase", actor_get_leveled_actor_base},
+	{"Actor", "GetRace", actor_get_race},
+	{"Actor", "SetGhost", set_ghost},
+	{"Actor", "IsGhost", is_ghost},
+	{"Actor", "IsEssential", is_essential},
+	{"ActorBase", "GetRace", base_get_race},
+	{"ActorBase", "GetSex", base_get_sex},
+	{"ActorBase", "GetClass", base_get_class},
+	{"ActorBase", "GetDeadCount", base_get_dead_count},
+	{"ActorBase", "SetEssential", set_essential},
+	{"ActorBase", "IsEssential", is_essential},
+	{"ActorBase", "SetProtected", set_protected},
+	{"ActorBase", "IsProtected", is_protected},
+	{"ActorBase", "SetInvulnerable", set_invulnerable},
+	{"ActorBase", "IsInvulnerable", is_invulnerable},
+	{"ActorBase", "IsUnique", is_unique},
+
+	{"Actor", "HasLOS", actor_has_los},
+	{"Actor", "GetSightLevel", actor_get_sight_level},
+	{"Actor", "IsDetectedBy", actor_is_detected_by},
+
+	{"Actor", "ShowGiftMenu", actor_show_gift_menu},
+	{"ActorBase", "GetGiftFilter", base_get_gift_filter},
+
+	{"Actor", "Kill", actor_kill},
+	{"Actor", "Resurrect", actor_resurrect},
+	{"Actor", "IsDead", actor_is_dead},
+	{"Actor", "GetKiller", actor_get_killer},
 	{"Actor", "StartDeferredKill", actor_start_deferred_kill},
 	{"Actor", "EndDeferredKill", actor_end_deferred_kill},
 	{"Actor", "SetCriticalStage", actor_set_critical_stage},
@@ -42,12 +74,17 @@ WORLD_ACTOR_VERBS := [?]Class_Verb {
 	{"Actor", "SetFactionRank", actor_set_faction_rank},
 	{"Actor", "ModFactionRank", actor_mod_faction_rank},
 	{"Actor", "GetFactionRank", actor_get_faction_rank},
+	{"Actor", "IsGuard", actor_is_guard},
 	{"Actor", "RemoveFromFaction", actor_remove_from_faction},
 	{"Actor", "RemoveFromAllFactions", actor_remove_from_all_factions},
 	{"Actor", "GetCrimeFaction", actor_get_crime_faction},
 	{"Actor", "SetCrimeFaction", actor_set_crime_faction},
 	{"Actor", "GetRelationshipRank", actor_get_relationship_rank},
 	{"Actor", "SetRelationshipRank", actor_set_relationship_rank},
+	{"Actor", "GetHighestRelationshipRank", actor_get_highest_relationship_rank},
+	{"Actor", "GetLowestRelationshipRank", actor_get_lowest_relationship_rank},
+	{"Actor", "HasFamilyRelationship", actor_has_family_relationship},
+	{"Actor", "HasParentRelationship", actor_has_parent_relationship},
 
 	{"Actor", "IsSneaking", actor_is_sneaking},
 	{"Actor", "StartSneaking", actor_start_sneaking},
@@ -59,6 +96,7 @@ WORLD_ACTOR_VERBS := [?]Class_Verb {
 
 	{"Actor", "EvaluatePackage", actor_evaluate_package},
 	{"Actor", "GetCurrentPackage", actor_get_current_package},
+	{"Package", "GetTemplate", package_get_template},
 	{"Actor", "MoveToPackageLocation", actor_move_to_package_location},
 	{"Actor", "PathToReference", actor_path_to},
 	{"Actor", "PathTo", actor_path_to},
@@ -121,7 +159,130 @@ WORLD_ACTOR_VERBS := [?]Class_Verb {
 	{"ActiveMagicEffect", "UnregisterForZoneLevelSet", form_unregister_zone_level_set},
 }
 
+// ── traits ───────────────────────────────────────────────────────────────────
+
+@(private = "file")
+actor_get_leveled_actor_base :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_opt_ref(L, script.leveled_base(&vm.ctx, opt_ref_arg(vm, 1)))
+}
+
+@(private = "file")
+actor_get_race :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_opt_ref(L, worldstate.actor_traits(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)).race)
+}
+
+@(private = "file")
+base_get_race :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	base, _ := gamedb.actor_base(vm.ctx.db, opt_ref_arg(vm, 1))
+	return push_opt_ref(L, base.race)
+}
+
+// GetSex: 0 male, 1 female.
+@(private = "file")
+base_get_sex :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	female := gamedb.actor_traits(vm.ctx.db, opt_ref_arg(vm, 1)).flags & esm.ACBS_FEMALE != 0
+	return push_int(L, i32(female))
+}
+
+@(private = "file")
+base_get_class :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_opt_ref(L, gamedb.template_part(vm.ctx.db, opt_ref_arg(vm, 1), esm.ACBS_TEMPLATE_STATS).class)
+}
+
+@(private = "file")
+base_get_dead_count :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_int(L, worldstate.dead_count(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)))
+}
+
+// set_flag is Set*(actor or base, on = true) over an ACBS flag.
+@(private = "file")
+set_flag :: proc(vm: ^VM, L: ^lua.State, bit: u32) -> c.int {
+	worldstate.set_actor_flag(vm.ctx.ws, opt_ref_arg(vm, 1), bit, opt_bool_arg(L, 2, true))
+	return 0
+}
+
+@(private = "file")
+has_flag :: proc(vm: ^VM, L: ^lua.State, bit: u32) -> c.int {
+	return push_bool(L, worldstate.actor_flag(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), bit))
+}
+
+@(private = "file")
+set_ghost :: proc(vm: ^VM, L: ^lua.State) -> c.int {return set_flag(vm, L, esm.ACBS_GHOST)}
+@(private = "file")
+is_ghost :: proc(vm: ^VM, L: ^lua.State) -> c.int {return has_flag(vm, L, esm.ACBS_GHOST)}
+@(private = "file")
+set_essential :: proc(vm: ^VM, L: ^lua.State) -> c.int {return set_flag(vm, L, esm.ACBS_ESSENTIAL)}
+@(private = "file")
+is_essential :: proc(vm: ^VM, L: ^lua.State) -> c.int {return has_flag(vm, L, esm.ACBS_ESSENTIAL)}
+@(private = "file")
+set_protected :: proc(vm: ^VM, L: ^lua.State) -> c.int {return set_flag(vm, L, esm.ACBS_PROTECTED)}
+@(private = "file")
+is_protected :: proc(vm: ^VM, L: ^lua.State) -> c.int {return has_flag(vm, L, esm.ACBS_PROTECTED)}
+@(private = "file")
+set_invulnerable :: proc(vm: ^VM, L: ^lua.State) -> c.int {return set_flag(vm, L, esm.ACBS_INVULNERABLE)}
+@(private = "file")
+is_invulnerable :: proc(vm: ^VM, L: ^lua.State) -> c.int {return has_flag(vm, L, esm.ACBS_INVULNERABLE)}
+@(private = "file")
+is_unique :: proc(vm: ^VM, L: ^lua.State) -> c.int {return has_flag(vm, L, esm.ACBS_UNIQUE)}
+
+// ── senses ───────────────────────────────────────────────────────────────────
+
+@(private = "file")
+actor_has_los :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, sighthost.has_los(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2)))
+}
+
+// GetSightLevel(akTarget, aiMode = 0) is ours: how much of the target this actor sees, 0..1, by sighthost.Mode.
+@(private = "file")
+actor_get_sight_level :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	mode := opt_int_arg(L, 3)
+	if mode < 0 || mode > i32(max(sighthost.Mode)) {return push_num(L, 0)}
+	return push_num(L, sighthost.level(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2), sighthost.Mode(mode)))
+}
+
+// IsDetectedBy(akOther): the other actor is the viewer.
+@(private = "file")
+actor_is_detected_by :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.detected(vm.ctx.ws, opt_ref_arg(vm, 2), opt_ref_arg(vm, 1)))
+}
+
+// ── gifts ────────────────────────────────────────────────────────────────────
+
+// (hole gift-menu :tags (ui player) :sev gap) no gift menu screen: ShowGiftMenu shows nothing and returns 0 items given, so a follower or child gift ends at once.
+@(private = "file")
+actor_show_gift_menu :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_int(L, 0)
+}
+
+@(private = "file")
+base_get_gift_filter :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	base, _ := gamedb.actor_base(vm.ctx.db, opt_ref_arg(vm, 1))
+	return push_opt_ref(L, base.gift_filter)
+}
+
 // ── death ────────────────────────────────────────────────────────────────────
+
+@(private = "file")
+actor_kill :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	script.kill(&vm.ctx, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2))
+	return 0
+}
+
+@(private = "file")
+actor_resurrect :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	script.resurrect(&vm.ctx, opt_ref_arg(vm, 1))
+	return 0
+}
+
+@(private = "file")
+actor_is_dead :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.is_dead(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)))
+}
+
+@(private = "file")
+actor_get_killer :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_opt_ref(L, vm.ctx.ws.killers[opt_ref_arg(vm, 1)])
+}
 
 // StartDeferredKill: the actor does not die at 0 Health until EndDeferredKill.
 @(private = "file")
@@ -315,6 +476,35 @@ actor_set_relationship_rank :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	return 0
 }
 
+@(private = "file")
+actor_is_guard :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.in_faction(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), formid.IS_GUARD_FACTION))
+}
+
+@(private = "file")
+actor_get_highest_relationship_rank :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	_, highest := worldstate.rel_rank_range(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1))
+	return push_int(L, highest)
+}
+
+@(private = "file")
+actor_get_lowest_relationship_rank :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	lowest, _ := worldstate.rel_rank_range(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1))
+	return push_int(L, lowest)
+}
+
+// HasFamilyRelationship(actor, other = None)
+@(private = "file")
+actor_has_family_relationship :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	association := worldstate.rel_association(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2))
+	return push_bool(L, gamedb.association_is_family(vm.ctx.db, association))
+}
+
+@(private = "file")
+actor_has_parent_relationship :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_bool(L, worldstate.rel_is_parent(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1), opt_ref_arg(vm, 2)))
+}
+
 // ── stance and movement ──────────────────────────────────────────────────────
 
 @(private = "file")
@@ -439,6 +629,11 @@ actor_is_in_combat :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 @(private = "file")
 actor_get_combat_target :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	return push_opt_ref(L, vm.ctx.ws.ai.fighting[opt_ref_arg(vm, 1)])
+}
+
+@(private = "file")
+package_get_template :: proc(vm: ^VM, L: ^lua.State) -> c.int {
+	return push_opt_ref(L, gamedb.package_template_of(vm.ctx.db, opt_ref_arg(vm, 1)))
 }
 
 // ── faction relations ────────────────────────────────────────────────────────

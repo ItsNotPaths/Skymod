@@ -96,6 +96,19 @@ read_ref :: proc "contextless" (vm: ^VM, L: ^lua.State, idx: c.int) -> (form: sc
 	return
 }
 
+// named_form is the form at `idx`: a ref, or the one a string names
+// (worldstate.form_by_name). 0 for none.
+@(private)
+named_form :: proc(vm: ^VM, idx: c.int) -> script.Form_ID {
+	form: script.Form_ID
+	if lua.type(vm.L, idx) == .STRING {
+		form, _ = worldstate.form_by_name(vm.ctx.ws, vm.ctx.db, to_string(vm.L, idx))
+	} else {
+		form, _ = read_ref(vm, vm.L, idx)
+	}
+	return form
+}
+
 // ── metamethods ────────────────────────────────────────────────────────────────
 
 // ref_tostring formats a ref as `[Class 0xFORMID "label"]` (label omitted when unknown). Upvalue 1 = ^VM.
