@@ -23,8 +23,8 @@ Form_ID :: gamedb.Form_ID
 EVAL_EVERY :: f32(1) // seconds between package selections
 
 // OFFSCREEN_TURNS: actors outside the loaded cells step in turns, each once every this many ticks
-// with that many ticks' time (10 Hz at 60), the way detection's viewers look.
-OFFSCREEN_TURNS :: 6
+// with that many ticks' time (2 Hz at 60).
+OFFSCREEN_TURNS :: 30
 
 // Agent is an actor's running package. None of it is saved.
 Agent :: struct {
@@ -59,10 +59,12 @@ Agent :: struct {
 }
 
 World :: struct {
-	agents:     map[Form_ID]Agent,
-	persistent: [dynamic]Form_ID, // the persistent actor placements, which live while unloaded
-	turn:       u64, // counts tick_unloaded's ticks: whose turn it is (OFFSCREEN_TURNS)
-	present:    [dynamic]Form_ID, // the loaded actors and the player this tick: whom combat and guards look at
+	agents:           map[Form_ID]Agent,
+	persistent_turns: [OFFSCREEN_TURNS][dynamic]Form_ID, // persistent actor placements, bucketed by turn
+	persistent_ready: bool,
+	turn:             u64, // counts tick_unloaded's ticks: whose turn it is (OFFSCREEN_TURNS)
+	present:          [dynamic]Form_ID, // the loaded actors and the player this tick: whom combat and guards look at
+	active_fighters:  map[Form_ID]bool, // actors in combat or spectating (avoids scanning all agents per tick)
 	mesh:       nav.Path_Mesh,
 	routes:     nav.Route_Index,
 	quest_vars: conditions.Quest_Vars, // GetVMQuestVariable reads the script VM
@@ -86,7 +88,7 @@ tick_loaded :: proc(w: ^World, ws: ^worldstate.World_State, db: ^gamedb.DB, acto
 	scene_pack, _, action := worldstate.scene_package(ws, db, actor)
 	a.eval_in -= dt
 	if worldstate.take(&ws.ai.evaluate, actor) {a.eval_in = 0}
-	watch_fights(ws, db, a, actor, dt)
+	watch_fights(w, ws, db, a, actor, dt)
 	if override_now(a^) != a.override {a.eval_in = 0}
 	if worldstate.take(&ws.ai.to_package, actor) && a.pack != 0 {
 		jump_to_destination(w, ws, db, a, actor, feet)
@@ -283,16 +285,18 @@ cross_load_door :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, a: ^Agent, 
 // selection, and the walk to where the package sends them, over the navmeshes, at package speed.
 // Anyone else waits and is placed when its cell loads.
 tick_unloaded :: proc(w: ^World, ws: ^worldstate.World_State, db: ^gamedb.DB, loaded: map[Form_ID]bool, dt: f32) {
-	if len(w.persistent) == 0 {
+	if !w.persistent_ready {
+		w.persistent_ready = true
 		for id in db.persistent_refs {
-			if r, ok := gamedb.ref_by_formid(db, id); ok && gamedb.is_actor(db, r.base) {append(&w.persistent, id)}
+			if r, ok := gamedb.ref_by_formid(db, id); ok && gamedb.is_actor(db, r.base) {
+				append(&w.persistent_turns[u64(id) % OFFSCREEN_TURNS], id)
+			}
 		}
 	}
 	w.turn += 1
 	step := dt * OFFSCREEN_TURNS
-	for id in w.persistent {
-		if (u64(id) + w.turn) % OFFSCREEN_TURNS == 0 {step_unloaded(w, ws, db, loaded, id, step)}
-	}
+	bucket := (OFFSCREEN_TURNS - (w.turn % OFFSCREEN_TURNS)) % OFFSCREEN_TURNS
+	for id in w.persistent_turns[bucket] {step_unloaded(w, ws, db, loaded, id, step)}
 	for id, cr in ws.created {
 		if (u64(id) + w.turn) % OFFSCREEN_TURNS == 0 && gamedb.is_actor(db, cr.base) {step_unloaded(w, ws, db, loaded, id, step)}
 	}
@@ -456,8 +460,9 @@ destroy :: proc(w: ^World) {
 		delete(a.found)
 	}
 	delete(w.agents)
-	delete(w.persistent)
+	for &b in w.persistent_turns {delete(b)}
 	delete(w.present)
+	delete(w.active_fighters)
 	delete(w.loaded)
 	for _, list in w.visitors {delete(list)}
 	delete(w.visitors)

@@ -90,7 +90,9 @@ next :: proc "contextless" (inp: ^Input, f: Fighter) -> (c: Fight) {
 	h := inp.host
 	actors := plugin.items(inp.actors)
 	me, _ := find(actors, f.actor)
-	if me.dead || h.world.actor_value(h.world.data, f.actor, "Aggression", .Value) < 0 {return {}} // below 0: calmed
+	if me.dead {return {}}
+	aggression := h.world.actor_value(h.world.data, f.actor, "Aggression", .Value)
+	if aggression < 0 {return {}} // below 0: calmed
 	c = f.fight
 	c.swing = max(c.swing - inp.dt, 0)
 	if f.struck_by != 0 {
@@ -104,16 +106,18 @@ next :: proc "contextless" (inp: ^Input, f: Fighter) -> (c: Fight) {
 		}
 		c = {}
 	}
+	if aggression < 1 && !aggro.on {return {}}
 
 	attack, near := Form_ID(0), Form_ID(0)
 	attack_d, near_d := max(f32), max(f32)
 	reach := max(aggro.warn, aggro.warn_attack, aggro.attack) if aggro.on else 0
 	for other in actors {
-		if other.id == me.id {continue}
-		seen := detected(h, me.id, other.id)
+		if other.id == me.id || other.dead {continue}
 		d := distance_xy(me, other)
-		if !seen && d > reach || d > DISENGAGE || other.dead || h.world.relation(h.world.data, me.id, other.id) >= .Ally {continue}
-		if seen && d < attack_d && attacks_on_sight(h, me.id, other.id) {attack, attack_d = other.id, d}
+		if d > DISENGAGE {continue}
+		seen := detected(h, me.id, other.id)
+		if !seen && d > reach || h.world.relation(h.world.data, me.id, other.id) >= .Ally {continue}
+		if seen && d < attack_d && attacks_on_sight(h, me.id, other.id, aggression) {attack, attack_d = other.id, d}
 		if d < near_d {near, near_d = other.id, d}
 	}
 	if attack != 0 {return {engage(h, me.id), attack, 0, c.swing}}
@@ -158,8 +162,7 @@ keeps :: proc "contextless" (inp: ^Input, me: plugin.Actor, c: Fight, aggro: Agg
 // attacks_on_sight: Aggressive attacks the hostile actors it has detected, Very Aggressive
 // neutrals too, Frenzied anyone.
 @(private = "file")
-attacks_on_sight :: proc "contextless" (h: Host, actor, other: Form_ID) -> bool {
-	aggression := h.world.actor_value(h.world.data, actor, "Aggression", .Value)
+attacks_on_sight :: proc "contextless" (h: Host, actor, other: Form_ID, aggression: f32) -> bool {
 	return aggression >= 2 || aggression >= 1 && h.world.hostile(h.world.data, actor, other)
 }
 

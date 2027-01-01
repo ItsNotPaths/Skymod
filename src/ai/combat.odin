@@ -42,11 +42,17 @@ tick_combat :: proc(w: ^World, ws: ^worldstate.World_State, db: ^gamedb.DB, t: ^
 		a := agent_of(w, ws, db, ask.actor)
 		if ask.target == 0 && a.combat.state != .None {interrupt(w, ask.actor)}
 		a.combat = {state = .Combat, target = ask.target} if ask.target != 0 else {}
+		track_fighter(w, ask.actor, a)
 	}
 	clear(&ws.ai.combat_asks)
-	for id, &a in w.agents {
-		if id not_in ws.ai.loaded {a.combat, a.spectating = {}, 0} // unloaded, it fights and watches no one
+	dropped := make([dynamic]Form_ID, context.temp_allocator)
+	for id in w.active_fighters {
+		if id not_in ws.ai.loaded {
+			if a, ok := &w.agents[id]; ok {a.combat, a.spectating = {}, 0} // unloaded, it fights and watches no one
+			append(&dropped, id)
+		}
 	}
+	for id in dropped {delete_key(&w.active_fighters, id)}
 	defer publish_fights(w, ws)
 	fighters := make([dynamic]combat.Fighter, 0, len(actors), context.temp_allocator)
 	for a in actors {
@@ -69,6 +75,16 @@ tick_combat :: proc(w: ^World, ws: ^worldstate.World_State, db: ^gamedb.DB, t: ^
 		a := agent_of(w, ws, db, s.actor)
 		if a.combat.state != .None && s.fight.state == .None {interrupt(w, s.actor)}
 		a.combat = s.fight
+		track_fighter(w, s.actor, a)
+	}
+}
+
+@(private)
+track_fighter :: proc(w: ^World, id: Form_ID, a: ^Agent) {
+	if a.combat.state != .None || a.spectating > 0 {
+		w.active_fighters[id] = true
+	} else {
+		delete_key(&w.active_fighters, id)
 	}
 }
 
@@ -76,8 +92,8 @@ tick_combat :: proc(w: ^World, ws: ^worldstate.World_State, db: ^gamedb.DB, t: ^
 @(private = "file")
 publish_fights :: proc(w: ^World, ws: ^worldstate.World_State) {
 	clear(&ws.ai.fighting)
-	for id, a in w.agents {
-		if a.combat.state == .Combat {ws.ai.fighting[id] = a.combat.target}
+	for id in w.active_fighters {
+		if a, ok := &w.agents[id]; ok && a.combat.state == .Combat {ws.ai.fighting[id] = a.combat.target}
 	}
 }
 
@@ -85,16 +101,18 @@ publish_fights :: proc(w: ^World, ws: ^worldstate.World_State) {
 // watch_fights keeps an actor out of combat a spectator for fAISpectatorRememberThreatTimer after
 // it last detected a fight it is not in.
 @(private)
-watch_fights :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, a: ^Agent, actor: Form_ID, dt: f32) {
+watch_fights :: proc(w: ^World, ws: ^worldstate.World_State, db: ^gamedb.DB, a: ^Agent, actor: Form_ID, dt: f32) {
 	a.spectating = max(a.spectating - dt, 0)
 	if a.combat.state != .None {return}
 	for fighter, target in ws.ai.fighting {
 		if fighter == actor || target == actor {continue}
 		if worldstate.detected(ws, actor, fighter) || worldstate.detected(ws, actor, target) {
 			a.spectating = gamedb.setting_float(db, "fAISpectatorRememberThreatTimer", 5)
+			track_fighter(w, actor, a)
 			return
 		}
 	}
+	track_fighter(w, actor, a)
 }
 
 // combat_aggro is the actor's aggro radii, through its AI data template.
