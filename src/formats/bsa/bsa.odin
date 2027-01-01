@@ -18,8 +18,7 @@ package bsa
 // decompress_lz4. Nothing else changes. (SE uses .bsa v105, NOT .ba2 — that's
 // Fallout 4; and SE textures are still full DDS, no header reconstruction.)
 
-import "core:bytes"
-import "core:compress/zlib"
+import "core:compress/deflate"
 import "core:encoding/endian"
 import "core:os"
 import "core:slice"
@@ -263,12 +262,12 @@ extract :: proc(arc: ^Archive, e: Entry, allocator := context.allocator) -> (dat
 // decompress_zlib inflates a zlib stream (LE / v104).
 @(private)
 decompress_zlib :: proc(stream: []u8, decomp_size: int, allocator := context.allocator) -> ([]u8, bool) {
-	out: bytes.Buffer
-	if err := zlib.inflate(stream, &out, false, decomp_size); err != nil {
-		bytes.buffer_destroy(&out)
+	out: [dynamic]u8
+	if err := deflate.decompress_zlib(&out, stream, decomp_size, allocator = allocator); err != nil {
+		delete(out)
 		return nil, false
 	}
-	return bytes.buffer_to_bytes(&out), true // buffer-owned slice; caller deletes
+	return out[:], true // caller deletes
 }
 
 // decompress_lz4 decodes an SE (v105) compressed payload. Bethesda wraps these in

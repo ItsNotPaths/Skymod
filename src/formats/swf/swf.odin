@@ -9,8 +9,7 @@ package swf
 // font tag holds an offset table → per-glyph SHAPE records (a bit-packed path of move/line/quad-curve
 // edges), a code table (glyph→char), and (optional) a layout block (ascent/descent + advances).
 
-import "core:bytes"
-import "core:compress/zlib"
+import "core:compress/deflate"
 
 Seg_Kind :: enum {
 	Move, // start a new contour at (x,y)
@@ -85,14 +84,14 @@ swf_body :: proc(file: []u8, allocator := context.allocator) -> ([]u8, bool) {
 	case "FWS", "GFX": // uncompressed SWF / uncompressed Scaleform GFX
 		return file[8:], true
 	case "CWS", "CFX": // zlib SWF / zlib Scaleform GFX (Skyrim's interface\exported\*.gfx are CFX)
-		out: bytes.Buffer
-		if err := zlib.inflate(file[8:], &out, false, flen - 8); err != nil {
-			bytes.buffer_destroy(&out)
+		out: [dynamic]u8
+		if err := deflate.decompress_zlib(&out, file[8:], flen - 8); err != nil {
+			delete(out)
 			return nil, false
 		}
-		data := make([]u8, len(out.buf), allocator)
-		copy(data, out.buf[:])
-		bytes.buffer_destroy(&out)
+		data := make([]u8, len(out), allocator)
+		copy(data, out[:])
+		delete(out)
 		return data, true
 	}
 	return nil, false

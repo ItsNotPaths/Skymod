@@ -816,17 +816,17 @@ put_object :: proc(v: ^View, o: ^Obj, name: string, x: any) {
 put_value :: proc(v: ^View, o: ^Obj, name: string, x: any) {
 	items := make([dynamic]string)
 	#partial switch _ in reflect.type_info_base(type_info_of(x.id)).variant {
-	case reflect.Type_Info_Struct:
+	case ^reflect.Type_Info_Struct:
 		inner: Obj
 		put_members(v, &inner, x)
 		if len(inner.fields) > 0 {put(o, name, object(&inner))}
 		return
-	case reflect.Type_Info_Array, reflect.Type_Info_Enumerated_Array:
+	case ^reflect.Type_Info_Array, ^reflect.Type_Info_Enumerated_Array:
 		if mem.check_zero(reflect.as_bytes(x)) {return}
 		for item in gamedb.array_items(x) {append(&items, value_json(v, item))}
-	case reflect.Type_Info_Slice:
+	case ^reflect.Type_Info_Slice:
 		for i in 0 ..< reflect.length(x) {append(&items, value_json(v, reflect.index(x, i)))}
-	case reflect.Type_Info_String:
+	case ^reflect.Type_Info_String:
 		put_text(o, name, x.(string))
 		return
 	case:
@@ -847,9 +847,9 @@ value_json :: proc(v: ^View, x: any) -> string {
 	case f32:    return number(value)
 	}
 	#partial switch _ in reflect.type_info_base(type_info_of(x.id)).variant {
-	case reflect.Type_Info_Enum:
+	case ^reflect.Type_Info_Enum:
 		return quote(gamedb.enum_key(x))
-	case reflect.Type_Info_Struct:
+	case ^reflect.Type_Info_Struct:
 		o: Obj
 		put_members(v, &o, x)
 		return object(&o)

@@ -13,7 +13,6 @@ package main
 // "kbm/keyboard_f", …) — basenames repeat across sets (Switch vs Switch 2), the slug
 // disambiguates. No SDL — pure formats code, runs headless.
 
-import "core:bytes"
 import "core:fmt"
 import "core:image"
 import "core:image/png"
@@ -107,7 +106,7 @@ bake :: proc(vendor_dir, out_path: string) {
 		i := len(entries)
 		cx := MARGIN + (i % COLS) * PITCH
 		cy := MARGIN + (i / COLS) * PITCH
-		src := bytes.buffer_to_bytes(&img.pixels)
+		src := img.pixels[:]
 		for row in 0 ..< CELL {
 			dst := ((cy + row) * ATLAS_W + cx) * 4
 			copy(atlas[dst:dst + CELL * 4], src[row * CELL * 4:])
@@ -170,13 +169,13 @@ encode_pak :: proc(w, h: int, rgba: []u8, entries: []promptpak.Entry) -> []u8 {
 	img.height = h
 	img.channels = 4
 	img.depth = 8
-	bytes.buffer_init(&img.pixels, rgba)
-	out: bytes.Buffer
+	append(&img.pixels, ..rgba)
+	out: [dynamic]u8
 	if err := qoi.save_to_buffer(&out, &img); err != nil {
 		fmt.eprintfln("error: qoi encode failed: %v", err)
 		os.exit(1)
 	}
-	return promptpak.write(w, h, entries, bytes.buffer_to_bytes(&out))
+	return promptpak.write(w, h, entries, out[:])
 }
 
 write_out :: proc(path: string, blob: []u8) {

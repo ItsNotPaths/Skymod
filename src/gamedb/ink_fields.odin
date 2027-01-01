@@ -40,7 +40,7 @@ enum_number :: proc(type: typeid, key: string) -> (n: i64, ok: bool) {
 array_items :: proc(array: any, allocator := context.temp_allocator) -> []any {
 	add :: proc(value: any, out: ^[dynamic]any) {
 		#partial switch _ in reflect.type_info_base(type_info_of(value.id)).variant {
-		case reflect.Type_Info_Array, reflect.Type_Info_Enumerated_Array:
+		case ^reflect.Type_Info_Array, ^reflect.Type_Info_Enumerated_Array:
 			for i in 0 ..< reflect.length(value) {add(reflect.index(value, i), out)}
 		case:
 			append(out, value)
@@ -82,22 +82,22 @@ read_value :: proc(l: ^Links, v: ^ink.Value, to: any) {
 	case:
 		info := reflect.type_info_base(type_info_of(to.id))
 		#partial switch t in info.variant {
-		case reflect.Type_Info_Struct:
+		case ^reflect.Type_Info_Struct:
 			read_members(l, v, to)
-		case reflect.Type_Info_Array, reflect.Type_Info_Enumerated_Array:
+		case ^reflect.Type_Info_Array, ^reflect.Type_Info_Enumerated_Array:
 			items := ink.items(v)
 			for item, i in array_items(to) {
 				if i < len(items) {read_value(l, items[i], item)}
 			}
-		case reflect.Type_Info_Slice:
+		case ^reflect.Type_Info_Slice:
 			items := ink.items(v)
 			memory, _ := mem.alloc_bytes(len(items) * t.elem_size, t.elem.align, l.db.allocator)
 			(^mem.Raw_Slice)(to.data)^ = {raw_data(memory), len(items)}
 			for item, i in items {read_value(l, item, {raw_data(memory[i * t.elem_size:]), t.elem.id})}
-		case reflect.Type_Info_Enum:
+		case ^reflect.Type_Info_Enum:
 			number, _ := enum_number(to.id, ink.as_text(v))
 			mem.copy(to.data, &number, info.size)
-		case reflect.Type_Info_Integer:
+		case ^reflect.Type_Info_Integer:
 			number := ink.as_int(v)
 			mem.copy(to.data, &number, info.size)
 		}

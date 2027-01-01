@@ -42,7 +42,7 @@ ui_session_open :: proc(s: ^UI_Session, r: ^render.Renderer, v: ^vfs.VFS, base, 
 		return false
 	}
 	s.atlas = atlas
-	ui.set_font(&s.atlas)
+	ui.set_font((^font.Atlas)(rawptr(&s.atlas))) // rawptr: a deliberate escape, ui_session_close clears it
 	s.ren = ui_render_init(r, &s.atlas, v)
 	s.host = UI_Host{base = base, vf = v}
 	lua_root := baseui_lua_root(base, context.temp_allocator)

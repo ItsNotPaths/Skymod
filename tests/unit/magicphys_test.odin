@@ -91,6 +91,7 @@ fake_place :: proc "c" (data: rawptr, spell, caster: plugin.Form_ID, pos: [3]f32
 cast_phys :: proc(f: ^Fake_Phys, shape: magicphys.Shape, ticks := 0) {
 	f.ctx, f.shape = context, shape
 	f.actors = []plugin.Actor{{id = CASTER_P}, {id = NEAR_P, pos = {0, 300, 0}}, {id = FAR_P, pos = {0, 900, 0}}, {id = BEHIND_P, pos = {0, -300, 0}}}
+	defer f.actors = nil
 	f.hits.allocator, f.spawned.allocator, f.places.allocator = context.temp_allocator, context.temp_allocator, context.temp_allocator
 	table := magicphys.BUILTIN
 	casts := []magicphys.Cast{{spell = 0x800, caster = CASTER_P, from = {}, aim = {0, 1, 0}}}

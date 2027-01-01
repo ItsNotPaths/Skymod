@@ -1043,7 +1043,7 @@ destroy :: proc(db: ^DB) {
 	delete(db.load_tips)
 	delete(db.placed_hazards)
 	for field in reflect.struct_fields_zipped(DB) { // the maps own nothing now
-		if info, is_map := field.type.variant.(runtime.Type_Info_Map); is_map {
+		if info, is_map := field.type.variant.(^runtime.Type_Info_Map); is_map {
 			_ = runtime.map_free_dynamic((^runtime.Raw_Map)(uintptr(db) + field.offset)^, info.map_info)
 		}
 	}

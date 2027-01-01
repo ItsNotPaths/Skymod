@@ -6,8 +6,7 @@ package swf
 // ARGB (5). Both store RGB PREMULTIPLIED by alpha; we un-premultiply to straight RGBA (our UI shader
 // samples straight alpha). Sibling to the font-glyph path; reuses swf_body (zlib) + the tag walk.
 
-import "core:bytes"
-import "core:compress/zlib"
+import "core:compress/deflate"
 
 // Bitmap is a decoded image: straight (un-premultiplied) RGBA, top-down rows, w*h*4 bytes.
 Bitmap :: struct {
@@ -130,12 +129,11 @@ decode_lossless2 :: proc(tb: []u8, allocator: Allocator) -> (Bitmap, bool) {
 		return {}, false // 15-bit (4) or unknown — add if a UI asset needs it
 	}
 
-	buf: bytes.Buffer
-	defer bytes.buffer_destroy(&buf)
-	if err := zlib.inflate(tb[o:], &buf, false, expected); err != nil {
+	raw: [dynamic]u8
+	defer delete(raw)
+	if err := deflate.decompress_zlib(&raw, tb[o:], expected); err != nil {
 		return {}, false
 	}
-	raw := buf.buf[:]
 
 	out := make([]u8, w * h * 4, allocator)
 	switch format {

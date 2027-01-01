@@ -8,8 +8,7 @@ package main
 //
 // No SDL — pure formats code, runs headless.
 
-import "core:bytes"
-import "core:compress/zlib"
+import "core:compress/deflate"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -203,18 +202,18 @@ parse_swf :: proc(name: string, raw: []u8, detail := false) {
 	ver := raw[3]
 	flen := u32le(raw, 4)
 
-	out: bytes.Buffer
-	defer bytes.buffer_destroy(&out)
+	out: [dynamic]u8
+	defer delete(out)
 	body: []u8
 	switch sig {
 	case "FWS", "GFX": // uncompressed SWF / uncompressed Scaleform GFX
 		body = raw[8:]
 	case "CWS", "CFX": // zlib SWF / zlib Scaleform GFX (Skyrim's exported\*.gfx are CFX)
-		if err := zlib.inflate(raw[8:], &out, false, int(flen) - 8); err != nil {
+		if err := deflate.decompress_zlib(&out, raw[8:], int(flen) - 8); err != nil {
 			fmt.printfln("%s  (zlib decompress failed)", name)
 			return
 		}
-		body = out.buf[:]
+		body = out[:]
 	case "ZWS":
 		fmt.printfln("%s  v%d  LZMA-compressed (parser TBD)", name, ver)
 		return

@@ -631,7 +631,7 @@ test_game_time_updates :: proc(t: ^testing.T) {
 @(private = "file")
 fmt_int :: proc(n: int) -> string {
 	buf := make([]u8, 20, context.temp_allocator)
-	return strconv.itoa(buf, n)
+	return strconv.write_int(buf, i64(n), 10)
 }
 
 // AddItem/RemoveItem queue OnItemAdded/OnItemRemoved for the next tick, only for items the

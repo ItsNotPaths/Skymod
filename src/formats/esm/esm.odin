@@ -19,8 +19,7 @@ package esm
 // (tools/esmdump): the structure walks cleanly and resolved refs name real meshes.
 
 import "base:intrinsics"
-import "core:bytes"
-import "core:compress/zlib"
+import "core:compress/deflate"
 import "core:encoding/endian"
 import "core:strings"
 
@@ -412,14 +411,12 @@ cstr :: proc(b: []u8) -> string {
 
 @(private)
 inflate :: proc(stream: []u8, decomp_size: int, allocator := context.allocator) -> ([]u8, bool) {
-	context.allocator = allocator
-	out: bytes.Buffer
-	bytes.buffer_init_allocator(&out, 0, 0, allocator)
-	if err := zlib.inflate(stream, &out, false, decomp_size); err != nil {
-		bytes.buffer_destroy(&out)
+	out: [dynamic]u8
+	if err := deflate.decompress_zlib(&out, stream, decomp_size, allocator = allocator); err != nil {
+		delete(out)
 		return nil, false
 	}
-	return bytes.buffer_to_bytes(&out), true
+	return out[:], true
 }
 
 @(private)
