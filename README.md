@@ -1,100 +1,88 @@
 # SkyMod
 
-An OpenMW-like engine for Skyrim content, from a copy the user owns.
+SkyMod is an OpenMW-like engine for Skyrim content from a copy that the user owns.
 
-- Install time: reads game data and assets, converts them to open formats
-- Run time: loads only the converted formats
-- No Bethesda assets in the repo
-- Standard esp/esl/bsa mods work
+- At install time, SkyMod reads game data and assets and converts them to open formats.
+- At run time, SkyMod loads only the converted formats.
+- The repository contains no Bethesda assets.
+- Standard `.esp`, `.esl`, and `.bsa` mods work.
 
-Built on [Odin](https://odin-lang.org), [SDL3](https://github.com/libsdl-org/SDL),
+SkyMod uses [Odin](https://odin-lang.org), [SDL3](https://github.com/libsdl-org/SDL),
 [Jolt](https://github.com/jrouwe/joltphysics), [Lua](https://github.com/lua/lua),
-[FFmpeg](https://git.ffmpeg.org/ffmpeg.git),
+[FFmpeg](https://git.ffmpeg.org/ffmpeg.git), and
 [ba2](https://github.com/Ryan-rsm-McKenzie/bsa-rs).
 
 ## Changes from vanilla
 
-`*` = not done, needs a better solution, or unclaimed.
+`*` marks work that is not done, needs a better solution, or is unclaimed.
 
 ```
 scripts
   papyrus -> lua at install, no papyrus at run time
-  patched lua: != += && ||, strict === / ~==
-  Wait() loops -> per-tick timers, no script lag
-  455 hand rewrites of the costliest scripts
-  per-handler instruction budget, no runaway scripts
-  mods replace (.lua) or patch (.patch.lua) single functions
+  patched lua 5.4: != += && ||, strict === / ~==, case-fold ==
+  procedural world.* API and Wait() -> per-tick timers
+  505 patches of costly scripts, plus mod .lua / .patch.lua hooks
+  per-handler instruction budget, stack guards, 256 MiB VM cap
 
 actor values and factions
-  scripts create AVs by name (rt.actor_value)
+  scripts create AVs by name (rt.actor_value) and factions (rt.faction)
   AV kinds: static, latched, pool, timer, stopwatch, game-time clocks
-  AV parts: value, capacity, amount
-  perks and level are AVs; formulas read any AV
-  scripts create factions at runtime (rt.faction): ranks, crime, relations
-  script factions saved whole
+  AV parts: value, capacity, amount (perks and level are AVs)
+  script factions save whole: ranks, crime, relations
 
 simulation
-  fixed 60 Hz tick, apart from framerate
-  sim thread; main thread only draws
+  fixed 60 Hz sim thread, main thread only draws
   one game clock, no short-timer freeze
   time skip callers (sleep/wait, fast travel, jail)       *
 
 form and ref IDs
-  64-bit: slot << 32 | local
-  no 255-plugin or ESL limit
+  distinct 64-bit Form_ID (slot << 32 | local), no 255-plugin or ESL limit
   slot set once per plugin, never reused
   mod order changes overrides, never identity
   own slots for created refs, effects, script factions, lua forms
   mod UUID (skymod/mod.txt) carries forms across installs
 
 saves
-  add or reorder mods mid-save
-  script state saved as diff from defaults
-  spell lists saved as deltas
+  declarative opt-out v4 format with named CBOR sections
+  add or reorder mods mid-save, dead and removed forms drop cleanly
+  inklib rename/retire remap, script state and spells saved as deltas
   mod actor values stored by name
   compression (zstd)                                      *
 
 mods
-  built-in MO2-style manager, one folder per mod
-  plugin order from mod order
-  profiles, separators, locked base/DLC rows
-  inklib records define magic and perks; lua adds behaviors
-  native .so/.dll plugins replace engine seams
-  native plugins need user trust (path + SHA-256)
-  LE and SE in one engine
-  audio -> Opus at install; mods ship WAV or Ogg
+  built-in MO2-style manager, one folder per mod, profiles, separators
+  inklib JSON records hold all game data (imported or authored)
+  native .so/.dll plugins replace engine seams (trust: path + SHA-256)
+  LE and SE in one engine, audio -> Opus at install (WAV/Ogg for mods)
   asset cache eviction (built, off)                       *
 
 actors and combat
-  player is an actor like any NPC
+  player is an actor like any NPC, item instances keep their own form ID
   combat damage seam: gear, armor, crits, sneak, difficulty
   perks -> actor values + hit/armor hooks
-  item instances keep their own form ID
   actor states (sit, sleep, sneak, swing)                 *
-  bash and block damage                                   *
-  item tempering                                          *
-  mounts, flight, bleedout                                *
+  bash, block damage, tempering, mounts, flight, bleedout *
   animation                                               *
 
 magic
   spells, powers, scrolls, enchantments -> data + lua
   per-tick effect formulas, resist/stacking hooks
   spell shapes: beam, spray, projectile, aura
-  absorption, wards, disease, soul gems, poison           *
-  shouts                                                  *
+  absorption, wards, disease, soul gems, poison, shouts   *
   cast and enchantment visuals                            *
 
 render and ui
-  lua based ui framework        *
+  lua UI framework (HUD, main menu, loading screen, message boxes)
+  remaining ImGui menu screens                            *
 ```
 
 ## Requirements
 
-- Odin at `.odin-version` (others warn)
-- C/C++ toolchain, `cmake`, `curl`
+- Odin at the version in `.odin-version` (other versions warn)
+- C and C++ toolchain, `cmake`, `curl`
 - Rust (`cargo`), for the BSA packer in `build/bsa_glue`
 - Vulkan
-- Skyrim LE or SE to run (not for unit tests)
+- Skyrim LE or SE to run (not needed for unit tests)
 
 ## Build
 
@@ -103,44 +91,45 @@ render and ui
 ./build/test.sh        # type-check every package, run unit tests
 ./build/dev.sh --run   # debug build into build/out/, run it
 ./release.sh           # static release build into ../skymod-release/
-./quicktest.sh         # release.sh, then launch
 ```
 
-- Set your install in `settings.txt` (`source_game_se` or `source_game_le`)
-- Debug build reports leaks at exit; clean = `[mem] clean`
-- Log: `skymod.log` beside the binary; `--persist-logs` keeps one per run
+- Set your game path in `settings.txt` with `source_game_se` or `source_game_le`.
+- The debug build reports memory leaks at exit (`[mem] clean` means no leaks).
+- The binary writes `skymod.log` beside itself. Pass `--persist-logs` to keep one log per run.
 
 ## Layout
 
 ```
 src/
-  app/           executable: boot, main loop, cell load, UI screens
-  formats/       parsers, no engine deps: esm, nif, bsa, pex, swf, dds, ...
-  installer/     game detection, asset conversion
-  transpile/     papyrus (pex) -> lua
-  vfs/ assetdb/  asset lookup, runtime asset cache
-  gamedb/        record database, read-only
-  worldstate/    saved game state: actors, quests, crime, clock
-  world/         cells, streaming, placement
-  script/        lua runtime, natives
-  ai/ nav/       AI packages, movement, paths
-  conditions/    CTDA evaluation
-  plugin/        native plugin loader
-  <seam>/        combat, detection, sight, magic, magicphys, weather, graphics, condfn
-  render/ ui/    GPU drawing, UI
-  platform/      SDL window, devices, timing
-tools/           esmdump, nifdump, pexdump, pex2lua, scriptrun, ...
+  app/              executable: boot, main loop, cell load, UI screens
+  formats/          parsers, no engine deps: esm, nif, bsa, pex, swf, dds
+  installer/        game detection, asset conversion, ESM -> inklib import
+  transpile/        papyrus (pex) -> lua
+  inklib/ records/  layered C99 record store and schema
+  editor/           shared editor session over engine libraries
+  vfs/ assetdb/     asset lookup, runtime asset cache
+  gamedb/           read-only record database
+  worldstate/       saved game state: actors, quests, crime, clock, v4 saves
+  world/            cells, streaming, placement
+  script/           lua runtime, procedural world API
+  ai/ nav/          AI packages, movement, paths
+  conditions/       CTDA evaluation
+  plugin/           native plugin loader
+  <seam>/           combat, detection, sight, magic, magicphys, weather, graphics, condfn
+  render/ ui/       GPU drawing, Lua UI
+  platform/         SDL window, devices, timing
+tools/              esmdump, nifdump, pexdump, pex2lua, scriptrun
 tests/
-  unit/          synthetic fixtures only
-  plugins/       example native plugins
-  golden/        needs a local install (not committed)
-build/           build scripts, dependency patches
-vendor/          from download-deps.sh (not committed)
+  unit/ inklib/     synthetic fixtures only
+  plugins/          example native plugins
+  golden/           needs a local install (not committed)
+build/              build scripts, dependency patches
+vendor/             from download-deps.sh (not committed)
 ```
 
 ## Dependencies
 
-Fetched into `vendor/`, not committed. Our changes are patches in `build/`.
+`download-deps.sh` fetches these dependencies into `vendor/` (not committed). Patches live in `build/`.
 
 | Dependency | License |
 |---|---|
@@ -160,7 +149,7 @@ xEdit team, under the Mozilla Public License 2.0.
 
 ## License
 
-- GPL-3.0, see `LICENSE`
-- Native plugins link into the engine, so they must also be GPL-3.0
-- Skyrim and its content are the property of Bethesda Softworks
-- Not affiliated with Bethesda
+- SkyMod uses GPL-3.0 (see `LICENSE`).
+- Native plugins link into the engine, so they must also use GPL-3.0.
+- Skyrim and its content are the property of Bethesda Softworks.
+- SkyMod is not affiliated with Bethesda.
