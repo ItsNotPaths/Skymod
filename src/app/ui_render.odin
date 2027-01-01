@@ -7,7 +7,6 @@ package main
 // this is the app-side glue (it owns the atlas + image GPU textures). The imgui DrawList backend in
 // ui_backend.odin stays only as the --uitest/dev fallback (no atlas).
 
-import "core:bytes"
 import "core:log"
 import "core:strings"
 import "../font"
@@ -237,7 +236,7 @@ ui_prompt_texture :: proc(ur: ^UI_Render, key: string) -> (render.Texture, ui.Re
 			log.warn("ui: prompt atlas failed to parse — prompts disabled")
 			delete(dir)
 		} else {
-			mip := render.Tex_Mip{width = u32(img.width), height = u32(img.height), data = bytes.buffer_to_bytes(&img.pixels)}
+			mip := render.Tex_Mip{width = u32(img.width), height = u32(img.height), data = img.pixels[:]}
 			ur.prompt_tex = render.upload_texture(ur.r, .RGBA8, false, []render.Tex_Mip{mip})
 			ur.prompt_dir = dir
 			ur.prompt_size = {f32(aw), f32(ah)}

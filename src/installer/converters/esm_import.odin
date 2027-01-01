@@ -790,7 +790,7 @@ put_vec3 :: proc(o: ^Obj, name: string, p: [3]f32) {
 // put_decoded writes what gamedb decodes from the record: the fields of its struct.
 @(private = "file")
 put_decoded :: proc(v: ^View, r: ^Row, decode: proc(fl: []esm.Field, fm: ^esm.Form_Map, allocator := context.allocator) -> ($T, bool)) {
-	x, ok := decode(v.fl, &v.holder.fm)
+	x, ok := decode(v.fl, &v.holder.fm, context.allocator)
 	if ok {put_members(v, r, x)}
 }
 
