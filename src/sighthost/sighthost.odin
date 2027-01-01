@@ -3,6 +3,7 @@ package sighthost
 // The host side of the sight seam (src/sight): the table in force, the player's view and the ray
 // casts; the world is worldhost's. Callers see through here.
 
+import "base:runtime"
 import "core:time"
 import "../gamedb"
 import "../physics"
@@ -28,32 +29,48 @@ ms: f64 // time in the table's procs since the profile last took it
 level :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, viewer, target: Form_ID, mode: Mode) -> f32 {
 	d := worldhost.Data{context, ws, db}
 	w := worldhost.world(&d)
-	h := host(&d, &w)
-	defer timed(time.tick_now())
+	return level_with(&w, viewer, target, mode)
+}
+
+level_with :: proc(w: ^plugin.World, viewer, target: Form_ID, mode: Mode) -> f32 {
+	ctx := context
+	h := host(&ctx, w)
+	t := time.tick_now()
+	defer timed(t)
 	return table.level(&h, viewer, target, mode)
 }
 
 has_los :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, viewer, target: Form_ID) -> bool {
 	d := worldhost.Data{context, ws, db}
 	w := worldhost.world(&d)
-	h := host(&d, &w)
-	defer timed(time.tick_now())
+	ctx := context
+	h := host(&ctx, &w)
+	t := time.tick_now()
+	defer timed(t)
 	return table.has_los(&h, viewer, target)
 }
 
 range :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, viewer: Form_ID) -> f32 {
 	d := worldhost.Data{context, ws, db}
 	w := worldhost.world(&d)
-	h := host(&d, &w)
-	defer timed(time.tick_now())
+	return range_with(&w, viewer)
+}
+
+range_with :: proc(w: ^plugin.World, viewer: Form_ID) -> f32 {
+	ctx := context
+	h := host(&ctx, w)
+	t := time.tick_now()
+	defer timed(t)
 	return table.range(&h, viewer)
 }
 
 light :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, ref: Form_ID) -> f32 {
 	d := worldhost.Data{context, ws, db}
 	w := worldhost.world(&d)
-	h := host(&d, &w)
-	defer timed(time.tick_now())
+	ctx := context
+	h := host(&ctx, &w)
+	t := time.tick_now()
+	defer timed(t)
 	return table.light(&h, ref)
 }
 
@@ -63,13 +80,13 @@ timed :: proc(from: time.Tick) {
 }
 
 @(private = "file")
-host :: proc(d: ^worldhost.Data, w: ^plugin.World) -> sight.Host {
-	return {w, d, view.eye, view.vp, view.space != nil, hits}
+host :: proc(ctx: ^runtime.Context, w: ^plugin.World) -> sight.Host {
+	return {w, ctx, view.eye, view.vp, view.space != nil, hits}
 }
 
 @(private = "file")
 hits :: proc "c" (data: rawptr, ray: sight.Ray, out: [^]sight.Hit, cap: int) -> int {
-	context = (^worldhost.Data)(data).ctx
+	context = (^runtime.Context)(data)^
 	if view.space == nil {return 0}
 	n := 0
 	for h in physics.ray_hits(view.space, ray.from, ray.to, cutouts = true) {

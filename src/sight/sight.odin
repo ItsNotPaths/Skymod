@@ -56,6 +56,8 @@ NPC_EYE :: f32(0.9)
 
 // (hole view-cone-source :tags ai :sev polish) unsourced: the NPC view cone is 190 degrees from memory (fDetectionViewCone); Skyrim.esm has no such GMST.
 VIEW_CONE :: f32(190)
+@(private = "file")
+COS_HALF_CONE :: f32(-0.08715574) // cos(190 / 2 deg) = cos(95 deg)
 
 // (hole cutout-cover-source :tags query :sev polish) unsourced: how much one cutout surface (a leaf canopy wall, a fence) hides; a guess.
 CUTOUT_COVER :: f32(0.4)
@@ -77,8 +79,13 @@ has_los_builtin :: proc "c" (h: ^Host, viewer, target: Form_ID) -> bool {
 
 // range_builtin is fSneakMaxDistance, times fSneakExteriorDistanceMult outdoors.
 range_builtin :: proc "c" (h: ^Host, viewer: Form_ID) -> f32 {
+	return range_for(h, ref(h, viewer).interior)
+}
+
+@(private = "file")
+range_for :: proc "contextless" (h: ^Host, interior: bool) -> f32 {
 	r := h.world.setting(h.world.data, "fSneakMaxDistance", 2500)
-	if !ref(h, viewer).interior {r *= h.world.setting(h.world.data, "fSneakExteriorDistanceMult", 2.1)}
+	if !interior {r *= h.world.setting(h.world.data, "fSneakExteriorDistanceMult", 2.1)}
 	return r
 }
 
@@ -92,32 +99,37 @@ light_builtin :: proc "c" (h: ^Host, ref: Form_ID) -> f32 {
 seen :: proc "contextless" (h: ^Host, viewer, target: Form_ID, cone: bool) -> f32 {
 	t := ref(h, target)
 	if !h.space || !t.loaded {return 0}
+	is_player := viewer == h.world.player
 	eye := h.eye
-	v: plugin.Ref
-	if viewer != h.world.player {
-		v = ref(h, viewer)
+	reach_sq := f32(0)
+	if !is_player {
+		v := ref(h, viewer)
 		if !v.loaded {return 0}
 		eye = v.pos + {0, 0, v.hi.z * NPC_EYE}
+		if cone {
+			// All three picks share target XY, so reject outside the horizontal cone once.
+			dxy := t.pos.xy - eye.xy
+			len_xy := math.sqrt(dxy.x * dxy.x + dxy.y * dxy.y)
+			if len_xy > 0 && dxy.x * math.sin(v.rot.z) + dxy.y * math.cos(v.rot.z) < COS_HALF_CONE * len_xy {return 0}
+			reach := range_for(h, v.interior)
+			if len_xy > reach {return 0}
+			reach_sq = reach * reach
+		}
 	}
-	reach := range_builtin(h, viewer)
 	sum: f32
 	for p in picks(t) {
-		if cone && !in_cone(h, viewer, v, eye, p, reach) {continue}
+		if cone {
+			if is_player {
+				c := h.vp * [4]f32{p.x, p.y, p.z, 1}
+				if c.w <= 0 || abs(c.x) > c.w || abs(c.y) > c.w {continue}
+			} else {
+				d := p - eye
+				if d.x * d.x + d.y * d.y + d.z * d.z > reach_sq {continue}
+			}
+		}
 		sum += visibility(h, viewer, target, eye, p)
 	}
 	return sum / 3
-}
-
-@(private = "file")
-in_cone :: proc "contextless" (h: ^Host, viewer: Form_ID, v: plugin.Ref, eye, p: [3]f32, reach: f32) -> bool {
-	if viewer == h.world.player {
-		c := h.vp * [4]f32{p.x, p.y, p.z, 1}
-		return c.w > 0 && abs(c.x) <= c.w && abs(c.y) <= c.w
-	}
-	d := p - eye
-	if math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z) > reach {return false}
-	turn := math.to_degrees(math.atan2(d.x, d.y) - v.rot.z)
-	return abs(math.mod(math.mod(turn, 360) + 540, 360) - 180) <= VIEW_CONE / 2
 }
 
 // picks are the target's bottom, middle and top, inside its bounds.

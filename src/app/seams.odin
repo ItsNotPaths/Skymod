@@ -54,10 +54,14 @@ actor_snapshot_destroy :: proc(s: ^Actor_Snapshot) {
 }
 
 Detection_Host :: struct {
-	ctx:  runtime.Context,
-	ws:   ^worldstate.World_State,
-	db:   ^gamedb.DB,
-	sets: [dynamic]detection.Pair,
+	using wd:    worldhost.Data, // first field so worldhost callbacks can cast rawptr to ^worldhost.Data
+	sets:        [dynamic]detection.Pair,
+	sight_world: plugin.World,
+	refs:        map[Form_ID]plugin.Ref,
+	sneak_dist:  f32,
+	sneak_ext:   f32,
+	orig_ref:    proc "c" (data: rawptr, ref: Form_ID) -> plugin.Ref,
+	orig_setting: proc "c" (data: rawptr, name: cstring, fallback: f32) -> f32,
 }
 
 // detection_tick runs the detection seam over the snapshot and applies what it sets.
@@ -65,11 +69,22 @@ detection_tick :: proc(t: ^detection.Table, s: ^Actor_Snapshot, ws: ^worldstate.
 	known := make([dynamic]detection.Pair, 0, len(ws.awareness), context.temp_allocator)
 	for k, a in ws.awareness {append(&known, detection.Pair{k[0], k[1], {a.level, a.detected}})}
 	noises := heard_noises(s, ws, db)
-	h := Detection_Host{context, ws, db, make([dynamic]detection.Pair, context.temp_allocator)}
-	wd := worldhost.Data{context, ws, db}
-	w := worldhost.world(&wd)
+	h := Detection_Host {
+		wd         = {context, ws, db},
+		sets       = make([dynamic]detection.Pair, context.temp_allocator),
+		refs       = make(map[Form_ID]plugin.Ref, len(s.actors), context.temp_allocator),
+		sneak_dist = gamedb.setting_float(db, "fSneakMaxDistance", 2500),
+		sneak_ext  = gamedb.setting_float(db, "fSneakExteriorDistanceMult", 2.1),
+	}
+	w := worldhost.world(&h.wd)
+	h.orig_ref = w.ref
+	h.orig_setting = w.setting
+	for a in s.actors {h.refs[a.id] = h.orig_ref(&h.wd, a.id)}
+	h.sight_world = w
+	h.sight_world.ref = detection_cached_ref
+	h.sight_world.setting = detection_cached_setting
 	inp := detection.Input {
-		host   = {&w, &h, detection_sight, detection_range, detection_light, detection_set},
+		host   = {&h.sight_world, &h, detection_sight, detection_range, detection_light, detection_set},
 		table  = t,
 		tick   = s.ticks,
 		dt     = dt,
@@ -79,6 +94,25 @@ detection_tick :: proc(t: ^detection.Table, s: ^Actor_Snapshot, ws: ^worldstate.
 	}
 	t.tick(&inp)
 	for p in h.sets {worldstate.set_awareness(ws, p.viewer, p.target, {p.awareness.level, p.awareness.detected})}
+}
+
+@(private = "file")
+detection_cached_ref :: proc "c" (data: rawptr, ref: Form_ID) -> plugin.Ref {
+	#assert(offset_of(Detection_Host, wd) == 0)
+	h := (^Detection_Host)(data)
+	context = h.ctx
+	if r, ok := h.refs[ref]; ok {return r}
+	return h.orig_ref(&h.wd, ref)
+}
+
+@(private = "file")
+detection_cached_setting :: proc "c" (data: rawptr, name: cstring, fallback: f32) -> f32 {
+	h := (^Detection_Host)(data)
+	switch string(name) {
+	case "fSneakMaxDistance":         return h.sneak_dist
+	case "fSneakExteriorDistanceMult": return h.sneak_ext
+	}
+	return h.orig_setting(&h.wd, name, fallback)
 }
 
 // heard_noises is what detection hears this tick: the window of made noises, and a footstep
@@ -108,14 +142,14 @@ heard_noises :: proc(s: ^Actor_Snapshot, ws: ^worldstate.World_State, db: ^gamed
 detection_sight :: proc "c" (data: rawptr, viewer, target: Form_ID) -> f32 {
 	h := (^Detection_Host)(data)
 	context = h.ctx
-	return sighthost.level(h.ws, h.db, viewer, target, .Cone)
+	return sighthost.level_with(&h.sight_world, viewer, target, .Cone)
 }
 
 @(private = "file")
 detection_range :: proc "c" (data: rawptr, viewer: Form_ID) -> f32 {
 	h := (^Detection_Host)(data)
 	context = h.ctx
-	return sighthost.range(h.ws, h.db, viewer)
+	return sighthost.range_with(&h.sight_world, viewer)
 }
 
 @(private = "file")
