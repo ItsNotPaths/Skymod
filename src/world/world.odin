@@ -14,6 +14,7 @@ package world
 // resolved lazily at draw. The synchronous loaders resolve it immediately (get_model);
 // the streamer leaves it nil and the model pops in as the worker delivers it.
 
+import "base:runtime"
 import "core:fmt"
 import "core:math/linalg"
 import "core:strings"
@@ -215,9 +216,14 @@ Resident_Ref :: struct {
 	idx:  int,
 }
 
-scene_init :: proc(r: ^render.Renderer, v: ^vfs.VFS, collisions: ^collisions.Store = nil) -> Scene {
+scene_init :: proc(
+	r: ^render.Renderer,
+	v: ^vfs.VFS,
+	collisions: ^collisions.Store = nil,
+	unref_alloc: runtime.Allocator = {},
+) -> Scene {
 	return Scene {
-		cache = assetdb.cache_init(r, v, collisions),
+		cache = assetdb.cache_init(r, v, collisions, unref_alloc),
 		collisions = collisions,
 		chunks = make(map[Form_ID]Chunk),
 		lod_quads = make(map[u64]Lod_Quad),
@@ -252,7 +258,7 @@ cache_counts :: proc(
 // compares to the asset cache's actual refcounts (assetdb.debug_compare_refs). A mismatch is an
 // acquire/release imbalance (the classic being the rebuild_resident_overlay F9 trap leaking the old
 // instances' refs). ok=true when balanced; otherwise msg names the offending model + want/got. Temp-
-// allocated (freed at frame end). Meant for a DEVTOOLS periodic assert while D1 ships dark.
+// allocated (freed at frame end). Meant for a DEVTOOLS periodic assert.
 debug_check_model_refs :: proc(s: ^Scene) -> (ok: bool, msg: string) {
 	expected := make(map[models.ID]int, 2048, context.temp_allocator)
 	bump :: proc(exp: ^map[models.ID]int, model: models.ID) {
@@ -338,17 +344,12 @@ release_chunk_assets :: proc(s: ^Scene, chunk: ^Chunk, deindex := true) {
 	chunk.instances = nil
 }
 
-// acquire_chunk_assets records one model ref per instance + grass batch this chunk holds — the
-// symmetric counterpart to release_chunk_assets' release loop (D1 eviction). Call once a chunk's
-// instance + grass layers are final (after apply_overlay + load_grass), so every model a resident
-// chunk draws is pinned against eviction until the chunk unloads. Residency-
-// independent, so it's fine to acquire before the async decode finishes (the ref precedes upload).
+// acquire_chunk_assets pins the model of every instance against eviction until the chunk unloads
+// (release_chunk_assets). Call it once, right after populate: a ref may precede the upload. Grass is
+// built later and acquires its own models.
 acquire_chunk_assets :: proc(s: ^Scene, chunk: ^Chunk) {
 	for inst in chunk.instances {
 		assetdb.model_acquire(&s.cache, inst.model_id)
-	}
-	for b in chunk.grass {
-		assetdb.model_acquire(&s.cache, b.model_id)
 	}
 }
 
@@ -420,6 +421,7 @@ load_chunk :: proc(s: ^Scene, db: ^gamedb.DB, cell_form_id: Form_ID, refs: []Ref
 	unload_chunk(s, cell_form_id)
 	chunk := chunk_meta(db, cell_form_id)
 	populate(&chunk, refs)
+	acquire_chunk_assets(s, &chunk) // before get_model: each upload can evict a model with no ref
 	ninst := len(chunk.instances)
 	for &inst, i in chunk.instances {
 		if m, ok := assetdb.get_model(&s.cache, inst.model_id); ok {
@@ -434,7 +436,7 @@ load_chunk :: proc(s: ^Scene, db: ^gamedb.DB, cell_form_id: Form_ID, refs: []Ref
 	load_terrain(s, db, &chunk)
 	load_water(s, db, &chunk)
 	load_grass(s, db, &chunk)
-	acquire_chunk_assets(s, &chunk) // D1: pin instance + grass models (grass now built)
+	for b in chunk.grass {assetdb.model_acquire(&s.cache, b.model_id)}
 	s.chunks[cell_form_id] = chunk
 	index_instances(s, &s.chunks[cell_form_id]) // resident index for runtime mutation lookup
 	return ninst

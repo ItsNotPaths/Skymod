@@ -45,6 +45,7 @@ import "../installer/converters"
 import "../magicphys"
 import smath "../math"
 import "../mods"
+import "../nav"
 import "../physics"
 import "../platform"
 import "../plugin"
@@ -261,6 +262,7 @@ Game :: struct {
 	logging: ^slog.Logging,
 	cfg:     ^settings.Config, // EFFECTIVE config: the root cfg for vanilla, else &cfg_overlay
 	base:    string,
+	loader_alloc: runtime.Allocator, // thread-safe heap for cross-thread allocations
 
 	// per-profile settings overlay: when a non-vanilla profile is active, a sparse
 	// Config layered over the root (main's cfg). g.cfg points at it; owned here.
@@ -335,7 +337,7 @@ Game :: struct {
 game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, loader_alloc: runtime.Allocator, base: string) -> bool {
 	worldstate.sim_enter() // no sim runs yet: setup builds its state
 	defer worldstate.sim_leave()
-	g.logging, g.cfg, g.base = logging, cfg, base
+	g.logging, g.cfg, g.base, g.loader_alloc = logging, cfg, base, loader_alloc
 
 	ok: bool
 	g.p, ok = platform.init("SkyMod", WINDOW_W, WINDOW_H)
@@ -460,7 +462,12 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// bodies as cells load. Torn down AFTER scene_destroy — see game_teardown.
 	g.phys, g.phys_ok = physics.world_create()
 
-	g.scene = world.scene_init(&g.r, &g.v, &g.collisions)
+	// Eviction budgets: MB of unused models and textures kept before the oldest go (0 = never evict).
+	// Set before scene_init: each asset cache copies them.
+	assetdb.MODEL_CACHE_BYTES = max(settings.get_int(g.cfg, "model_cache_mb", assetdb.DEFAULT_MODEL_CACHE_MB), 0) * 1024 * 1024
+	assetdb.TEXTURE_CACHE_BYTES = max(settings.get_int(g.cfg, "texture_cache_mb", assetdb.DEFAULT_TEXTURE_CACHE_MB), 0) * 1024 * 1024
+
+	g.scene = world.scene_init(&g.r, &g.v, &g.collisions, loader_alloc)
 	g.up.scene = true
 	// Movable clutter (cups/plates/etc.) as DYNAMIC bodies in the exterior too — now that Jolt runs
 	// double precision, far-from-origin dynamic bodies are safe (interiors already did this). Static
@@ -507,17 +514,6 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// quality knob that matters most for high-res mod texture packs. World textures only
 	// (models + terrain ground); the UI atlas paths don't go through the asset cache.
 	assetdb.TEXTURE_MAX_DIM = settings.get_int(g.cfg, "texture_max_dim", 0)
-
-	// D1 model-cache eviction budget (MB of zero-ref "cold" model payload kept warm before evicting
-	// oldest-first). 0 (default) = eviction OFF — the cache stays monotonic. Ships DARK: the refcounts
-	// run and the diag prints cold=N so acquire/release balance can be validated before a budget frees
-	// anything. Set model_cache_mb=256 (~a few regions of backtracking warmth) once verified.
-	assetdb.MODEL_CACHE_BYTES = settings.get_int(g.cfg, "model_cache_mb", 0) * 1024 * 1024
-
-	// D1 slice 2: texture-cache eviction budget (MB of zero-ref, non-pinned cold texture payload kept
-	// warm before evicting oldest-first). Textures are ~83% of a region's footprint, so this is the
-	// real memory lever. 0 (default) = OFF (dark). Terrain-ground textures are pinned (never counted).
-	assetdb.TEXTURE_CACHE_BYTES = settings.get_int(g.cfg, "texture_cache_mb", 0) * 1024 * 1024
 
 	// Decode pool size. load_threads = 0 → auto (logical cores − 1, leaving the main thread a
 	// core); an explicit value overrides. The heavy BSA+NIF+DDS decode is thread-safe, so more
@@ -640,6 +636,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 			}, g)
 		}
 	}
+	nav.enable_async(&g.sim.agents.mesh, loader_alloc)
 	g.repl_ok = console_repl_init(&g.sim.repl, {ws = &g.sim.ws, db = &g.db, ids = &g.papyrus_ids, audio = &g.audio, vfs = &g.v}, &g.sim.noclip)
 	if g.repl_ok {
 		g.sim.agents.quest_vars = g.sim.repl.vm.ctx.quest_vars

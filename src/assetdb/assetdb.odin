@@ -16,6 +16,7 @@ package assetdb
 // calls decode_model on the worker (into an explicit heap allocator) and
 // upload_cpu_model + free_cpu_model on the main thread.
 
+import "base:runtime"
 import "core:log"
 import "core:slice"
 import "core:strings"
@@ -131,23 +132,17 @@ capped_mips :: proc(mips: []render.Tex_Mip) -> []render.Tex_Mip {
 	return mips[len(mips) - 1:] // every level exceeds the cap — keep the smallest we have
 }
 
-// MODEL_CACHE_BYTES is the cold-model eviction budget (bytes): the amount of ZERO-REF resident
-// model payload (cold list) the cache keeps warm before evicting oldest-first. 0 (default) =
-// eviction OFF (the cache stays monotonic — ships DARK so the refcounts can be validated before
-// they free anything). Set from settings `model_cache_mb` at boot. NOT the total cache size —
-// referenced (in-use) models are never evicted; this bounds only the recently-let-go tail that
-// absorbs backtracking without re-decoding. Package var (mirrors TEXTURE_MAX_DIM); the eviction
-// budget is shared across every Cache, but each Cache trims only its own cold list.
-MODEL_CACHE_BYTES := 0
+DEFAULT_MODEL_CACHE_MB :: 128
+DEFAULT_MODEL_CACHE_BYTES :: DEFAULT_MODEL_CACHE_MB * 1024 * 1024
+DEFAULT_TEXTURE_CACHE_MB :: 512
+DEFAULT_TEXTURE_CACHE_BYTES :: DEFAULT_TEXTURE_CACHE_MB * 1024 * 1024
 
-// (hole cache-eviction :tags (assets unclaimed) :sev gap) both eviction budgets DEFAULT TO 0 (off), so a stock run keeps every model and texture it ever decoded — RSS grows without bound on a long walk. The collision store (src/collisions) never evicts; it is small CPU data.
-// (hole async-unref-cleanup :tags (assets threading unclaimed) :sev gap :needs cache-eviction) move CPU/GPU resource destruction onto a background unref queue when cache-eviction trims cold models and textures so open-world walks do not hitch the main thread on eviction.
-// TEXTURE_CACHE_BYTES is the texture eviction budget (bytes) — the same cold-LRU scheme as
-// MODEL_CACHE_BYTES but for the texture cache (D1 slice 2: textures are ~83% of a region's footprint).
-// 0 (default) = eviction OFF. Set from settings `texture_cache_mb`. Terrain-ground textures are PINNED
-// (get_texture) and never counted against this — the landscape set is bounded and Scene.last_land_tex
-// borrows one of its handles. Only model-referenced textures refcount + evict here.
-TEXTURE_CACHE_BYTES := 0
+// The eviction budgets: how many bytes of zero-ref (cold) models and textures a cache keeps before it
+// evicts the oldest. 0 = never evict. Models and textures in use do not count and are never evicted;
+// nor are pinned terrain textures (get_texture). Settings `model_cache_mb` and `texture_cache_mb` set
+// these at boot. cache_init copies them, so a later change reaches only new caches.
+MODEL_CACHE_BYTES := DEFAULT_MODEL_CACHE_BYTES
+TEXTURE_CACHE_BYTES := DEFAULT_TEXTURE_CACHE_BYTES
 
 // Tex_Entry is one cached GPU texture plus its D1 bookkeeping: refs = how many resident model shapes
 // reference it (terrain never increments this — see `pinned`), bytes = its capped-mips payload (the
@@ -168,20 +163,24 @@ Cache :: struct {
 	textures: map[string]Tex_Entry, // tex_key(path,srgb) -> entry (key owned); see Tex_Entry
 	failed:   map[models.ID]bool, // models that decoded to nothing (missing / no shapes) — don't retry
 	store:    ^collisions.Store, // gets each landing model's collision for the sim (nil: none)
+	entry_alloc: runtime.Allocator, // owns every Model and all it holds
+	unref:       ^Unref_Queue, // releases evicted entries off the main thread (nil: evict in place)
 	// D1 eviction (models). refs = live holders per model (a resident chunk's
 	// instances/grass, a baked LOD draw); set BY the world layer via model_acquire/model_release,
 	// independent of residency (a ref can precede the upload). A model with refs>0 is pinned. When
 	// refs hits 0 the model — if resident — moves to `cold` (oldest-first, LRU) instead of freeing;
-	// trim() frees the oldest cold models once cold_bytes exceeds MODEL_CACHE_BYTES. re-acquiring a
+	// trim() frees the oldest cold models once cold_bytes exceeds model_budget. re-acquiring a
 	// cold model revives it (no re-decode).
 	refs:       map[models.ID]int,
 	cold:       [dynamic]models.ID,
 	cold_bytes: int,
+	model_budget: int,
 	// Texture cold-LRU (slice 2), mirroring the model machinery: tex_cold holds owned clones of
 	// zero-ref, non-pinned texture keys (oldest-first); trim_textures frees the oldest once
-	// tex_cold_bytes exceeds TEXTURE_CACHE_BYTES.
+	// tex_cold_bytes exceeds tex_budget.
 	tex_cold:       [dynamic]string,
 	tex_cold_bytes: int,
+	tex_budget:     int,
 	// Running footprint tallies (approximate payload bytes, not allocator-exact): every model/
 	// texture upload adds; eviction subtracts. Surfaced by cache_counts → the diag probe, so a
 	// long walk's growth is attributable (models vs textures) without a heap profiler.
@@ -189,7 +188,14 @@ Cache :: struct {
 	tex_bytes:   int,
 }
 
-cache_init :: proc(r: ^render.Renderer, v: ^vfs.VFS, store: ^collisions.Store = nil) -> Cache {
+// cache_init starts a background unref worker only when it gets unref_alloc, which must be thread-safe.
+cache_init :: proc(
+	r: ^render.Renderer,
+	v: ^vfs.VFS,
+	store: ^collisions.Store = nil,
+	unref_alloc: runtime.Allocator = {},
+) -> Cache {
+	async := unref_alloc.procedure != nil
 	return Cache {
 		r        = r,
 		v        = v,
@@ -198,13 +204,17 @@ cache_init :: proc(r: ^render.Renderer, v: ^vfs.VFS, store: ^collisions.Store = 
 		failed   = make(map[models.ID]bool),
 		refs     = make(map[models.ID]int),
 		store    = store,
+		entry_alloc = unref_alloc if async else context.allocator,
+		unref       = unref_create(r, unref_alloc) if async else nil,
+		model_budget = MODEL_CACHE_BYTES,
+		tex_budget   = TEXTURE_CACHE_BYTES,
 	}
 }
 
 // cache_counts reports how many unique models + textures are resident and their approximate
 // payload bytes, plus the cold (zero-ref, eviction-eligible) model count + bytes — a memory-growth
 // probe. Without a budget the cache is monotonic (cold climbs with the walk); with one the cold
-// count/bytes plateau under MODEL_CACHE_BYTES and total model bytes stop growing.
+// count/bytes plateau under model_budget and total model bytes stop growing.
 cache_counts :: proc(
 	c: ^Cache,
 ) -> (models, textures, model_bytes, tex_bytes, cold, cold_bytes, tex_cold, tex_cold_bytes: int) {
@@ -213,29 +223,30 @@ cache_counts :: proc(
 }
 
 // free_model_entry releases everything ONE cached Model owns (GPU meshes, retained CPU pick
-// geometry, the struct). Shared by cache_destroy (bulk) and evict_model (single) so the two can
+// geometry, the struct). Shared by cache_destroy (bulk) and the unref path (single) so the two can
 // never drift on WHAT a model frees. Does NOT touch the map slot, the owned map key, or the byte
 // tally — the caller handles those (bulk destroy drops the whole map; eviction delete_keys + subtracts).
 @(private)
-free_model_entry :: proc(c: ^Cache, m: ^Model) {
+free_model_entry :: proc(r: ^render.Renderer, m: ^Model, alloc: runtime.Allocator) {
 	for sh in m.shapes {
-		render.release_mesh(c.r, sh.mesh)
-		delete(sh.diffuse_path)
+		if r != nil {render.release_mesh(r, sh.mesh)}
+		delete(sh.diffuse_path, alloc)
 	}
-	delete(m.shapes)
-	delete(m.pick_pos)
-	delete(m.pick_idx16)
-	delete(m.pick_idx32)
-	delete(m.pick_shape)
-	delete(m.shape_body)
-	free(m)
+	delete(m.shapes, alloc)
+	delete(m.pick_pos, alloc)
+	delete(m.pick_idx16, alloc)
+	delete(m.pick_idx32, alloc)
+	delete(m.pick_shape, alloc)
+	delete(m.shape_body, alloc)
+	free(m, alloc)
 }
 
 cache_destroy :: proc(c: ^Cache) {
-	for _, m in c.loaded {free_model_entry(c, m)}
+	if c.unref != nil {unref_destroy(c.unref)} // first: its worker still uses the renderer
+	for _, m in c.loaded {free_model_entry(c.r, m, c.entry_alloc)}
 	delete(c.loaded)
 	for key, e in c.textures {
-		render.release_texture(c.r, e.tex)
+		if c.r != nil {render.release_texture(c.r, e.tex)}
 		delete(key)
 	}
 	delete(c.textures)
@@ -306,13 +317,12 @@ uncold :: proc(c: ^Cache, model: models.ID) {
 	}
 }
 
-// trim evicts oldest cold models while the cold payload exceeds the budget. MODEL_CACHE_BYTES==0
-// disables eviction entirely (the dark-ship default). Keeping up to a full budget of cold models
+// trim evicts oldest cold models while the cold payload exceeds the budget (0 = off). Keeping up to a full budget of cold models
 // resident is deliberate — it's the backtracking buffer that absorbs a boundary re-cross without a
 // re-decode (evicting eagerly at zero refs would thrash on every cell-line pace-back).
 @(private)
 trim :: proc(c: ^Cache) {
-	for MODEL_CACHE_BYTES > 0 && c.cold_bytes > MODEL_CACHE_BYTES && len(c.cold) > 0 {
+	for c.model_budget > 0 && c.cold_bytes > c.model_budget && len(c.cold) > 0 {
 		model := c.cold[0] // oldest
 		ordered_remove(&c.cold, 0)
 		if m, ok := c.loaded[model]; ok {
@@ -322,7 +332,7 @@ trim :: proc(c: ^Cache) {
 	}
 }
 
-// evict_model frees a resident model and drops it from the cache (map slot + byte tally).
+// evict_model drops a resident model from the cache (map slot + byte tally) and hands it to unref.
 // Only called by trim on a cold (zero-ref) model — never on one a live holder still points at, so no
 // Instance.model / Lod_Draw.model pointer can dangle (releases run only in the stream/scene-mutation
 // phase, never mid-render, and a holder still drawing still holds a ref). Frees the same per-model
@@ -340,8 +350,8 @@ evict_model :: proc(c: ^Cache, model: models.ID) {
 		tex_release(c, sh.diffuse_path, true)
 	}
 	c.model_bytes -= m.bytes
-	free_model_entry(c, m)
 	delete_key(&c.loaded, model)
+	unref(c, m)
 }
 
 // --- D1 slice 2: texture refcounting + cold-LRU (model uploads acquire, model evictions release) ---
@@ -407,7 +417,7 @@ tex_uncold :: proc(c: ^Cache, key: string) {
 // trim_textures evicts oldest cold textures while the cold payload exceeds the budget (0 = off).
 @(private)
 trim_textures :: proc(c: ^Cache) {
-	for TEXTURE_CACHE_BYTES > 0 && c.tex_cold_bytes > TEXTURE_CACHE_BYTES && len(c.tex_cold) > 0 {
+	for c.tex_budget > 0 && c.tex_cold_bytes > c.tex_budget && len(c.tex_cold) > 0 {
 		key := c.tex_cold[0]
 		ordered_remove(&c.tex_cold, 0)
 		if e, ok := c.textures[key]; ok {
@@ -418,8 +428,8 @@ trim_textures :: proc(c: ^Cache) {
 	}
 }
 
-// evict_texture frees a resident texture and drops it from the cache (GPU release + map slot + owned
-// key + byte tally). Only called by trim_textures on a cold (zero-ref, non-pinned) texture — no
+// evict_texture drops a resident texture from the cache (map slot + owned key + byte tally) and hands
+// its GPU handle to unref. Only called by trim_textures on a cold (zero-ref, non-pinned) texture — no
 // resident model shape's sh.tex handle points at it (all its holders released), so no draw
 // handle can dangle.
 @(private)
@@ -428,10 +438,10 @@ evict_texture :: proc(c: ^Cache, key: string) {
 	if !ok {
 		return
 	}
-	render.release_texture(c.r, e.tex)
 	c.tex_bytes -= e.bytes
 	dk, _ := delete_key(&c.textures, key)
 	delete(dk)
+	unref(c, e.tex)
 }
 
 // has_model reports whether a model is already uploaded (main-thread cache hit) — the streamer
@@ -460,6 +470,7 @@ model_ptr :: proc(c: ^Cache, model: models.ID) -> ^Model {
 
 // get_model loads (or returns the cached) model, synchronously. Used by the non-streamed loaders.
 // Returns ok=false if the NIF can't be read/parsed or has no drawable shapes.
+// A caller that keeps the pointer must model_acquire FIRST: a later upload can evict a model with no ref.
 get_model :: proc(c: ^Cache, model: models.ID) -> (^Model, bool) {
 	if m, hit := c.loaded[model]; hit {
 		return m, true
@@ -508,7 +519,8 @@ get_texture :: proc(c: ^Cache, path: string) -> (render.Texture, bool) {
 
 // upload_cpu_model turns a decoded Cpu_Model into GPU resources and caches it.
 // MAIN THREAD ONLY. Does NOT free `cpu` — the caller does (free_cpu_model, or temp
-// wipe). Textures dedup across models by path. Returns the cached shared ^Model.
+// wipe). Textures dedup across models by path. Returns the cached shared ^Model, or ok=false when the
+// model has no holder and is over the budget by itself (evicted at once).
 upload_cpu_model :: proc(c: ^Cache, model: models.ID, cpu: Cpu_Model) -> (^Model, bool) {
 	if cpu.ok && cpu.extras && c.store != nil {store_collision(c.store, model, cpu)} // the sim's copy, before any GPU work
 	if !cpu.ok || len(cpu.shapes) == 0 {
@@ -521,14 +533,14 @@ upload_cpu_model :: proc(c: ^Cache, model: models.ID, cpu: Cpu_Model) -> (^Model
 	// One batch for the whole model: every shape's mesh + diffuse uploads in a single
 	// command buffer + submit (vs one submit per buffer). Textures still dedup by path.
 	batch := render.upload_begin(c.r)
-	shapes := make([]Shape, len(cpu.shapes))
+	shapes := make([]Shape, len(cpu.shapes), c.entry_alloc)
 	has_effect := false
 	untextured := true // cleared by the first opaque shape that carries a diffuse texture
 	for cs, i in cpu.shapes {
 		shapes[i] = Shape {
 			mesh         = render.upload_mesh_into(&batch, cs.verts, cs.indices),
 			tex          = upload_or_cached_texture(c, &batch, cs.diffuse_path, cs.diffuse, true), // diffuse = sRGB
-			diffuse_path = strings.clone(cs.diffuse_path),
+			diffuse_path = strings.clone(cs.diffuse_path, c.entry_alloc),
 			local        = cs.local,
 			alpha_cutoff = cs.alpha_cutoff,
 			lod_tris     = cs.lod_tris,
@@ -550,7 +562,7 @@ upload_cpu_model :: proc(c: ^Cache, model: models.ID, cpu: Cpu_Model) -> (^Model
 	}
 	render.upload_end(&batch)
 
-	m := new(Model)
+	m := new(Model, c.entry_alloc)
 	m.shapes = shapes
 	m.id = model
 	m.center = cpu.center
@@ -560,8 +572,8 @@ upload_cpu_model :: proc(c: ^Cache, model: models.ID, cpu: Cpu_Model) -> (^Model
 	// Instance-only extras (pick copy, articulation map) — skipped for draw-only decodes
 	// (want_extras=false: LOD bake meshes, billboards, grass).
 	if cpu.extras {
-		build_pick_geometry(m, cpu)
-		map_articulated_shapes(m, cpu)
+		build_pick_geometry(m, cpu, c.entry_alloc)
+		map_articulated_shapes(m, cpu, c.entry_alloc)
 	}
 	m.bytes = model_bytes(m, cpu)
 	c.model_bytes += m.bytes
@@ -574,6 +586,7 @@ upload_cpu_model :: proc(c: ^Cache, model: models.ID, cpu: Cpu_Model) -> (^Model
 		append(&c.cold, model)
 		c.cold_bytes += m.bytes
 		trim(c)
+		if !has_model(c, model) {return nil, false} // trim freed it
 	}
 	return m, true
 }
@@ -602,7 +615,7 @@ model_bytes :: proc(m: ^Model, cpu: Cpu_Model) -> int {
 // the root node, offset only in vertices. Static parts (a sign post) match no movable body → -1. No-op
 // for ordinary models.
 @(private)
-map_articulated_shapes :: proc(m: ^Model, cpu: Cpu_Model) {
+map_articulated_shapes :: proc(m: ^Model, cpu: Cpu_Model, alloc: runtime.Allocator) {
 	nmov := 0
 	for b in cpu.collision.bodies {
 		if b.movable {nmov += 1}
@@ -620,7 +633,7 @@ map_articulated_shapes :: proc(m: ^Model, cpu: Cpu_Model) {
 		if sh.body >= 0 && sh.body < len(boxes) {expand_collision_aabb(&boxes[sh.body].lo, &boxes[sh.body].hi, sh)}
 	}
 
-	sb := make([]int, len(m.shapes))
+	sb := make([]int, len(m.shapes), alloc)
 	any := false
 	MARGIN :: f32(5) // collision is authored inset from the visual; let the centroid sit just outside
 	for cs, i in cpu.shapes {
@@ -648,7 +661,7 @@ map_articulated_shapes :: proc(m: ^Model, cpu: Cpu_Model) {
 			if size := e.x + e.y + e.z; size < best_size {best_size = size;sb[i] = k;any = true}
 		}
 	}
-	if any {m.shape_body = sb} else {delete(sb)}
+	if any {m.shape_body = sb} else {delete(sb, alloc)}
 }
 
 // expand_collision_aabb grows [lo,hi] to cover one collision shape's NIF-root footprint (transform
@@ -716,7 +729,7 @@ clone_collision :: proc(src: nif.Collision, alloc := context.allocator) -> nif.C
 // quantized (see the Model doc): pass 1 transforms into a temp buffer + finds the AABB,
 // pass 2 snaps each position onto the u16 grid over it.
 @(private)
-build_pick_geometry :: proc(m: ^Model, cpu: Cpu_Model) {
+build_pick_geometry :: proc(m: ^Model, cpu: Cpu_Model, alloc: runtime.Allocator) {
 	nverts, nidx := 0, 0
 	for cs in cpu.shapes {
 		nverts += len(cs.verts)
@@ -748,7 +761,7 @@ build_pick_geometry :: proc(m: ^Model, cpu: Cpu_Model) {
 		if step <= 0 {return 0}
 		return u16(clamp((v - lo) / step + 0.5, 0, 65535))
 	}
-	m.pick_pos = make([][3]u16, nverts)
+	m.pick_pos = make([][3]u16, nverts, alloc)
 	for p, i in pos {
 		m.pick_pos[i] = {
 			quant(p.x, lo.x, m.pick_step.x),
@@ -760,11 +773,11 @@ build_pick_geometry :: proc(m: ^Model, cpu: Cpu_Model) {
 	// Concatenated triangle indices: u16 when every index fits (the common case), else u32.
 	wide := nverts > 1 << 16
 	if wide {
-		m.pick_idx32 = make([]u32, nidx)
+		m.pick_idx32 = make([]u32, nidx, alloc)
 	} else {
-		m.pick_idx16 = make([]u16, nidx)
+		m.pick_idx16 = make([]u16, nidx, alloc)
 	}
-	m.pick_shape = make([]u16, nidx / 3)
+	m.pick_shape = make([]u16, nidx / 3, alloc)
 	vbase = 0
 	ibase := 0
 	for cs, si in cpu.shapes {
@@ -1038,6 +1051,8 @@ free_cpu_model :: proc(cpu: Cpu_Model, alloc := context.allocator) {
 		delete(s.tri_materials, alloc)
 	}
 	delete(cpu.collision.shapes, alloc)
+	delete(cpu.collision.bodies, alloc)
+	delete(cpu.collision.constraints, alloc)
 	delete(cpu.furniture, alloc)
 }
 
