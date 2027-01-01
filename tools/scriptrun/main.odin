@@ -44,7 +44,7 @@ Args :: struct {
 	root, scripts, patches: string,
 	driver:                 string,
 	records:                [dynamic]string,
-	cells, find, talk:      [dynamic]string, // cells: hex form ids, or "all"; find: --where scripts; talk: actor names
+	cells, find, talk, why: [dynamic]string, // cells: hex form ids, or "all"; find: --where scripts; talk: actor names; why: quest hex ids
 	seconds:                int,
 	skip:                   f64,
 	trace, all_warnings:    bool,
@@ -131,7 +131,14 @@ main :: proc() {
 	}
 	update_took := time.since(start)
 	context.logger = log.create_console_logger(.Info)
-	for name in args.talk {talk(&vm, &db, name)}
+	for name in args.talk {
+		talk(&vm, &db, name)
+		for qhex in args.why {
+			if qid, qok := strconv.parse_u64_of_base(strings.trim_prefix(qhex, "0x"), 16); qok {
+				why_quest(&vm, &db, name, gamedb.Form_ID(qid))
+			}
+		}
+	}
 
 	fmt.printfln("game start: instances %d, OnInit run in %v", made, took)
 	fmt.printfln("cells: instances %d, OnInit run in %v", cell_made, cell_took)
@@ -188,7 +195,7 @@ parse_args :: proc() -> Args {
 		case "--all-warnings":
 			a.all_warnings = true
 			continue
-		case "--cell", "--patches", "--records", "--driver", "--where", "--talk", "--seconds", "--skip":
+		case "--cell", "--patches", "--records", "--driver", "--where", "--talk", "--why", "--seconds", "--skip":
 			if len(rest) == 0 {usage_exit()}
 			value := rest[0]
 			rest = rest[1:]
@@ -205,6 +212,8 @@ parse_args :: proc() -> Args {
 				append(&a.find, value)
 			case "--talk":
 				append(&a.talk, value)
+			case "--why":
+				append(&a.why, value)
 			case "--seconds":
 				n, ok := strconv.parse_int(value)
 				if !ok || n < 0 {usage_exit()}
