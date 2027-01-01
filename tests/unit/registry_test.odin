@@ -361,13 +361,17 @@ test_registry_quest_baseline :: proc(t: ^testing.T) {
 // class chain, not the object-ref chain. (The gamedb form→kind indexing is covered in esm_test.)
 @(test)
 test_method_class_dispatch :: proc(t: ^testing.T) {
-	QUEST, GLOBAL, NPC, REF :: script.Form_ID(0x100), script.Form_ID(0x101), script.Form_ID(0x102), script.Form_ID(0x103)
+	QUEST, GLOBAL, NPC, REF, ACTOR :: script.Form_ID(0x100), script.Form_ID(0x101), script.Form_ID(0x102), script.Form_ID(0x103), script.Form_ID(0x104)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
 	db: gamedb.DB
 	db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
 	db.form_kinds[QUEST], db.form_kinds[GLOBAL], db.form_kinds[NPC] = .Quest, .Global, .ActorBase
+	db.actors = make(map[gamedb.Form_ID]gamedb.Actor_Base, context.temp_allocator)
+	db.actors[NPC] = {}
+	db.ref_by_id = make(map[gamedb.Form_ID]gamedb.Ref, context.temp_allocator)
+	db.ref_by_id[ACTOR] = {form_id = ACTOR, base = NPC}
 	worldstate.sim_enter()
 	defer worldstate.sim_leave()
 	vm: slua.VM
@@ -375,14 +379,17 @@ test_method_class_dispatch :: proc(t: ^testing.T) {
 	defer slua.destroy(&vm)
 
 	testing.expect(t, slua.do_string(&vm, `local world = require("skymod.world")
-		local quest, global, npc, obj = ref(0x100), ref(0x101), ref(0x102), ref(0x103)
+		local quest, global, npc, obj, actor = ref(0x100), ref(0x101), ref(0x102), ref(0x103), ref(0x104)
 		local function class_of(r, fn) return (world._resolve_class_fn(__class_chain(r), fn)) end
 		assert(class_of(quest, "SetCurrentStageID") == "Quest")
 		assert(class_of(quest, "GetRecentStageID") == "Quest", "ours, not declared")
 		assert(class_of(global, "GetValue") == "GlobalVariable")
 		assert(class_of(npc, "GetSex") == "ActorBase")
 		assert(class_of(obj, "Disable") == "ObjectReference")
+		assert(class_of(obj, "AddSpell") == nil, "a non-actor ref is no actor")
 		assert(class_of(obj, "SetCurrentStageID") == nil, "an object ref is no quest")
+		assert(class_of(actor, "AddSpell") == "Actor")
+		assert(class_of(actor, "Disable") == "ObjectReference")
 		local call = require("skymod.rt").call
 		call(global, "SetValue", 4)
 		assert(call(global, "GetValue") == 4)

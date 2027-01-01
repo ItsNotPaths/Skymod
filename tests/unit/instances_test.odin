@@ -331,6 +331,16 @@ fixture_init :: proc(t: ^testing.T, f: ^Fixture, name: string, files: [][2]strin
 }
 
 @(private = "file")
+place_actor :: proc(db: ^gamedb.DB, ids: ..gamedb.Form_ID) {
+	if db.actors == nil {db.actors = make(map[gamedb.Form_ID]gamedb.Actor_Base, context.temp_allocator)}
+	if db.ref_by_id == nil {db.ref_by_id = make(map[gamedb.Form_ID]gamedb.Ref, context.temp_allocator)}
+	for id in ids {
+		if id not_in db.actors {db.actors[id] = {}}
+		db.ref_by_id[id] = {form_id = id, base = id}
+	}
+}
+
+@(private = "file")
 // land_casts lands the casts at a target the way the built-in magicphys does: at once.
 land_casts :: proc(f: ^Fixture) {
 	c := script.Call{ws = &f.ws, db = &f.db}
@@ -1161,6 +1171,7 @@ test_potion_equip :: proc(t: ^testing.T) {
 
 	POTION, POISON, MGEF :: gamedb.Form_ID(0x910), gamedb.Form_ID(0x911), gamedb.Form_ID(0x901)
 	DRINKER :: gamedb.Form_ID(0x700)
+	place_actor(&f.db, DRINKER)
 	effects := []gamedb.Magic_Effect_Ref{{effect = MGEF, duration = 2}}
 	f.db.potions = make(map[gamedb.Form_ID]gamedb.Potion, context.temp_allocator)
 	f.db.potions[POTION] = {effects = effects}
@@ -1194,8 +1205,7 @@ test_spell_natives :: proc(t: ^testing.T) {
 	f.db.spells[RACIAL] = {info = {type = .Ability}, effects = glow}
 	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
 	f.db.form_scripts[MGEF] = {scripts = []esm.Script_Attach{{name = "Glow"}}}
-	f.db.actors = make(map[gamedb.Form_ID]gamedb.Actor_Base, context.temp_allocator)
-	f.db.actors[ACTOR] = {}
+	place_actor(&f.db, ACTOR)
 
 	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt'); local a = ref(0x700)
 assert(rt.call(a, "AddSpell", ref(0x900)) and rt.call(a, "AddSpell", ref(0x902)))
@@ -1773,6 +1783,7 @@ test_ability_record :: proc(t: ^testing.T) {
 		{"verb": "define", "kind": "magic_effect", "id": "bulk", "stat_mods": [{"stat": "Health", "knob": "capacity"}]},
 		{"verb": "define", "kind": "spell", "id": "werewolf", "use": "passive", "effects": [{"effect": "bulk", "magnitude": 50}]}`)
 	ACTOR :: gamedb.Form_ID(0x700)
+	place_actor(&f.db, ACTOR)
 	ABILITY := form_of(&f.ws, &f.db, "spell", "werewolf")
 	worldstate.av_set_base(&f.ws, ACTOR, "Health", 100)
 
@@ -1807,6 +1818,7 @@ test_spell_record :: proc(t: ^testing.T) {
 		 "effects": [{"effect": "scorch", "magnitude": 5}, {"effect": "dread", "magnitude": 2, "duration": 0.5}]}`)
 
 	TARGET, CASTER :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
+	place_actor(&f.db, TARGET, CASTER)
 	SPELL := form_of(&f.ws, &f.db, "spell", "nightfire")
 	testing.expect_value(t, len(f.ws.content.spell_defs[SPELL].entries), 2)
 	shape := f.ws.content.spell_defs[SPELL].shape
@@ -1880,6 +1892,7 @@ test_consumable_records :: proc(t: ^testing.T) {
 	defer fixture_destroy(&f)
 	MUG, SCROLL :: gamedb.Form_ID(0x5000), gamedb.Form_ID(0x5001)
 	ACTOR, TARGET :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
+	place_actor(&f.db, ACTOR, TARGET)
 	f.db.form_by_edid = make(map[string]gamedb.Form_ID, context.temp_allocator)
 	f.db.form_by_edid["luckymug"] = MUG
 	f.db.form_by_edid["firescroll"] = SCROLL
@@ -1926,6 +1939,7 @@ test_apply_effect :: proc(t: ^testing.T) {
 	testing.expect(t, slua.do_string(&f.vm, `rt = require('skymod.rt')`), "rt")
 
 	ACTOR :: gamedb.Form_ID(0x700)
+	place_actor(&f.db, ACTOR)
 	testing.expect(t, slua.do_string(&f.vm, `rt.call(ref(0x700), "ApplyEffect", "Vampirism", 2)`), "apply")
 	for _ in 0 ..< 3 {slua.tick_effects(&f.vm, &f.ws, 10)}
 	testing.expect_value(t, worldstate.av_current(&f.ws, &f.db, ACTOR, "FrostResist"), 30) // it lasts
@@ -2137,6 +2151,7 @@ test_stacking_records :: proc(t: ^testing.T) {
 		{"verb": "define", "kind": "spell", "id": "rattles", "effects": [{"effect": "rot", "magnitude": 1, "duration": 90}]},
 		{"verb": "define", "kind": "spell", "id": "curedisease", "effects": [{"effect": "cure"}]}`)
 	TARGET :: gamedb.Form_ID(0x700)
+	place_actor(&f.db, TARGET)
 	worldstate.av_set_base(&f.ws, TARGET, "Health", 1000)
 
 	cast_by :: proc(t: ^testing.T, f: ^Fixture, spell: string, caster: gamedb.Form_ID) {

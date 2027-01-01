@@ -267,7 +267,6 @@ preload :: proc(L: ^lua.State, name: cstring, src: string) -> bool {
 	return true
 }
 
-// (hole rt-class-chain-unify :tags script :sev struct) rt_class_chain and engine_chain compute a form's engine class chain in two different ways (rt_class_chain skips PlayerRef resolution and placed/created NPC_ detection); unify them onto engine_chain.
 // __class_chain(ref) lists the classes a ref's methods resolve through, most-derived first. A chain has one
 // table, which the registry keeps.
 @(private)
@@ -275,7 +274,7 @@ rt_class_chain :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
 	form, _ := read_ref(vm, L, 1)
-	chain := script.class_chain(gamedb.form_kind(vm.ctx.db, form))
+	chain := engine_chain(vm.ctx.db, vm.ctx.ws, form)
 	if lua.rawgetp(L, lua.REGISTRYINDEX, raw_data(chain)) == c.int(lua.TTABLE) {return 1}
 	lua.pop(L, 1)
 	lua.createtable(L, c.int(len(chain)), 0)
