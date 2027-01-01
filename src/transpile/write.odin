@@ -170,10 +170,9 @@ same_ident :: proc(a, b: pex.Value) -> bool {
 	return a.kind == .Identifier && b.kind == .Identifier && a.str == b.str
 }
 
-// NONE is Papyrus None. Never Lua nil: a nil member vanishes from `pairs`, so a save would
-// miss it (rt.save_vars).
+// NONE is Papyrus None.
 @(private)
-NONE :: "rt.None"
+NONE :: "nil"
 
 // NONE_VAR is the sink a void call assigns to. A call that writes it is a bare statement.
 @(private)

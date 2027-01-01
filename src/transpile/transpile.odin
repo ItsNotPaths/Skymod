@@ -9,7 +9,7 @@ package transpile
 // Tiers built here: T0 (one instruction, one statement; jumps become Lua `goto`) and T1 (the
 // local cleanups that need no control-flow analysis). T2 (temp inlining) and T3 (if/while
 // recovery) are not built — see the doc for the measurements that rank them.
-// (hole transpiler-procedural :tags (arch script) :sev gap :needs (world-api-unify lua-drop-none)) add a Class_Index pre-pass over the PEX hierarchy so engine natives (except overridden ObjectReference.SetOpen), static calls, and ~66 base-script wrappers emit direct procedural world.* calls (~90% of Skyrim SE calls), replace compiler-generated GotoState boilerplate with rt.goto_state, and keep slim rt.call only for the ~10% script-to-script calls.
+// (hole transpiler-procedural :tags (arch script) :sev gap :needs world-api-unify) add a Class_Index pre-pass over the PEX hierarchy so engine natives (except overridden ObjectReference.SetOpen), static calls, and ~66 base-script wrappers emit direct procedural world.* calls (~90% of Skyrim SE calls), replace compiler-generated GotoState boilerplate with rt.goto_state, and keep slim rt.call only for the ~10% script-to-script calls.
 
 import "core:strings"
 import "../formats/pex"
@@ -309,6 +309,7 @@ emit_body :: proc(e: ^Emitter, f: ^pex.Function, from := 0, only: []bool = nil) 
 			e.stats.labels += 1
 		}
 		if dropped[i] {
+			e.stats.inlined += 1
 			continue // folded into its reader
 		}
 		if e.split != nil && is_wait(ins) {

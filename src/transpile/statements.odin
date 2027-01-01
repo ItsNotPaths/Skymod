@@ -58,13 +58,7 @@ write_stmt :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 
 	// callmethod <name> <self> <dest> <args...>
 	case .CallMethod:
-		write_call_dest(e, arg(ins, 2))
-		sbprint(e, "rt.call(")
-		write_read(e, arg(ins, 1), idx)
-		sbprint(e, ", ")
-		write_lua_string(e, ident_of(arg(ins, 0)))
-		write_rest(e, ins, 3, idx)
-		sbprint(e, ")")
+		write_member_op(e, ins, "rt.call", arg(ins, 2), 3, idx)
 
 	// callstatic <class> <name> <dest> <args...>
 	case .CallStatic:
@@ -100,22 +94,10 @@ write_stmt :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 
 	// propget <name> <obj> <dest> / propset <name> <obj> <value>
 	case .PropGet:
-		write_value(e, arg(ins, 2))
-		sbprint(e, " = rt.get(")
-		write_read(e, arg(ins, 1), idx)
-		sbprint(e, ", ")
-		write_lua_string(e, ident_of(arg(ins, 0)))
-		sbprint(e, ")")
+		write_member_op(e, ins, "rt.get", arg(ins, 2), 3, idx)
 	case .PropSet:
-		sbprint(e, "rt.set(")
-		write_read(e, arg(ins, 1), idx)
-		sbprint(e, ", ")
-		write_lua_string(e, ident_of(arg(ins, 0)))
-		sbprint(e, ", ")
-		write_read(e, arg(ins, 2), idx)
-		sbprint(e, ")")
+		write_member_op(e, ins, "rt.set", nil, 2, idx)
 
-	// Papyrus arrays are zero-based, so every access goes through a helper.
 	// The element type fills the new slots: an int[] starts as zeros, not None.
 	case .ArrayCreate:
 		write_value(e, arg(ins, 0))
@@ -125,15 +107,46 @@ write_stmt :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 		write_key(e, strings.trim_suffix(dest_type(e, arg(ins, 0)), "[]"))
 		sbprint(e, ")")
 	case .ArrayGetElement:
-		write_assign_call(e, arg(ins, 0), "rt.aget", {arg(ins, 1), arg(ins, 2)}, idx)
+		arr := arg(ins, 1)
+		bound := arr.kind != .Identifier || is_folded(e, arr, idx)
+		if bound {
+			sbprint(e, "do local __a = ")
+			write_read(e, arr, idx)
+			sbprint(e, "; ")
+		}
+		write_value(e, arg(ins, 0))
+		sbprint(e, " = ")
+		if bound {
+			sbprint(e, "__a and __a")
+		} else {
+			write_value(e, arr)
+			sbprint(e, " and ")
+			write_value(e, arr)
+		}
+		write_array_index(e, arg(ins, 2), idx)
+		// A read of None or out of range gives the element type's zero.
+		if zero := type_zero(dest_type(e, arg(ins, 0))); zero != NONE {
+			sbprint(e, " or ")
+			sbprint(e, zero)
+		}
+		if bound {sbprint(e, " end")}
 	case .ArraySetElement:
-		sbprint(e, "rt.aset(")
-		write_read(e, arg(ins, 0), idx)
-		sbprint(e, ", ")
-		write_read(e, arg(ins, 1), idx)
-		sbprint(e, ", ")
+		arr := arg(ins, 0)
+		bound := arr.kind != .Identifier || is_folded(e, arr, idx)
+		if bound {
+			sbprint(e, "do local __a = ")
+			write_read(e, arr, idx)
+			sbprint(e, "; if __a then __a")
+		} else {
+			sbprint(e, "if ")
+			write_value(e, arr)
+			sbprint(e, " then ")
+			write_value(e, arr)
+		}
+		write_array_index(e, arg(ins, 1), idx)
+		sbprint(e, " = ")
 		write_read(e, arg(ins, 2), idx)
-		sbprint(e, ")")
+		sbprint(e, bound ? " end end" : " end")
 	// arrayfind <array> <dest> <value> <start>
 	case .ArrayFindElement:
 		write_assign_call(
@@ -187,7 +200,16 @@ write_rhs :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 		write_key(e, dest_type(e, arg(ins, 0)))
 		sbprint(e, ")")
 	case .ArrayLength:
-		write_call(e, "rt.alen", {arg(ins, 1)}, idx)
+		arr := arg(ins, 1)
+		if is_folded(e, arr, idx) {
+			write_call(e, "rt.alen", {arr}, idx)
+		} else {
+			sbprint(e, "(")
+			write_value(e, arr)
+			sbprint(e, " and #")
+			write_value(e, arr)
+			sbprint(e, " or 0)")
+		}
 
 	case .Not:
 		sbprint(e, "not ")
@@ -243,7 +265,6 @@ write_read :: proc(e: ^Emitter, v: pex.Value, at: int) {
 			if paren {
 				sbprint(e, ")")
 			}
-			e.stats.inlined += 1
 			return
 		}
 	}
@@ -305,6 +326,64 @@ write_assign_call :: proc(
 	write_value(e, dest)
 	sbprint(e, " = ")
 	write_call(e, fn, args, idx)
+}
+
+@(private)
+is_folded :: proc(e: ^Emitter, v: pex.Value, at: int) -> bool {
+	if v.kind != .Identifier {return false}
+	_, ok := find_def(e, v.str, at)
+	return ok
+}
+
+// write_member_op writes rt.call, rt.get or rt.set on a receiver. Papyrus skips the operation when the
+// receiver is None, and the destination gets its type's zero; only `self` needs no test. A nil `dest`
+// is an operation with no result. A folded receiver is evaluated once, into `__r`.
+@(private)
+write_member_op :: proc(e: ^Emitter, ins: pex.Instruction, fn: string, dest: Maybe(pex.Value), rest: int, idx: int) {
+	recv := arg(ins, 1)
+	dest, has_dest := dest.?
+	guarded := !(recv.kind == .Identifier && is_self(recv.str))
+	folded := is_folded(e, recv, idx)
+
+	if folded {
+		sbprint(e, "do local __r = ")
+		write_read(e, recv, idx)
+		sbprint(e, "; if __r then ")
+	} else if guarded {
+		sbprint(e, "if ")
+		write_value(e, recv)
+		sbprint(e, " then ")
+	}
+
+	if has_dest {write_call_dest(e, dest)}
+	sbprint(e, fn)
+	sbprint(e, "(")
+	if folded {sbprint(e, "__r")} else {write_value(e, recv)}
+	sbprint(e, ", ")
+	write_lua_string(e, ident_of(arg(ins, 0)))
+	write_rest(e, ins, rest, idx)
+	sbprint(e, ")")
+
+	if guarded && has_dest && !is_nonevar(dest) {
+		sbprint(e, " else ")
+		write_value(e, dest)
+		sbprint(e, " = ")
+		sbprint(e, type_zero(dest_type(e, dest)))
+	}
+	if guarded {sbprint(e, " end")}
+	if folded {sbprint(e, " end")}
+}
+
+// write_array_index writes the Lua index of a Papyrus position, which counts from 0.
+@(private)
+write_array_index :: proc(e: ^Emitter, pos: pex.Value, idx: int) {
+	if pos.kind == .Integer {
+		sbprintf(e, "[%d]", int(pos.i) + 1)
+		return
+	}
+	sbprint(e, "[")
+	write_read(e, pos, idx)
+	sbprint(e, " + 1]")
 }
 
 // write_call_dest writes the `dest = ` prefix, or nothing when the call's result goes to the

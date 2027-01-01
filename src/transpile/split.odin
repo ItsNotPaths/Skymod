@@ -155,7 +155,7 @@ after_waits :: proc(f: pex.Function, sites: []int) -> (seen: []bool, lo: int) {
 emit_split_fields :: proc(e: ^Emitter, o: ^pex.Object, splits: []Split) {
 	for &s in splits {
 		write_field(e, o.name, &s, "t")
-		sbprintf(e, " = rt.%s(rt.None)\n", s.game ? "gametimer" : "timer")
+		sbprintf(e, " = rt.%s()\n", s.game ? "gametimer_off" : "timer_off")
 		if len(s.sites) > 1 {
 			sbprintf(e, "local __seq%d = rt.sequence(", s.n)
 			for _, k in s.sites {
@@ -191,7 +191,7 @@ emit_split_ticks :: proc(e: ^Emitter, o: ^pex.Object, splits: []Split) {
 	for &s in splits {
 		sbprintf(e, "local function __tick%d(self)\n\tif ", s.n)
 		write_var(e, &s, "t")
-		sbprint(e, " == rt.None or ")
+		sbprint(e, " == nil or ")
 		write_var(e, &s, "t")
 		sbprint(e, " > 0 then return end\n")
 		// The timer ran out this far back; the next wait counts from then, so a chain keeps time.
@@ -199,7 +199,7 @@ emit_split_ticks :: proc(e: ^Emitter, o: ^pex.Object, splits: []Split) {
 		write_var(e, &s, "t")
 		sbprint(e, "\n\t")
 		write_var(e, &s, "t")
-		sbprint(e, " = rt.None\n")
+		sbprint(e, " = nil\n")
 		if len(s.f.params) > 0 {
 			sbprint(e, "\tlocal ")
 			for pm, i in s.f.params {
@@ -292,7 +292,7 @@ emit_wait :: proc(e: ^Emitter, idx: int, ins: pex.Instruction) {
 emit_split_drop :: proc(e: ^Emitter, s: ^Split) {
 	sbprint(e, "\tif ")
 	write_var(e, s, "t")
-	sbprint(e, " ~= rt.None then return end -- a call while it waits is dropped\n")
+	sbprint(e, " ~= nil then return end -- a call while it waits is dropped\n")
 }
 
 @(private)

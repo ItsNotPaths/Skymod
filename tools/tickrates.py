@@ -23,7 +23,7 @@ def source(text, e):
     m = CAST.match(e)
     if m: e = m.group(1)
     if e.startswith("__temp"):
-        defs = re.findall(r'^\s*' + re.escape(e) + r' = (.*)$', text, re.M)
+        defs = re.findall(r'(?:^\s*|then )' + re.escape(e) + r' = (.*)$', text, re.M)
         if defs: return source(text, defs[-1])
     return e
 
@@ -54,7 +54,7 @@ def main(scripts, props_path):
     print("# script\thz\twhy\twaits")
     for n, t in sorted(src.items()):
         if n in patched: continue
-        found = [(m.group(1), m.start()) for m in WAIT.finditer(t) if m.group(1) != "rt.None"]
+        found = [(m.group(1), m.start()) for m in WAIT.finditer(t) if m.group(1) != "nil"]
         if not found: continue
         defaults = dict(DEFAULT.findall(t))
         prop_of = {v: k for k, v in AUTOPROP.findall(t)}

@@ -22,8 +22,8 @@ package transpile
 //
 // Only side-effect-free definitions move (arithmetic, comparison, cast, concat). A call or a
 // property read stays put, because Lua leaves operand evaluation order unspecified and these
-// calls mutate world state. IDiv/IMod/Cast/StrCat/ArrayLength lower to rt helpers that never
-// raise (rt.idiv returns 0 on a zero divisor), which is what lets them move.
+// calls mutate world state. IDiv/IMod/Cast/StrCat lower to rt helpers that never raise (rt.idiv
+// returns 0 on a zero divisor), and ArrayLength tests for None, which is what lets them move.
 
 import "core:strings"
 import "../formats/pex"
@@ -268,7 +268,8 @@ inlinable_op :: proc(op: pex.Opcode) -> bool {
 }
 
 // needs_parens marks the definitions that render as an infix expression, where folding into a
-// larger expression would otherwise change precedence. A call form already binds tightly.
+// larger expression would otherwise change precedence. A call form already binds tightly, and ArrayLength
+// writes its own.
 @(private)
 needs_parens :: proc(op: pex.Opcode) -> bool {
 	#partial switch op {

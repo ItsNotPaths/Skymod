@@ -11,7 +11,11 @@ package unit_tests
 import "core:strings"
 import "core:testing"
 import "../../src/formats/pex"
+import "../../src/gamedb"
+import "../../src/script"
+import slua "../../src/script/lua"
 import "../../src/transpile"
+import "../../src/worldstate"
 
 @(private = "file")
 tw16 :: proc(b: ^[dynamic]u8, v: u16) {append(b, u8(v >> 8), u8(v))}
@@ -469,8 +473,7 @@ test_transpile_none_names_header :: proc(t: ^testing.T) {
 	}
 	has(t, src, "-- transpiled from Evil.psc?os.exit()\n")
 	has(t, src, `["::ref_var"] = { type = "ObjectReference", default = nil }`)
-	// A nil member would drop out of rt.save_vars.
-	has(t, src, `self.vars["::ref_var"] = rt.None`)
+	has(t, src, `self.vars["::ref_var"] = nil`)
 	has(t, src, `Evil.__fn["clear"] = function(self, _u__temp0)`)
 	has(t, src, "local __temp0 = 0")
 	has(t, src, "__temp0 = _u__temp0")
@@ -487,4 +490,221 @@ test_transpile_casts_int_condition :: proc(t: ^testing.T) {
 	src, _ := transpile.transpile(&p, transpile.Options{no_inline = true})
 	defer delete(src)
 	testing.expectf(t, strings.contains(src, `if not rt.cast(_kend, "bool") then goto L5 end`), "int jump not cast:\n%s", src)
+}
+
+// ── None receivers, arrays and split waits ───────────────────────────────────
+
+@(private = "file")
+id :: proc(name: string) -> pex.Value {return {kind = .Identifier, str = name}}
+@(private = "file")
+num :: proc(i: i32) -> pex.Value {return {kind = .Integer, i = i}}
+@(private = "file")
+yes :: pex.Value{kind = .Bool, b = true}
+
+// transpile_functions renders a class "Probe" with these functions and the members `::done` (Bool) and
+// `::amount_var` (Int, behind the property Amount). `waits` are split at their waits.
+@(private = "file")
+transpile_functions :: proc(functions: []pex.Function, waits: ..string) -> string {
+	opt: transpile.Options
+	opt.split = make(map[string][dynamic]u32, context.temp_allocator)
+	for &f in functions {
+		for name in waits {
+			if name != f.name {continue}
+			hashes := make([dynamic]u32, context.temp_allocator)
+			append(&hashes, pex.function_hash(&f))
+			opt.split[strings.concatenate({"probe\t\t", name}, context.temp_allocator)] = hashes
+		}
+	}
+	p := pex.Pex {
+		objects = {{
+			name = "Probe",
+			variables = {{name = "::done", type_name = "Bool"}, {name = "::amount_var", type_name = "Int"}},
+			properties = {{name = "Amount", type_name = "Int", flags = 7, auto_var = "::amount_var"}},
+			states = {{functions = functions}},
+		}},
+	}
+	src, _ := transpile.transpile(&p, opt, context.temp_allocator)
+	return src
+}
+
+// run_probe loads the class, then runs `check` with `probe` an instance of it and `other` a live ref.
+@(private = "file")
+run_probe :: proc(t: ^testing.T, src, check: string, loc := #caller_location) {
+	reg: script.Registry
+	script.init(&reg)
+	defer script.destroy(&reg)
+	ws: worldstate.World_State
+	worldstate.init(&ws)
+	defer worldstate.destroy(&ws)
+	db: gamedb.DB
+	vm: slua.VM
+	testing.expect(t, slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}), "VM init", loc = loc)
+	defer slua.destroy(&vm)
+	testing.expectf(t, slua.do_string(&vm, src), "the chunk loads:\n%s", src, loc = loc)
+	setup := `rt, other = require("skymod.rt"), ref(0x1234); probe = rt.instance(ref(0x2000), "Probe");`
+	body := strings.concatenate({setup, check}, context.temp_allocator)
+	testing.expectf(t, slua.do_string(&vm, body), "the check passes:\n%s", src, loc = loc)
+}
+
+// A call or property access on None is skipped, and its destination gets the zero of its type, even when
+// the temp held another value.
+@(test)
+test_transpile_skips_none_receivers :: proc(t: ^testing.T) {
+	src := transpile_functions({
+		{
+			name = "Stage", params = {{"q", "Quest"}}, locals = {{"::temp0", "Int"}},
+			instructions = {
+				{op = .Assign, args = {id("::temp0"), num(7)}},
+				{op = .CallMethod, args = {id("GetStage"), id("q"), id("::temp0")}},
+				{op = .Return, args = {id("::temp0")}},
+			},
+		},
+		{
+			name = "Linked", params = {{"r", "ObjectReference"}}, locals = {{"::temp0", "ObjectReference"}},
+			instructions = {
+				{op = .Assign, args = {id("::temp0"), id("self")}},
+				{op = .CallMethod, args = {id("GetLinkedRef"), id("r"), id("::temp0"), {}}},
+				{op = .Return, args = {id("::temp0")}},
+			},
+		},
+		{
+			name = "Off", params = {{"f", "Form"}}, locals = {{"::temp0", "ObjectReference"}, {"::temp1", "Bool"}, {"::NoneVar", "None"}},
+			instructions = {
+				{op = .Cast, args = {id("::temp0"), id("f")}},
+				{op = .CallMethod, args = {id("Disable"), id("::temp0"), id("::NoneVar"), {kind = .Bool}}},
+				{op = .Cast, args = {id("::temp0"), id("f")}},
+				{op = .CallMethod, args = {id("IsDisabled"), id("::temp0"), id("::temp1")}},
+				{op = .Return, args = {id("::temp1")}},
+			},
+		},
+		{
+			name = "Raise", params = {{"p", "Probe"}}, locals = {{"::temp0", "Int"}},
+			instructions = {
+				{op = .PropSet, args = {id("Amount"), id("p"), num(5)}},
+				{op = .PropGet, args = {id("Amount"), id("p"), id("::temp0")}},
+				{op = .Return, args = {id("::temp0")}},
+			},
+		},
+		{
+			name = "Own", locals = {{"::temp0", "Int"}},
+			instructions = {
+				{op = .PropGet, args = {id("Amount"), id("Self"), id("::temp0")}},
+				{op = .CallMethod, args = {id("Raise"), id("self"), id("::temp0"), id("self")}},
+				{op = .Return, args = {id("::temp0")}},
+			},
+		},
+	})
+	run_probe(t, src, `
+		assert(rt.call(probe, "Stage", nil) === 0, "an Int call on None gives 0")
+		assert(rawequal(rt.call(probe, "Linked", nil), nil), "an object call on None gives None")
+		assert(rt.call(probe, "Off", nil) === false, "a cast receiver that is None is skipped")
+		assert(rt.call(probe, "Off", other) === true, "and called when it is not")
+		assert(rt.call(probe, "Raise", nil) === 0 and probe.Amount == 0, "a property of None")
+		assert(rt.call(probe, "Raise", probe) === 5 and probe.Amount == 5, "a property of a script")
+		assert(rt.call(probe, "Own") === 5)`)
+
+	has :: proc(t: ^testing.T, src, want: string) {
+		testing.expectf(t, strings.contains(src, want), "missing %q in:\n%s", want, src)
+	}
+	has(t, src, "\t__temp0 = rt.get(self, \"Amount\")\n") // self is never None: no test
+	has(t, src, "\t__temp0 = rt.call(self, \"Raise\", self)\n")
+	testing.expect_value(t, strings.count(src, `rt.cast(f, "objectreference")`), 2) // once for each call
+}
+
+// Papyrus positions count from 0. None has length 0, and a read that finds nothing gives the element's zero.
+@(test)
+test_transpile_array_ops :: proc(t: ^testing.T) {
+	src := transpile_functions({
+		{
+			name = "Length", params = {{"a", "Int[]"}}, locals = {{"::temp0", "Int"}},
+			instructions = {
+				{op = .ArrayLength, args = {id("::temp0"), id("a")}},
+				{op = .Return, args = {id("::temp0")}},
+			},
+		},
+		{
+			name = "Item", params = {{"a", "Int[]"}, {"i", "Int"}}, locals = {{"::temp0", "Int"}},
+			instructions = {
+				{op = .ArrayGetElement, args = {id("::temp0"), id("a"), id("i")}},
+				{op = .Return, args = {id("::temp0")}},
+			},
+		},
+		{
+			name = "Before", params = {{"a", "Actor[]"}, {"i", "Int"}}, locals = {{"::temp0", "Int"}, {"::temp1", "Actor"}},
+			instructions = {
+				{op = .ISub, args = {id("::temp0"), id("i"), num(1)}},
+				{op = .ArrayGetElement, args = {id("::temp1"), id("a"), id("::temp0")}},
+				{op = .Return, args = {id("::temp1")}},
+			},
+		},
+		{
+			name = "Put", params = {{"a", "Int[]"}, {"i", "Int"}, {"v", "Int"}},
+			instructions = {
+				{op = .ArraySetElement, args = {id("a"), num(0), id("v")}},
+				{op = .ArraySetElement, args = {id("a"), id("i"), id("v")}},
+			},
+		},
+		{
+			name = "CastArray", params = {{"a", "Form[]"}}, locals = {{"::temp0", "Int[]"}, {"::temp1", "Int"}, {"::temp2", "Int"}},
+			instructions = {
+				{op = .Cast, args = {id("::temp0"), id("a")}},
+				{op = .ArraySetElement, args = {id("::temp0"), num(0), num(4)}},
+				{op = .Cast, args = {id("::temp0"), id("a")}},
+				{op = .ArrayGetElement, args = {id("::temp1"), id("::temp0"), num(0)}},
+				{op = .Cast, args = {id("::temp0"), id("a")}},
+				{op = .ArrayLength, args = {id("::temp2"), id("::temp0")}},
+				{op = .IAdd, args = {id("::temp1"), id("::temp1"), id("::temp2")}},
+				{op = .Return, args = {id("::temp1")}},
+			},
+		},
+		{
+			name = "NullArray", locals = {{"::temp0", "Int"}, {"::temp1", "Int"}},
+			instructions = {
+				{op = .ArraySetElement, args = {{}, num(0), num(1)}},
+				{op = .ArrayGetElement, args = {id("::temp0"), {}, num(0)}},
+				{op = .ArrayLength, args = {id("::temp1"), {}}},
+				{op = .IAdd, args = {id("::temp0"), id("::temp0"), id("::temp1")}},
+				{op = .Return, args = {id("::temp0")}},
+			},
+		},
+	})
+	run_probe(t, src, `
+		local a, refs = rt.array(3, "int"), rt.array(3, "actor")
+		rt.call(probe, "Put", a, 2, 9)
+		assert(a[1] == 9 and a[2] == 0 and a[3] == 9 and rt.call(probe, "Length", a) == 3)
+		rt.call(probe, "Put", a, 3, 1)
+		assert(#a == 3 and a[4] == nil, "a write past the end is dropped")
+		assert(rt.call(probe, "Item", a, 2) == 9 and rt.call(probe, "Item", a, 3) === 0)
+		refs[2] = other
+		assert(rt.call(probe, "Before", refs, 2) == other and rt.call(probe, "Before", refs, 3) == nil)
+		assert(rt.call(probe, "Length", refs) == 3, "empty slots count")
+		assert(rt.call(probe, "Length", nil) === 0 and rt.call(probe, "Item", nil, 0) === 0, "None reads as empty")
+		rt.call(probe, "Put", nil, 0, 1)
+		assert(rt.call(probe, "CastArray", a) === 7 and rt.call(probe, "CastArray", nil) === 0)
+		assert(rt.call(probe, "NullArray") === 0)`)
+	testing.expect_value(t, strings.count(src, `rt.cast(a, "int[]")`), 3) // once per array op, not doubled
+}
+
+// The code after a split wait runs once its timer is out, and never before the function was called.
+@(test)
+test_transpile_split_wait :: proc(t: ^testing.T) {
+	src := transpile_functions({{
+		name = "later", locals = {{"::NoneVar", "None"}},
+		instructions = {
+			{op = .CallStatic, args = {id("utility"), id("Wait"), id("::NoneVar"), {kind = .Float, f = 1}}},
+			{op = .Assign, args = {id("::done"), yes}},
+		},
+	}}, "later")
+	run_probe(t, src, `
+		local function pass(seconds) rt.advance(seconds, 0); rt.tick(1 / 60) end
+		pass(5)
+		assert(probe.vars["::done"] == false, "nothing waits before the call")
+		rt.call(probe, "Later")
+		pass(0.5)
+		assert(probe.vars["::done"] == false, "still waiting")
+		pass(0.6)
+		assert(probe.vars["::done"] == true, "the wait is over")
+		probe.vars["::done"] = false
+		pass(5)
+		assert(probe.vars["::done"] == false, "it runs once")`)
 }
