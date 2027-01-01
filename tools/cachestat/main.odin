@@ -8,7 +8,7 @@ package main
 //   mesh      — GPU vertex+index buffers (what draw needs)
 //   pick      — the CPU positions+indices copy kept per Model for ray-picking
 //   collision — the cloned bhk* geometry kept per Model for physics builds
-//   textures  — unique diffuse+normal DDS payloads (BC data uploads as-is, so blob ≈ GPU size)
+//   textures  — unique diffuse DDS payloads (BC data uploads as-is, so blob ≈ GPU size)
 //
 // Also sizes the whole-worldspace object-LOD bake set (band 1) — the models the bake pins
 // for the session regardless of eviction. Output feeds the D1 eviction/slimming design.
@@ -172,7 +172,6 @@ tally_models :: proc(v: ^vfs.VFS, paths: []string, texseen: ^map[string]bool, ex
 			nidx += len(cs.indices)
 			// unique texture payloads (BC blob ≈ GPU size); key = path + colorspace like tex_key
 			track_tex(texseen, cs.diffuse_path, true, cs.diffuse, &t, &texoff)
-			track_tex(texseen, cs.normal_path, false, cs.normal, &t, &texoff)
 		}
 		// Compact pick copy (D1 slimming): u16-quantized positions + u16 indices when the
 		// model fits (u32 past 65536 verts) + u16 per-tri shape map. Draw-only decodes
