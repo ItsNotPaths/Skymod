@@ -13,6 +13,7 @@
 -- busy, and OnTick raises the buttons; `moving_to` is the position being turned to, `raising`
 -- the button being raised.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.moving_to = rt.int(-1)
@@ -37,23 +38,23 @@ return function(C)
 	end
 
 	function C:AttenuateFire(StateNumber, AnimEventNumber)
-		self:RegisterForAnimationEvent(self, "TransBack0" .. AnimEventNumber)
-		self:PlayAnimation("Fire0" .. AnimEventNumber)
+		world.Form.RegisterForAnimationEvent(self, self, "TransBack0" .. AnimEventNumber)
+		world.ObjectReference.PlayAnimation(self, "Fire0" .. AnimEventNumber)
 	end
 
 	function C:AttenuateFrost(StateNumber, AnimEventNumber)
-		self:RegisterForAnimationEvent(self, "TransSeq0" .. (AnimEventNumber + 1))
-		self:PlayAnimation("Ice0" .. AnimEventNumber)
+		world.Form.RegisterForAnimationEvent(self, self, "TransSeq0" .. (AnimEventNumber + 1))
+		world.ObjectReference.PlayAnimation(self, "Ice0" .. AnimEventNumber)
 	end
 
 	local function frost(self, e) return e == self.FrostEffect end
 	local function fire(self, e) return e == self.FlameEffect end
 
 	rt.state(C, "Position01").OnMagicEffectApply = function(self, Caster, SpellEffect)
-		if SpellEffect:HasKeyword(self.MagicDamageFrost) then turn(self, 1, 2) end
+		if world.Form.HasKeyword(SpellEffect, self.MagicDamageFrost) then turn(self, 1, 2) end
 	end
 	rt.state(C, "Position02").OnMagicEffectApply = function(self, Caster, SpellEffect)
-		if SpellEffect:HasKeyword(self.MagicDamageFire) then
+		if world.Form.HasKeyword(SpellEffect, self.MagicDamageFire) then
 			turn(self, 2, 1)
 		elseif frost(self, SpellEffect) then
 			turn(self, 2, 3)
@@ -63,7 +64,7 @@ return function(C)
 		if fire(self, SpellEffect) then
 			turn(self, 3, 2)
 		elseif frost(self, SpellEffect) then
-			self:RegisterForAnimationEvent(self, "Correct")
+			world.Form.RegisterForAnimationEvent(self, self, "Correct")
 			turn(self, 3, 4)
 		end
 	end
@@ -77,7 +78,7 @@ return function(C)
 	end
 	rt.state(C, "Position05").OnMagicEffectApply = function(self, Caster, SpellEffect)
 		if fire(self, SpellEffect) then
-			self:RegisterForAnimationEvent(self, "Correct")
+			world.Form.RegisterForAnimationEvent(self, self, "Correct")
 			turn(self, 5, 4)
 		elseif frost(self, SpellEffect) then
 			turn(self, 5, 6)
@@ -88,13 +89,13 @@ return function(C)
 	end
 
 	rt.state(C, "Initial").OnActivate = function(self, TriggerRef)
-		if self.MG06:GetStage() ~= 40 or TriggerRef ~= rt.static("Game", "GetPlayer") or self.ReadyForSpells ~= 0 then return end
+		if world.Quest.GetCurrentStageID(self.MG06) ~= 40 or TriggerRef ~= world.Game.GetPlayer() or self.ReadyForSpells ~= 0 then return end
 		self:GotoState("busy")
-		self.MG06:SetStage(50)
-		rt.static("Game", "GetPlayer"):RemoveItem(self.MG06Crystal:GetReference(), 1)
+		world.Quest.SetCurrentStageID(self.MG06, 50)
+		world.ObjectReference.RemoveItem(world.Game.GetPlayer(), world.ReferenceAlias.GetReference(self.MG06Crystal), 1)
 		self.engaging = true
-		self:RegisterForAnimationEvent(self, "TransSeq01")
-		self:PlayAnimation("Engage")
+		world.Form.RegisterForAnimationEvent(self, self, "TransSeq01")
+		world.ObjectReference.PlayAnimation(self, "Engage")
 	end
 
 	local function arrive(self, pos)
@@ -113,7 +114,7 @@ return function(C)
 			self:GotoState("Position01")
 			self.Positionvar = 1
 			self.raising = 1
-			button(self, 1):Open()
+			rt.call(button(self, 1), "Open")
 			return
 		end
 		local to, from = self.moving_to, self.Positionvar
@@ -127,12 +128,12 @@ return function(C)
 	-- the three buttons open one after another, each when the one before has settled
 	function C:OnTick()
 		local n = self.raising
-		if n == 0 or button(self, n):GetState() == "Busy" then return end
+		if n == 0 or rt.call(button(self, n), "GetState") == "Busy" then return end
 		if n == 3 then
 			self.raising = 0
 		else
 			self.raising = n + 1
-			button(self, n + 1):Open()
+			rt.call(button(self, n + 1), "Open")
 		end
 	end
 end

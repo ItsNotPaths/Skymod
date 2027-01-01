@@ -11,6 +11,7 @@
 -- lit it if the beams were ready) or not; the caller then set the position. The event now does
 -- both: TransSeq02..09 end at positions 2..8, then 1.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Busy = rt.state(C, "busy")
@@ -21,8 +22,8 @@ return function(C)
 
 	function C:RotateDomeToState(StateNumber, AnimEventNumber)
 		self:GotoState("busy")
-		self:RegisterForAnimationEvent(self, "TransSeq0" .. (AnimEventNumber + 1))
-		self:PlayAnimation("Ice0" .. AnimEventNumber)
+		world.Form.RegisterForAnimationEvent(self, self, "TransSeq0" .. (AnimEventNumber + 1))
+		world.ObjectReference.PlayAnimation(self, "Ice0" .. AnimEventNumber)
 	end
 
 	for i = 1, 8 do
@@ -37,11 +38,11 @@ return function(C)
 			self.DomeReady = true
 			set_ready(q, self.DomeNumber, true)
 			if q.BeamsReady then
-				self:PlayAnimation("LightRay")
+				world.ObjectReference.PlayAnimation(self, "LightRay")
 				q.CrystalLocked = 1
 				local d = self.DomeNumber
-				if d >= 1 and d <= 3 then rt.cast(self["Button0" .. d], "MG06ButtonScript"):Close() end
-				if q.Dome01Ready and q.Dome02Ready and q.Dome03Ready then self.MG06:SetStage(55) end
+				if d >= 1 and d <= 3 then rt.call(rt.cast(self["Button0" .. d], "MG06ButtonScript"), "Close") end
+				if q.Dome01Ready and q.Dome02Ready and q.Dome03Ready then world.Quest.SetCurrentStageID(self.MG06, 55) end
 			end
 		elseif self.DomeReady then
 			self.DomeReady = false

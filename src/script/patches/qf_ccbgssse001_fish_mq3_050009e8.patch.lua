@@ -4,6 +4,7 @@
 -- WICourier.RemoveRefFromContainer, which no longer blocks (wicourierscript.patch.lua), so
 -- Fragment_2 needs no change: it already runs its remaining lines right after the call starts.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -19,8 +20,8 @@ return function(C)
 	function Waiting:OnTick()
 		if self.exitLetterT > 0 then return end
 		self:GotoState("")
-		self:SetObjectiveCompleted(100, true)
-		self:SetObjectiveDisplayed(75, true, false)
-		rt.cast(self.alias_player, "ccbgssse001_itemcollectobjectivescript"):DisplayAllObjectives()
+		world.Quest.SetObjectiveCompleted(self, 100, true)
+		world.Quest.SetObjectiveDisplayed(self, 75, true, false)
+		rt.call(rt.cast(self.alias_player, "ccbgssse001_itemcollectobjectivescript"), "DisplayAllObjectives")
 	end
 end

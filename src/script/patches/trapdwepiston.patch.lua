@@ -4,6 +4,7 @@
 -- resetEvent). Now `run` is the step, OnTick the windup and the checks, and the events end the
 -- moves. TrapBase's trigger states change during a run, so OnTick is on the class.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "Windup", "Attacking", "Holding", "Resetting")
@@ -20,8 +21,8 @@ return function(C)
 		end
 		self.isFiring = false
 		self.run = R.Resetting
-		self:RegisterForAnimationEvent(self, self.resetEvent)
-		self:PlayAnimation(self.resetAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.resetEvent)
+		world.ObjectReference.PlayAnimation(self, self.resetAnim)
 	end
 
 	local function end_pass(self)
@@ -40,12 +41,12 @@ return function(C)
 		self.hasPlayedAttackAnimOnce = true
 		if self.startSwung then
 			self.startSwung = false
-			self:PlayAnimation(self.startSwungAnim)
+			world.ObjectReference.PlayAnimation(self, self.startSwungAnim)
 			return end_pass(self)
 		end
 		self.run = R.Attacking
-		self:RegisterForAnimationEvent(self, self.fireEvent)
-		self:PlayAnimation(self.fireAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.fireEvent)
+		world.ObjectReference.PlayAnimation(self, self.fireAnim)
 	end
 
 	function C:fireTrap()
@@ -53,7 +54,7 @@ return function(C)
 		self.isFiring = true
 		self.t = 0.0
 		if not self.startSwung then
-			if self.WindupSound then self.WindupSound:Play(self) end
+			if self.WindupSound then world.Sound.Play(self.WindupSound, self) end
 			self.t = self.initialDelay
 		end
 		self.run = R.Windup

@@ -4,6 +4,7 @@
 -- called it once per alias in turn, so the loop must wait for one move before starting the next.
 -- A shared timer/busy pair drives both, and OnTick advances the alias loop as each move ends.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -17,11 +18,11 @@ return function(C)
 	C.__vars.raIndex = rt.int(-1) -- -1 idle, else the alias being processed
 
 	local function mtbp_move(self)
-		local player = rt.static("Game", "GetPlayer")
-		local angle = player:GetAngleZ()
-		local xoffset = -(self.mtbpUnitsBehind * rt.static("Math", "Sin", angle))
-		local yoffset = -(self.mtbpUnitsBehind * rt.static("Math", "Cos", angle))
-		if self.mtbpTarget then self.mtbpTarget:MoveTo(player, xoffset, yoffset, 0.0, true) end
+		local player = world.Game.GetPlayer()
+		local angle = world.ObjectReference.GetAngleZ(player)
+		local xoffset = -(self.mtbpUnitsBehind * world.Math.sin(angle))
+		local yoffset = -(self.mtbpUnitsBehind * world.Math.cos(angle))
+		if self.mtbpTarget then world.ObjectReference.MoveTo(self.mtbpTarget, player, xoffset, yoffset, 0.0, true) end
 	end
 
 	function C:MoveToBehindPlayer(ThingToMove, unitsBehind, waitForPlayerWeaponsDrawn)
@@ -48,7 +49,7 @@ return function(C)
 	function C:OnTick()
 		if self.mtbpPoll then
 			if self.mtbpT > 0 then return end
-			if rt.static("Game", "GetPlayer"):IsWeaponDrawn() then
+			if world.Actor.IsWeaponDrawn(world.Game.GetPlayer()) then
 				self.mtbpPoll = false
 				mtbp_move(self)
 				self.mtbpBusy = false
@@ -64,15 +65,15 @@ return function(C)
 		if self.raIndex < 0 or self.mtbpBusy then return end
 		if self.raIndex >= rt.alen(self.RieklingAliasArray) then
 			self.raIndex = -1
-			self.DLC2RieklingRescueChance:setValue(5)
-			self.DLC2RieklingNextAllowedDay:setValue(self.GameDaysPassed:GetValue() + 0.5)
+			world.GlobalVariable.SetValue(self.DLC2RieklingRescueChance, 5)
+			world.GlobalVariable.SetValue(self.DLC2RieklingNextAllowedDay, world.GlobalVariable.GetValue(self.GameDaysPassed) + 0.5)
 			return
 		end
 		local riekling = rt.aget(self.RieklingAliasArray, self.raIndex)
-		local curActor = riekling and riekling:GetActorReference()
+		local curActor = riekling and world.ReferenceAlias.GetReference(riekling)
 		self.raIndex = self.raIndex + 1
 		if curActor then
-			curActor:Reset()
+			world.ObjectReference.Reset(curActor)
 			self:MoveToBehindPlayer(curActor)
 		end
 	end

@@ -3,6 +3,7 @@
 -- The stair played Lower or Raise and waited for "Done" before changing state. Now the event
 -- changes it; `moving_to` is the state it is going to, "" at rest.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.moving_to = rt.string("")
@@ -11,8 +12,8 @@ return function(C)
 	local function move(self, anim, to)
 		if self.moving_to ~= "" then return end -- a run happens once
 		self.moving_to = to
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Raised:OnActivate(obj) move(self, "Lower", "Lowered") end

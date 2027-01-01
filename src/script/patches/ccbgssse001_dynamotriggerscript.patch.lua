@@ -3,6 +3,7 @@
 -- The dynamo played its on or off animation and waited for doneEvent in the busy state; the event
 -- now finishes the switch. `switching_on` says which way.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.switching_on = rt.bool(false)
@@ -10,38 +11,38 @@ return function(C)
 
 	function Off:OnActivate(akActivator)
 		self:GotoState("busy")
-		if akActivator ~= rt.static("Game", "GetPlayer") or self.alreadyTriggered then return self:GotoState("off") end
-		if akActivator:GetItemCount(self.requiredItem) < 1 then
-			self.itemNeededMessage:Show()
+		if akActivator ~= world.Game.GetPlayer() or self.alreadyTriggered then return self:GotoState("off") end
+		if world.ObjectReference.GetItemCount(akActivator, self.requiredItem) < 1 then
+			world.Message.Show(self.itemNeededMessage)
 			return self:GotoState("off")
 		end
-		akActivator:RemoveItem(self.requiredItem, 1, true)
+		world.ObjectReference.RemoveItem(akActivator, self.requiredItem, 1, true)
 		self.switching_on = true
-		self:RegisterForAnimationEvent(self, self.doneEvent)
-		self:PlayAnimation(self.onAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.doneEvent)
+		world.ObjectReference.PlayAnimation(self, self.onAnim)
 	end
 
 	function On:OnActivate(akActivator)
 		self:GotoState("busy")
 		if self.itemIsNotRemovable then return self:GotoState("on") end
-		akActivator:AddItem(self.requiredItem, 1, true)
+		world.ObjectReference.AddItem(akActivator, self.requiredItem, 1, true)
 		self.switching_on = false
-		self:RegisterForAnimationEvent(self, self.doneEvent)
-		self:PlayAnimation(self.offAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.doneEvent)
+		world.ObjectReference.PlayAnimation(self, self.offAnim)
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= self.doneEvent then return end
 		if self.switching_on then
-			self:Activate(self, true)
+			world.ObjectReference.Activate(self, self, true)
 			self.isOn = true
-			if self.itemIsNotRemovable then self:SetDestroyed(true) end
+			if self.itemIsNotRemovable then world.ObjectReference.SetDestroyed(self, true) end
 			self.alreadyTriggered = true
 			self:GotoState("on")
 		else
 			self.isOn = false
 			self:GotoState("off")
-			self:SetDestroyed(true)
+			world.ObjectReference.SetDestroyed(self, true)
 		end
 	end
 end

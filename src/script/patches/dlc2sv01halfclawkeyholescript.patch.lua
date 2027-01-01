@@ -2,6 +2,7 @@
 -- Unlocked.OnBeginState waited 3 s then, only if the other half-claw keyhole was already Unlocked,
 -- a further 0.5 s before opening both doors. A stage plus a timer now walk the same two waits.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.HC = rt.sequence("Idle", "Wait1", "Wait2")
@@ -11,9 +12,9 @@ return function(C)
 	local Unlocked = rt.state(C, "Unlocked")
 
 	function Unlocked:OnBeginState()
-		local other = rt.cast(self:GetLinkedRef(self.LinkCustom03), "dlc2sv01halfclawkeyholescript")
-		self.hcSecondKey = other and other:GetState() == "Unlocked"
-		if self.hcSecondKey then self.MyQuest:SetStage(self.StagetoSetOnSecondKey) end
+		local other = rt.cast(world.ObjectReference.GetLinkedRef(self, self.LinkCustom03), "dlc2sv01halfclawkeyholescript")
+		self.hcSecondKey = other and rt.call(other, "GetState") == "Unlocked"
+		if self.hcSecondKey then world.Quest.SetCurrentStageID(self.MyQuest, self.StagetoSetOnSecondKey) end
 		self.hcStage = C.HC.Wait1
 		self.hcT = 3.0 -- fresh wait: hcT idles between GotoState("Unlocked") calls
 	end
@@ -21,8 +22,8 @@ return function(C)
 	function Unlocked:OnTick()
 		if self.hcStage == C.HC.Idle or self.hcT > 0 then return end
 		if self.hcStage == C.HC.Wait1 then
-			local ref = self:GetLinkedRef(self.LinkCustom04)
-			if ref then ref:EnableNoWait(1) end
+			local ref = world.ObjectReference.GetLinkedRef(self, self.LinkCustom04)
+			if ref then world.ObjectReference.EnableNoWait(ref, 1) end
 			if not self.hcSecondKey then
 				self.hcStage = C.HC.Idle
 				return
@@ -31,10 +32,10 @@ return function(C)
 			self.hcT = self.hcT + 0.5
 			return
 		end
-		local ref = self:GetLinkedRef(self.LinkCustom01)
-		if ref then ref:Activate(self) end
-		ref = self:GetLinkedRef(self.LinkCustom02)
-		if ref then ref:Activate(self) end
+		local ref = world.ObjectReference.GetLinkedRef(self, self.LinkCustom01)
+		if ref then world.ObjectReference.Activate(ref, self) end
+		ref = world.ObjectReference.GetLinkedRef(self, self.LinkCustom02)
+		if ref then world.ObjectReference.Activate(ref, self) end
 		self.hcStage = C.HC.Idle
 	end
 end

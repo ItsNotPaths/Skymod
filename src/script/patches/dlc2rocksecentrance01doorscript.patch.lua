@@ -2,6 +2,7 @@
 -- The door went busy, opened or closed and waited for Opened or Closed; unless doOnce it then
 -- went back to waiting. The event now does that.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Waiting, Busy = rt.state(C, "waiting"), rt.state(C, "busy")
@@ -11,8 +12,8 @@ return function(C)
 		self.opened = not self.opened
 		local anim, done = "Close", "Closed"
 		if self.opened then anim, done = "Open", "Opened" end
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)

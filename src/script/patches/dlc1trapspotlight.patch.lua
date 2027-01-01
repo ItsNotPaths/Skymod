@@ -3,6 +3,7 @@
 -- `loop` stayed true and the trap was loaded; the cast itself ran once (concentrationCastLoop
 -- guards it). Now a stage plus one timer carries the windup and the repeat.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Fire = rt.sequence("Idle", "Windup", "Casting")
 
@@ -26,9 +27,9 @@ return function(C)
 		if self.fire == Fire.Idle or self.fireT > 0 then return end
 		if self.fire == Fire.Windup then
 			self:resetLimiter()
-			self:PlayAnimation("On")
+			world.ObjectReference.PlayAnimation(self, "On")
 			if not self.concentrationcastloop then
-				if self.magicweapon then self.magicweapon:Cast(self, nil) end
+				if self.magicweapon then world.Spell.Cast(self.magicweapon, self, nil) end
 				self.concentrationcastloop = true
 			end
 			self.fire, self.fireT = Fire.Casting, 7.0
@@ -36,9 +37,9 @@ return function(C)
 		end
 		-- Fire.Casting: repeat every 7 s while looping and loaded, else stop
 		if not self.loop or not self.isloaded then
-			self:PlayAnimation("Off")
+			world.ObjectReference.PlayAnimation(self, "Off")
 			self.concentrationcastloop = false
-			self:interruptCast()
+			world.ObjectReference.InterruptCast(self)
 			if self.isloaded then
 				self.isfiring = false
 				self:GotoState("Reset")

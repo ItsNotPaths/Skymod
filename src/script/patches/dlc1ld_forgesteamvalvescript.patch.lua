@@ -3,6 +3,7 @@
 -- The valve turned and waited for Trans01 or Trans02, then the activation switched the steam and
 -- went back to Ready. Now the event does both; its name says which turn ended.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Ready, Animating = rt.state(C, "Ready"), rt.state(C, "Animating")
@@ -10,9 +11,9 @@ return function(C)
 
 	function C:TurnValve()
 		local n = self.isTrigger2 and "02" or "01"
-		self.OBJPipeValveWheelRotateMarker:Play(self)
-		self:RegisterForAnimationEvent(self, "Trans" .. n)
-		self:PlayAnimation("trigger" .. n)
+		world.Sound.Play(self.OBJPipeValveWheelRotateMarker, self)
+		world.Form.RegisterForAnimationEvent(self, self, "Trans" .. n)
+		world.ObjectReference.PlayAnimation(self, "trigger" .. n)
 	end
 
 	function Ready:OnActivate(obj)
@@ -23,19 +24,19 @@ return function(C)
 	-- the steam switch that followed TurnValve in Papyrus; `mine` is this valve's side
 	local function switch(self, mine, other)
 		local q = self.DLC1LD_Bthalft
-		if steam(self, mine):IsSteamDisabled() then
-			steam(self, mine):EnableSteam()
-			steam(self, "DLC1LD_FXSteamCenter"):EnableSteam()
+		if rt.call(steam(self, mine), "IsSteamDisabled") then
+			rt.call(steam(self, mine), "EnableSteam")
+			rt.call(steam(self, "DLC1LD_FXSteamCenter"), "EnableSteam")
 			return
 		end
-		steam(self, mine):DisableSteam()
-		if q:GetStage() == 45 then q:SetStage(46) end
-		if not steam(self, other):IsSteamDisabled() then return end
-		if q:GetStage() == 46 then q:SetStage(1) end
-		steam(self, "DLC1LD_FXSteamCenter"):DisableSteam()
-		steam(self, "DLC1LD_FXSteamForge"):DisableSteam()
-		if q:GetStage() == 46 then q:SetStage(47) end
-		if q:GetStageDone(58) and not q:GetStageDone(59) then q:SetStage(59) end
+		rt.call(steam(self, mine), "DisableSteam")
+		if world.Quest.GetCurrentStageID(q) == 45 then world.Quest.SetCurrentStageID(q, 46) end
+		if not rt.call(steam(self, other), "IsSteamDisabled") then return end
+		if world.Quest.GetCurrentStageID(q) == 46 then world.Quest.SetCurrentStageID(q, 1) end
+		rt.call(steam(self, "DLC1LD_FXSteamCenter"), "DisableSteam")
+		rt.call(steam(self, "DLC1LD_FXSteamForge"), "DisableSteam")
+		if world.Quest.GetCurrentStageID(q) == 46 then world.Quest.SetCurrentStageID(q, 47) end
+		if world.Quest.IsStageDone(q, 58) and not world.Quest.IsStageDone(q, 59) then world.Quest.SetCurrentStageID(q, 59) end
 	end
 
 	function Animating:OnAnimationEvent(akSource, asEventName)

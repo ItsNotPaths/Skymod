@@ -6,21 +6,22 @@
 -- pillars were set; the caller then set the new position. The event now does both. Once the
 -- quest is done the pillar no longer turns and only changes state, as before.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Busy = rt.state(C, "busy")
 
 	function C:rotatePillar(stateNumber, animEventNumber)
-		if self.mainScript.questDone then return end
+		if rt.get(self.mainScript, "questDone") then return end
 		self:GotoState("busy")
 		self:pillarSet(stateNumber)
-		self:RegisterForAnimationEvent(self, "Turned0" .. animEventNumber)
-		self:PlayAnimation("Trigger0" .. animEventNumber)
+		world.Form.RegisterForAnimationEvent(self, self, "Turned0" .. animEventNumber)
+		world.ObjectReference.PlayAnimation(self, "Trigger0" .. animEventNumber)
 	end
 
 	for i, to in ipairs({ 2, 3, 1 }) do
 		rt.state(C, "position0" .. i).OnActivate = function(self, triggerRef)
-			if self.mainScript.pillarSolved then return end
+			if rt.get(self.mainScript, "pillarSolved") then return end
 			self:rotatePillar(to, i)
 			if self:GetState() ~= "busy" then self:GotoState("position0" .. to) end
 		end
@@ -31,10 +32,10 @@ return function(C)
 		for n = 1, 3 do
 			if asEventName == "Turned0" .. n then
 				local m = self.mainScript
-				if m.pillarAState == 2 and m.pillarBState == 2 and m.pillarCState == 2 then
-					m.pillarSolved = true
-					self.drawBridge:Activate(self.controllerScript)
-					for _, f in ipairs({ m.flameA, m.flameB, m.flameC, m.flameD }) do f:SetAnimationVariableFloat("fToggleBlend", 1) end
+				if rt.get(m, "pillarAState") == 2 and rt.get(m, "pillarBState") == 2 and rt.get(m, "pillarCState") == 2 then
+					rt.set(m, "pillarSolved", true)
+					world.ObjectReference.Activate(self.drawBridge, self.controllerScript)
+					for _, f in ipairs({ rt.get(m, "flameA"), rt.get(m, "flameB"), rt.get(m, "flameC"), rt.get(m, "flameD") }) do world.ObjectReference.SetAnimationVariableFloat(f, "fToggleBlend", 1) end
 				end
 				return self:GotoState("position0" .. (n % 3 + 1))
 			end

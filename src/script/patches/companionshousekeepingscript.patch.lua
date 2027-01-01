@@ -7,6 +7,7 @@
 -- SwapFollowers is unchanged: DismissFollower(2) keeps the follower count, so nothing after it
 -- depends on the dismissal; its callers wait on FollowerScript's "Dismissing" state instead.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -21,7 +22,7 @@ return function(C)
 		self.CurrentStoryQuest = nil
 		self.StoryQuestIsRunning = false
 		if story ~= self.C03 and story ~= self.C04 and story ~= self.C05 then
-			self.RadiantMiscObjQuest:SetObjectiveDisplayed(10, true)
+			world.Quest.SetObjectiveDisplayed(self.RadiantMiscObjQuest, 10, true)
 		end
 		if story == self.C02 then self:OpenSkyforge() end
 	end
@@ -30,14 +31,14 @@ return function(C)
 		if self.endingStory then return end
 		self.endingStory = storyToEnd
 		self.endingT = 0.0
-		storyToEnd:Teardown()
-		storyToEnd:Stop()
+		rt.call(storyToEnd, "Teardown")
+		world.Quest.Stop(storyToEnd)
 		self:OnTick()
 	end
 
 	local function story_tick(self)
 		if not self.endingStory or self.endingT > 0 then return end
-		if self.endingStory:IsRunning() then
+		if world.Quest.IsRunning(self.endingStory) then
 			self.endingT = 0.5
 			return
 		end
@@ -48,11 +49,11 @@ return function(C)
 		if self.__reconKicked or self.reconOwed then return end
 		self.RadiantAelaBlock = true
 		if self.AelaCurrentQuest then
-			self.AelaCurrentQuest:Stop()
+			world.Quest.Stop(self.AelaCurrentQuest)
 			self.AelaCurrentQuest = nil
 		end
 		if self.AelaNextQuest then
-			self.AelaNextQuest:Stop()
+			world.Quest.Stop(self.AelaNextQuest)
 			self.AelaNextQuest = nil
 		end
 		self.AelaInReconMode = true
@@ -63,12 +64,12 @@ return function(C)
 
 	local function recon_tick(self)
 		if not self.reconOwed or self.reconT > 0 then return end
-		if not self.ReconRadiantKeyword:SendStoryEventAndWait() then
+		if not world.Keyword.SendStoryEventAndWait(self.ReconRadiantKeyword) then
 			self.reconT = 0.5
 			return
 		end
 		self.reconOwed = false
-		self.ReconRadiantKeyword:SendStoryEvent()
+		world.Keyword.SendStoryEvent(self.ReconRadiantKeyword)
 		self.RadiantAelaBlock = false
 	end
 

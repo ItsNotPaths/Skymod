@@ -7,6 +7,7 @@
 -- fTimeBetweenPlacement. The loop is now OnTick in the running state. SpiderCrumble's closing
 -- Wait(1) held nothing: every caller calls it last.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local split_tick = C.__fn.ontick -- this class's S6 split waits; an OnTick here must run them
@@ -25,17 +26,17 @@ return function(C)
 		if split_tick then split_tick(self) end
 		if self.placeT > 0 then return end
 		if not self.bPlaceOil then return self:GotoState("") end
-		if self:IsDead() then
+		if world.Actor.IsDead(self) then
 			self.bPlaceOil = false
-		elseif self:IsInCombat() then
-			local ref = self:PlaceAtMe(self.OilPool)
-			if ref then ref:SetAngle(0, 0, 0) end
+		elseif world.Actor.IsInCombat(self) then
+			local ref = world.ObjectReference.PlaceAtMe(self, self.OilPool)
+			if ref then world.ObjectReference.SetAngle(ref, 0, 0, 0) end
 		end
 		self.placeT = self.placeT + self.fTimeBetweenPlacement
 	end
 
 	function C:SpiderCrumble()
-		self:PlaceAtMe(self.DLC2ExpSpiderOilCrumbleExplosion)
-		self:DisableNoWait()
+		world.ObjectReference.PlaceAtMe(self, self.DLC2ExpSpiderOilCrumbleExplosion)
+		world.ObjectReference.DisableNoWait(self)
 	end
 end

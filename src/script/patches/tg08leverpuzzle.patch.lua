@@ -6,6 +6,7 @@
 -- parent lever's Complete state opened the spears and hid the gate 4 s later. Now the events end
 -- the moves and OnTick in pushedPosition and Complete does the polling and the delay.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.pulled_t = rt.timer(0.0)
@@ -16,8 +17,8 @@ return function(C)
 	function Pulled:OnActivate(triggerRef)
 		self:GotoState("busy")
 		self.isInPullPosition = false
-		self:RegisterForAnimationEvent(self, "FullPushedUp")
-		self:PlayAnimation("FullPush")
+		world.Form.RegisterForAnimationEvent(self, self, "FullPushedUp")
+		world.ObjectReference.PlayAnimation(self, "FullPush")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
@@ -50,19 +51,19 @@ return function(C)
 		self.leverActivated = false
 		self:GotoState("busy")
 		self.isInPullPosition = true
-		self:RegisterForAnimationEvent(self, "FullPulledDown")
-		self:PlayAnimation("FullPull")
+		world.Form.RegisterForAnimationEvent(self, self, "FullPulledDown")
+		world.ObjectReference.PlayAnimation(self, "FullPull")
 	end
 
 	function Complete:OnBeginState()
 		if not self.parentLever then return end
-		self.poleLinker:Activate(self)
+		world.ObjectReference.Activate(self.poleLinker, self)
 		self.gate_t = 4.0
 	end
 
 	function Complete:OnTick()
 		if self.gate_t == nil or self.gate_t > 0 then return end
 		self.gate_t = nil
-		self.TG08BPuzzleGateEnableParent:Disable()
+		world.ObjectReference.Disable(self.TG08BPuzzleGateEnableParent)
 	end
 end

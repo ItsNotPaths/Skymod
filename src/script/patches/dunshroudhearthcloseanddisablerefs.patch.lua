@@ -5,6 +5,7 @@
 -- Now `cd` steps one pair in OnTick; `pair_at` is the OnActivate pair being closed (-1 for a
 -- direct call), a loop index over its two pairs.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Close = rt.sequence("Idle", "Closing", "Swapping")
@@ -22,7 +23,7 @@ return function(C)
 	function C:CloseAndDisable(DoorX, DoorY)
 		if self.cd ~= S.Idle then return end
 		self.cd_x, self.cd_y = DoorX, DoorY
-		DoorX:SetOpen(false)
+		rt.call(DoorX, "SetOpen", false)
 		self.cd = S.Closing
 		self.cd_t = 0.5
 	end
@@ -36,16 +37,16 @@ return function(C)
 	function Pre:OnTick()
 		if self.cd ~= S.Idle and self.cd_t <= 0 then
 			if self.cd == S.Closing then
-				if self.cd_x:GetOpenState() ~= 3 then
+				if world.ObjectReference.GetOpenState(self.cd_x) ~= 3 then
 					self.cd_t = 0.5
 					return
 				end
-				self.cd_y:Enable(false)
+				world.ObjectReference.Enable(self.cd_y, false)
 				self.cd = S.Swapping
 				self.cd_t = 0.1
 				return
 			end
-			self.cd_x:Disable(false)
+			world.ObjectReference.Disable(self.cd_x, false)
 			self.cd = S.Idle
 		end
 		if self.cd ~= S.Idle or self.pair_at == -1 then return end

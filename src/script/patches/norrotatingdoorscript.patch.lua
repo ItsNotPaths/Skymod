@@ -2,6 +2,7 @@
 -- Activation rotated the door and waited for its snap event before flipping startOpen. The door is
 -- another ref, so busyState polls its animation; an activation meanwhile is dropped.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -11,11 +12,11 @@ return function(C)
 
 	function Off:OnActivate(triggerRef)
 		self:GotoState("busyState")
-		self.myDoor:PlayAnimation(anim(self))
+		world.ObjectReference.PlayAnimation(self.myDoor, anim(self))
 	end
 
 	function Busy:OnTick()
-		if self.myDoor:IsAnimRunning(anim(self)) then return end
+		if world.ObjectReference.IsAnimRunning(self.myDoor, anim(self)) then return end
 		self.startOpen = not self.startOpen
 		self:GotoState("OFFpos")
 	end

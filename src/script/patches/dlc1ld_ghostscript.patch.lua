@@ -6,6 +6,7 @@
 -- bleedout faded out, waited 5 s, then came back. Each is now a run stepped by OnTick in "Busy".
 -- Callers wait while `fade` is not Idle; Warp is the fade-out, move, fade-in that callers repeated.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Fade = rt.sequence("Idle", "Out", "Enabling", "In")
@@ -27,14 +28,14 @@ return function(C)
 		self.fade = F.Enabling
 		self.fade_t = late + 0.01
 		busy(self)
-		self:Enable(false)
+		world.ObjectReference.Enable(self, false)
 	end
 
 	local function fade_out(self, late)
 		self.fade = F.Out
 		self.fade_t = late + 2.5
 		busy(self)
-		self:SetAlpha(0.0, true)
+		world.Actor.SetAlpha(self, 0.0, true)
 	end
 
 	-- a request during a run is settled when that run ends
@@ -56,7 +57,7 @@ return function(C)
 
 	function C:CatchUp(moveTarget)
 		if self.isCatchingUp then return end
-		if self:GetDistance(moveTarget) > 2000 and self:GetDistance(rt.static("Game", "GetPlayer")) > 2000 then
+		if world.ObjectReference.GetDistance(self, moveTarget) > 2000 and world.ObjectReference.GetDistance(self, world.Game.GetPlayer()) > 2000 then
 			self.isCatchingUp = true
 			self:Warp(moveTarget)
 		end
@@ -66,7 +67,7 @@ return function(C)
 		if self.bleed ~= B.Idle then return end
 		self.bleed = B.Fading
 		busy(self)
-		self:SetNoBleedoutRecovery(true)
+		world.Actor.SetNoBleedoutRecovery(self, true)
 		self:FadeOut()
 	end
 
@@ -75,20 +76,20 @@ return function(C)
 		if self.fade == F.Enabling then
 			self.fade = F.In
 			self.fade_t = self.fade_t + 2.0
-			self:SetAlpha(0.0, false)
+			world.Actor.SetAlpha(self, 0.0, false)
 			return
 		end
 		if self.fade == F.In then
 			self.fade = F.Idle
-			self:SetAlpha(0.25, true)
+			world.Actor.SetAlpha(self, 0.25, true)
 			if self.warp_to or not self.shown then fade_out(self, self.fade_t) end
 		elseif self.fade == F.Out then
 			self.fade = F.Idle
-			self:Disable()
+			world.ObjectReference.Disable(self)
 			if self.warp_to then
 				local to = self.warp_to
 				self.warp_to = nil
-				self:MoveTo(to)
+				world.ObjectReference.MoveTo(self, to)
 			end
 			if self.shown then fade_in(self, self.fade_t) end
 		end
@@ -99,20 +100,20 @@ return function(C)
 		if self.bleed == B.Idle then return end
 		if self.bleed == B.Fading then
 			if self.fade ~= F.Idle then return end
-			self:SetNoBleedoutRecovery(false)
+			world.Actor.SetNoBleedoutRecovery(self, false)
 			self.bleed = B.Down
 			self.bleed_t = 5.0
 		elseif self.bleed == B.Down then
 			if self.bleed_t > 0 then return end
 			self.bleed = self.KatriaTeleportingOut and B.Idle or B.Returning
-			self:MoveToPackageLocation()
-			self:RestoreAV("Health", self:GetAV("Health") / 2)
+			world.Actor.MoveToPackageLocation(self)
+			world.Actor.RestoreActorValue(self, "Health", world.Actor.GetActorValue(self, "Health") / 2)
 			if self.bleed == B.Returning then self:FadeIn() end
 		elseif self.fade == F.Idle then
 			self.bleed = B.Idle
-			if self.lastAttacker == rt.static("Game", "GetPlayer") and not self.hasPlayedAllyDeathScene then
+			if self.lastAttacker == world.Game.GetPlayer() and not self.hasPlayedAllyDeathScene then
 				self.hasPlayedAllyDeathScene = true
-				self.DLC1LD_KatriaKilledByPlayer:Start()
+				world.Scene.Start(self.DLC1LD_KatriaKilledByPlayer)
 			end
 		end
 	end

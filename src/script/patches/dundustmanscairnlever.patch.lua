@@ -4,6 +4,7 @@
 -- waits in busy (which ignores activation, as triggerLock did): OnTick for the shift back's `back`
 -- run, then OnAnimationEvent for the push.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Pull = rt.sequence("Idle", "ShiftingBack", "Pushing")
@@ -13,34 +14,33 @@ return function(C)
 	local Pulled, Busy = rt.state(C, "pulledPosition"), rt.state(C, "busy")
 
 	local function activate_self(self)
-		self:BlockActivation(false)
-		self:Activate(self, true)
-		self:BlockActivation()
+		world.ObjectReference.BlockActivation(self, false)
+		world.ObjectReference.Activate(self, self, true)
+		world.ObjectReference.BlockActivation(self)
 	end
 
 	function Pulled:OnActivate(triggerRef)
 		if self.triggerLock then return end
-		if self.C01CompanionTriggerBox:GetTriggerObjectCount() ~= 0 then return end
+		if world.ObjectReference.GetTriggerObjectCount(self.C01CompanionTriggerBox) ~= 0 then return end
 		self.triggerLock = true
 		self.pull = P.ShiftingBack
 		self:GotoState("busy")
 		if not self.secondLever then
-			self.myCollBox:SetMotionType(4)
-			self.myCollBox:MoveTo(self.dunDustmansCairnTrapScenePrimMarker)
-			self.myCollBox2:SetMotionType(4)
-			self.myCollBox2:MoveTo(self.dunDustmansCairnTrapScenePrim2Marker)
+			world.ObjectReference.SetMotionType(self.myCollBox, 4)
+			world.ObjectReference.MoveTo(self.myCollBox, self.dunDustmansCairnTrapScenePrimMarker)
+			world.ObjectReference.SetMotionType(self.myCollBox2, 4)
+			world.ObjectReference.MoveTo(self.myCollBox2, self.dunDustmansCairnTrapScenePrim2Marker)
 			activate_self(self)
-			rt.static("Game", "DisablePlayerControls", { abMovement = false, abFighting = true, abCamSwitch = false,
-				abLooking = false, abSneaking = false, abMenu = false, abActivate = false, abJournalTabs = false, aiDisablePOVType = 0 })
-			if self.DLC1PlayerVampireQuest:IsRunning() then
-				rt.cast(self.DLC1PlayerVampireQuest, "DLC1PlayerVampireChangeScript"):ShiftBack()
+			world.Game.DisablePlayerControls(false, true, false, false, false, false, false, false, 0)
+			if world.Quest.IsRunning(self.DLC1PlayerVampireQuest) then
+				rt.call(rt.cast(self.DLC1PlayerVampireQuest, "DLC1PlayerVampireChangeScript"), "ShiftBack")
 			end
 		else
-			rt.static("Game", "EnablePlayerControls")
-			self.myCollBox:MoveTo(self.dunDustmansCairnLeverCollMarker)
-			self.myCollBox2:MoveTo(self.dunDustmansCairnLeverCollMarker)
-			self.myCollBox:DisableNoWait(true)
-			self.myCollBox2:DisableNoWait(true)
+			world.Game.EnablePlayerControls()
+			world.ObjectReference.MoveTo(self.myCollBox, self.dunDustmansCairnLeverCollMarker)
+			world.ObjectReference.MoveTo(self.myCollBox2, self.dunDustmansCairnLeverCollMarker)
+			world.ObjectReference.DisableNoWait(self.myCollBox, true)
+			world.ObjectReference.DisableNoWait(self.myCollBox2, true)
 			activate_self(self)
 		end
 		self:OnTick()
@@ -51,8 +51,8 @@ return function(C)
 		-- only the first lever calls ShiftBack; the second never waits on the shared quest's back field
 		if not self.secondLever and rt.cast(self.DLC1PlayerVampireQuest, "DLC1PlayerVampireChangeScript").back.name ~= "Idle" then return end
 		self.pull = P.Pushing
-		self:RegisterForAnimationEvent(self, "FullPushedUp")
-		self:PlayAnimation("FullPush")
+		world.Form.RegisterForAnimationEvent(self, self, "FullPushedUp")
+		world.ObjectReference.PlayAnimation(self, "FullPush")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)

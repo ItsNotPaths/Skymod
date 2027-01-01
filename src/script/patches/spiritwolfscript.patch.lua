@@ -2,6 +2,7 @@
 -- Extract woke after Utility.Wait(1) to play the VFX, sound, and idle-sync check, then the ghost
 -- shader. Now Extract starts a timer; OnTick in the Extracting state runs the rest when it is due.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -16,24 +17,24 @@ return function(C)
 		self.stage = C.Stage.Extracting
 		self.extractPartner = extractionPartner
 		self.extractT = 1.0
-		self:Enable()
-		self:SetAlpha(0)
+		world.ObjectReference.Enable(self)
+		world.Actor.SetAlpha(self, 0)
 		self:GotoState("Extracting")
 	end
 
 	function Extracting:OnTick()
 		if self.extractT > 0 then return end
 		local partner = self.extractPartner
-		self.WerewolfExtractVFX:Play(partner, -1.0, self)
-		self.QSTWolfChest:Play(partner)
-		if partner:PlayIdleWithTarget(self.pa_ExtractWereWolfSpirit, self) then
-			rt.static("Debug", "Trace", "C06: Played synced anim.")
+		world.VisualEffect.Play(self.WerewolfExtractVFX, partner, -1.0, self)
+		world.Sound.Play(self.QSTWolfChest, partner)
+		if world.Actor.PlayIdleWithTarget(partner, self.pa_ExtractWereWolfSpirit, self) then
+			world.Debug.Trace("C06: Played synced anim.")
 		else
-			rt.static("Debug", "Trace", "C06: Failed anim.")
+			world.Debug.Trace("C06: Failed anim.")
 		end
-		self:SetAlpha(0.3)
-		self.GhostShader:Play(self, -1.0)
-		self:EvaluatePackage()
+		world.Actor.SetAlpha(self, 0.3)
+		world.EffectShader.Play(self.GhostShader, self, -1.0)
+		world.Actor.EvaluatePackage(self)
 		self.stage = C.Stage.Idle
 		self:GotoState("")
 	end

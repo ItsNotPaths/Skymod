@@ -2,6 +2,7 @@
 -- raised the first nightmare, then the undo of the dreams one second apart (unless all five were
 -- fixed). It runs here because the dreams are this controller's. OnTick in Reverting.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.revert_undone = rt.int(0) -- dreams undone so far; 0 while the window runs
@@ -25,9 +26,9 @@ return function(C)
 		self.revert_sw = self.revert_sw - wait
 		local i = self.revert_undone + 1
 		self.revert_undone = i
-		self["dream" .. i]:PlaceAtMe(self.revert_fx)
-		self["nightmare" .. i]:Disable()
-		self["dream" .. i]:Disable()
+		world.ObjectReference.PlaceAtMe(self["dream" .. i], self.revert_fx)
+		world.ObjectReference.Disable(self["nightmare" .. i])
+		world.ObjectReference.Disable(self["dream" .. i])
 		if i == 5 then
 			self.dreamFixed = 0
 			self:GotoState("")

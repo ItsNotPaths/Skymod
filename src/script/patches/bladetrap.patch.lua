@@ -4,6 +4,7 @@
 -- hit base and reset. Now `swing` is the stage of that run, stepped by the event and OnTick.
 -- TrapBase owns the trap's states, so OnTick is on the class and returns at once when idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Swing = rt.sequence("Idle", "Windup", "Swinging", "Between")
@@ -15,9 +16,9 @@ return function(C)
 	function C:fireTrap()
 		if self.swing ~= S.Idle then return end -- a run happens once
 		self:ResolveLeveledDamage()
-		if self.hitBase then self.hitBase:GotoState("CanHit") end
+		if self.hitBase then rt.call(self.hitBase, "GotoState", "CanHit") end
 		self.isFiring = true
-		self.WindupSound:Play(self)
+		world.Sound.Play(self.WindupSound, self)
 		self.swing = S.Windup
 		self.t = self.initialDelay
 	end
@@ -25,14 +26,14 @@ return function(C)
 	local function next_swing(self)
 		if not self.finishedPlaying and self.isLoaded then
 			self.swing = S.Swinging
-			self:RegisterForAnimationEvent(self, "reset")
-			self:PlayAnimation("Single")
+			world.Form.RegisterForAnimationEvent(self, self, "reset")
+			world.ObjectReference.PlayAnimation(self, "Single")
 			return
 		end
 		self.swing = S.Idle
 		if self.isLoaded then
 			self.isFiring = false
-			if self.hitBase then self.hitBase:GotoState("CannotHit") end
+			if self.hitBase then rt.call(self.hitBase, "GotoState", "CannotHit") end
 			self:GotoState("Reset")
 		end
 	end

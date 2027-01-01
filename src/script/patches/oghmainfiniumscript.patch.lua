@@ -7,16 +7,17 @@
 -- OnTick reads the pick, raises the skills, and (unless cancelled) arms the S6 split's own 0.1 s
 -- wait that consumes the book.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.open_t = rt.timer_off()
 	C.__vars.from_world = rt.bool(false)
 	C.__vars.asking = rt.bool(false)
 	local split_tick = C.__fn.ontick
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	local function raise(self, group)
-		for _, av in ipairs(group) do rt.static("Game", "IncrementSkillBy", av, self.Advancement) end
+		for _, av in ipairs(group) do world.Game.IncrementSkillBy(av, self.Advancement) end
 	end
 	-- by choice; 0 is cancel
 	local SKILLS = {
@@ -36,29 +37,29 @@ return function(C)
 	end
 
 	function C:OnActivate(reader)
-		if reader == player() and not self:IsActivationBlocked() then open(self, true) end
+		if reader == player() and not world.ObjectReference.IsActivationBlocked(self) then open(self, true) end
 	end
 
 	function C:ReadOghmaInfinium(fromWorld)
 		if self.asking or self.vars["readoghmainfinium.t"] ~= nil then return end -- a call while it waits is dropped
-		if self.HasBeenRead or not self.DA04:GetStageDone(200) then return end
-		local choiceGlobal = rt.cast(rt.static("Game", "GetFormFromFile", 16779742, "Update.esm"), "GlobalVariable")
-		if choiceGlobal and choiceGlobal:GetValue() >= 1.0 then return end
+		if self.HasBeenRead or not world.Quest.IsStageDone(self.DA04, 200) then return end
+		local choiceGlobal = rt.cast(world.Game.GetFormFromFile(16779742, "Update.esm"), "GlobalVariable")
+		if choiceGlobal and world.GlobalVariable.GetValue(choiceGlobal) >= 1.0 then return end
 		self.asking = true
-		self.ChoiceMessage:Show()
+		world.Message.Show(self.ChoiceMessage)
 	end
 
 	function C:OnTick()
 		split_tick(self)
 		if self.asking then
-			local choice = self.ChoiceMessage:Answer()
-			if choice < 0 then return self.ChoiceMessage:Show() end
+			local choice = world.Message.Answer(self.ChoiceMessage)
+			if choice < 0 then return world.Message.Show(self.ChoiceMessage) end
 			self.asking = false
 			if SKILLS[choice] then raise(self, SKILLS[choice]) end
 			if choice ~= 0 then
 				self.HasBeenRead = true
-				local ref = rt.cast(rt.static("Game", "GetFormFromFile", 16779742, "Update.esm"), "GlobalVariable")
-				if ref then ref:SetValue(1.0) end
+				local ref = rt.cast(world.Game.GetFormFromFile(16779742, "Update.esm"), "GlobalVariable")
+				if ref then world.GlobalVariable.SetValue(ref, 1.0) end
 				self.vars["readoghmainfinium.fromworld"] = self.from_world
 				self.vars["readoghmainfinium.t"] = 0.1
 			end

@@ -3,8 +3,9 @@
 -- OnTriggerEnter), polled 1s for the player's 3D, waited 2s, then threw the switches at 0, 4 and
 -- 4s. A stage plus one timer now walks the same steps in OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(msg) rt.static("Debug", "Trace", msg) end
+local function trace(msg) world.Debug.Trace(msg) end
 
 return function(C)
 	C.Toss = rt.sequence("AwaitPlayer", "Settle", "First", "Second", "Third")
@@ -24,7 +25,7 @@ return function(C)
 
 	function C:OnTick()
 		if self.toss == S.AwaitPlayer then
-			if not rt.static("Game", "GetPlayer"):Is3DLoaded() then
+			if not world.ObjectReference.Is3DLoaded(world.Game.GetPlayer()) then
 				self.tossCount = self.tossCount + 1
 				trace("MS06: Recursion " .. self.tossCount .. " of Switches waiting for player 3D to load")
 				return
@@ -34,23 +35,23 @@ return function(C)
 			return
 		end
 		if self.tossT > 0 then return end
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		if self.toss == S.Settle then
 			self.toss = S.First
 			self.tossT = 4.0
 			trace("MS06: 1) Throw Switch #1, #2")
-			self.switch1:Activate(player)
-			self.switch2:Activate(player)
+			world.ObjectReference.Activate(self.switch1, player)
+			world.ObjectReference.Activate(self.switch2, player)
 		elseif self.toss == S.First then
 			self.toss = S.Second
 			self.tossT = 4.0
 			trace("MS06: 2) Throw Switch #2")
-			self.switch2:Activate(player)
+			world.ObjectReference.Activate(self.switch2, player)
 		elseif self.toss == S.Second then
 			self.toss = S.Third
 			trace("MS06: 2) Throw Switch #2,#3")
-			self.switch2:Activate(player)
-			self.switch3:Activate(player)
+			world.ObjectReference.Activate(self.switch2, player)
+			world.ObjectReference.Activate(self.switch3, player)
 		end
 	end
 end

@@ -2,6 +2,7 @@
 -- A lever pull toggled its gates, then played the lever's animation and waited for it in
 -- WaitingForLever. Now OnTick in that state polls the lever's animation.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.lever = rt.form("ObjectReference")
@@ -13,22 +14,22 @@ return function(C)
 
 	function ForPlayer:OnActivate(triggerRef)
 		self:GotoState("WaitingForLever")
-		self.dunShroudHearthQST:SetStage(15)
+		world.Quest.SetCurrentStageID(self.dunShroudHearthQST, 15)
 		for i = 1, 3 do
 			local lever = self["Lever" .. i]
 			if triggerRef == lever then
-				for _, g in ipairs(GATES[i]) do self["Gate" .. g]:Activate(self) end
+				for _, g in ipairs(GATES[i]) do world.ObjectReference.Activate(self["Gate" .. g], self) end
 				local up = self["Lever" .. i .. "Up"]
 				self["Lever" .. i .. "Up"] = not up
 				self.lever, self.anim = lever, up and "FullPull" or "FullPush"
-				lever:PlayAnimation(self.anim)
+				world.ObjectReference.PlayAnimation(lever, self.anim)
 				return
 			end
 		end
 	end
 
 	function ForLever:OnTick()
-		if self.anim == "" or self.lever:IsAnimRunning(self.anim) then return end
+		if self.anim == "" or world.ObjectReference.IsAnimRunning(self.lever, self.anim) then return end
 		self.anim = ""
 		self:GotoState("WaitingForPlayer")
 	end

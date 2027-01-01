@@ -5,17 +5,18 @@
 -- per phase plus an outer scan index (dcNext: which phase to check next in the current pass) walk
 -- the same shape in OnTick. lastDraugrKilled was trace-only in Papyrus and is dropped.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function hurt(a) return a and a:GetActorValuePercentage("health") < 0.25 end
+local function hurt(a) return a and world.Actor.GetActorValuePercentage(a, "health") < 0.25 end
 
 local function phase_wait(self, amount)
-	local observer = self.C01Script and self.C01Script.Observer
-	local companion = observer and observer:GetActorReference()
-	if hurt(rt.static("Game", "GetPlayer")) or hurt(companion) then return amount end
+	local observer = self.C01Script and rt.get(self.C01Script, "Observer")
+	local companion = observer and world.ReferenceAlias.GetReference(observer)
+	if hurt(world.Game.GetPlayer()) or hurt(companion) then return amount end
 	return 0.0
 end
 
-local function act(name) return function(self) self[name]:activate(self) end end
+local function act(name) return function(self) world.ObjectReference.Activate(self[name], self) end end
 
 local PHASE = {
 	{
@@ -57,11 +58,11 @@ return function(C)
 
 	function EndSeq:OnBeginState()
 		self.C01Script = rt.cast(self.C01, "c01questscript")
-		self.OpenDoor:SetOpen(false)
-		self.OpenDoor:Lock()
-		self.OpenDoor:SetLockLevel(5)
-		self.LockedDoor:Enable()
-		self.OpenDoor:Disable()
+		rt.call(self.OpenDoor, "SetOpen", false)
+		world.ObjectReference.Lock(self.OpenDoor)
+		world.ObjectReference.SetLockLevel(self.OpenDoor, 5)
+		world.ObjectReference.Enable(self.LockedDoor)
+		world.ObjectReference.Disable(self.OpenDoor)
 		self.dcPhase, self.dcNext = 0, 0
 		self.dcT = 0.0 -- fresh run: dcT idled since the ref's instance was created
 		self:OnTick()
@@ -84,10 +85,10 @@ return function(C)
 		end
 		if self.dcNext == 0 then
 			if self.draugrKilled >= self.totalDraugr or not self.isLoaded then
-				self.lastDraugr:activate(self)
+				world.ObjectReference.Activate(self.lastDraugr, self)
 				self:GotoState("endSequenceComplete")
-				self.OpenDoor:Enable()
-				self.LockedDoor:Disable()
+				world.ObjectReference.Enable(self.OpenDoor)
+				world.ObjectReference.Disable(self.LockedDoor)
 				return
 			end
 			self.dcNext = 1

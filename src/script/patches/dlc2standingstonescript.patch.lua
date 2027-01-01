@@ -5,6 +5,7 @@
 -- waits itself, but when it starts WorkOnPillar it must stay Busy until WorkOnPillar's own tail
 -- returns to Waiting; the ready-spell and not-ready-message branches are unchanged (no wait).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.WOP = rt.sequence("Idle", "Fade", "Settle", "Hold", "Furniture")
@@ -17,15 +18,15 @@ return function(C)
 	function C:WorkOnPillar(bSleepMove)
 		if bSleepMove == nil then bSleepMove = true end
 		if self.wopBusy then return end -- a second start while one runs is dropped
-		if not self:GetLinkedRef() then return end
+		if not world.ObjectReference.GetLinkedRef(self) then return end
 		self.wopBusy = true
 		self.wopSleepMove = bSleepMove
-		rt.static("Game", "DisablePlayerControls")
+		world.Game.DisablePlayerControls()
 		if bSleepMove == false then
-			self.FadeToBlackImod:Apply()
-			self.MAGStandingStoneActivateA:Play(rt.static("Game", "GetPlayer"))
+			world.ImageSpaceModifier.Apply(self.FadeToBlackImod)
+			world.Sound.Play(self.MAGStandingStoneActivateA, world.Game.GetPlayer())
 		else
-			self.FadeToBlackImod:PopTo(self.FadeToBlackHoldImod)
+			world.ImageSpaceModifier.PopTo(self.FadeToBlackImod, self.FadeToBlackHoldImod)
 		end
 		self.wopStage = C.WOP.Fade
 		self.wopT = 2.0 -- fresh wait: WorkOnPillar is an external entry point
@@ -35,37 +36,37 @@ return function(C)
 		if self.wopStage == C.WOP.Idle then return end
 		if self.wopStage == C.WOP.Fade then
 			if self.wopT > 0 then return end
-			if self.wopSleepMove == false then self.FadeToBlackImod:PopTo(self.FadeToBlackHoldImod) end
-			rt.static("Game", "ForceThirdPerson")
-			rt.static("Game", "GetPlayer"):MoveTo(self:GetLinkedRef())
-			self.DLC2PillarMiraakVoice:Start()
+			if self.wopSleepMove == false then world.ImageSpaceModifier.PopTo(self.FadeToBlackImod, self.FadeToBlackHoldImod) end
+			world.Game.ForceThirdPerson()
+			world.ObjectReference.MoveTo(world.Game.GetPlayer(), world.ObjectReference.GetLinkedRef(self))
+			world.Scene.Start(self.DLC2PillarMiraakVoice)
 			self.wopStage = C.WOP.Settle
 			self.wopT = self.wopT + 2.0
 			return
 		end
 		if self.wopStage == C.WOP.Settle then
 			if self.wopT > 0 then return end
-			self.FadeToBlackHoldImod:PopTo(self.FadeToBlackBackImod)
-			self.FadeToBlackHoldImod:Remove()
-			self.MAGStandingStoneActivateB:Play(rt.static("Game", "GetPlayer"))
+			world.ImageSpaceModifier.PopTo(self.FadeToBlackHoldImod, self.FadeToBlackBackImod)
+			world.ImageSpaceModifier.Remove(self.FadeToBlackHoldImod)
+			world.Sound.Play(self.MAGStandingStoneActivateB, world.Game.GetPlayer())
 			self.wopStage = C.WOP.Hold
 			self.wopT = self.wopT + 2.0
 			return
 		end
 		if self.wopStage == C.WOP.Hold then
 			if self.wopT > 0 then return end
-			rt.static("Game", "EnablePlayerControls")
+			world.Game.EnablePlayerControls()
 			self.wopStage = C.WOP.Furniture
 		end
 		if self.wopStage == C.WOP.Furniture then
 			if self.wopT > 0 then return end
-			local furniture = self:GetLinkedRef()
-			if furniture and furniture:IsFurnitureInUse() then
+			local furniture = world.ObjectReference.GetLinkedRef(self)
+			if furniture and world.ObjectReference.IsFurnitureInUse(furniture) then
 				self.wopT = self.wopT + 1.0
 				return
 			end
-			self.DLC2PillarMiraakVoice:Stop()
-			self.DLC2Pillar:SetStage(100)
+			world.Scene.Stop(self.DLC2PillarMiraakVoice)
+			world.Quest.SetCurrentStageID(self.DLC2Pillar, 100)
 			self.wopStage = C.WOP.Idle
 			self.wopBusy = false
 			self:GotoState("Waiting") -- the sole terminal state; harmless if already there
@@ -74,18 +75,18 @@ return function(C)
 
 	function Waiting:OnActivate(akActionRef)
 		self:GotoState("Busy")
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		if akActionRef == player then
 			if self.Freed then
-				if self.GameDaysPassed:GetValue() > self.DelayReady and not player:HasSpell(self.DLC2SpellLearned) then
-					self.DelayReady = self.GameDaysPassed:GetValue() + 0.75
-					self:PlayAnimation("stage3")
-					self.DLC2StoneActivateSound:Play(self)
+				if world.GlobalVariable.GetValue(self.GameDaysPassed) > self.DelayReady and not world.Actor.HasSpell(player, self.DLC2SpellLearned) then
+					self.DelayReady = world.GlobalVariable.GetValue(self.GameDaysPassed) + 0.75
+					world.ObjectReference.PlayAnimation(self, "stage3")
+					world.Sound.Play(self.DLC2StoneActivateSound, self)
 					local ref = rt.cast(akActionRef, "Actor")
-					if ref then ref:AddSpell(self.DLC2SpellLearned, true) end
-					self.DLC2SacredStoneSpell:Cast(akActionRef)
+					if ref then world.Actor.AddSpell(ref, self.DLC2SpellLearned, true) end
+					world.Spell.Cast(self.DLC2SacredStoneSpell, akActionRef)
 				else
-					self.DLC2StandingStoneNotReadyMsg:Show()
+					world.Message.Show(self.DLC2StandingStoneNotReadyMsg)
 				end
 				self:GotoState("Waiting")
 			else

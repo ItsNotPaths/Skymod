@@ -3,6 +3,7 @@
 -- SendStoryEventAndWait (immediate, script-api.md section 4) and SendStoryEvent. Now a bool that
 -- OnTick polls; once the capital siege has stopped, both sends run in that same tick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(1.0)
@@ -21,9 +22,9 @@ return function(C)
 	function C:OnTick()
 		split_tick(self)
 		if not self.siegeWaiting then return end
-		if not self.CWs.CWFortSiegeCapital:IsStopped() then return end
+		if not world.Quest.IsStopped(rt.get(self.CWs, "CWFortSiegeCapital")) then return end
 		self.siegeWaiting = false
-		self.CWs.CWFortSiegeSpecialStart:SendStoryEventAndWait(self.siegeLoc, self.siegeFieldCO, self.siegeCenter, 3)
-		self.CWs.CWFinaleStart:SendStoryEvent(self.siegeLoc)
+		world.Keyword.SendStoryEventAndWait(rt.get(self.CWs, "CWFortSiegeSpecialStart"), self.siegeLoc, self.siegeFieldCO, self.siegeCenter, 3)
+		world.Keyword.SendStoryEvent(rt.get(self.CWs, "CWFinaleStart"), self.siegeLoc)
 	end
 end

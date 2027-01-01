@@ -6,6 +6,7 @@
 -- must now wait for EndWait's tail when EndWait actually started one (its own HasSpell guard
 -- already drops a re-entrant call, exactly as Papyrus's guard did).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -17,10 +18,10 @@ return function(C)
 	C.__vars.vwReleaseOwed = rt.bool(false)
 
 	function C:RestrainDragon(bRestrain)
-		local dragon = self.dragonAlias:GetActorRef()
+		local dragon = world.ReferenceAlias.GetReference(self.dragonAlias)
 		if not dragon then return end
-		if not (bRestrain and dragon:GetActorValue("variable01") ~= 99) then
-			dragon:SetRestrained(false)
+		if not (bRestrain and world.Actor.GetActorValue(dragon, "variable01") ~= 99) then
+			world.Actor.SetRestrained(dragon, false)
 			return
 		end
 		self.rdDragon = dragon
@@ -29,24 +30,24 @@ return function(C)
 	end
 
 	function C:EndWait()
-		local dragon = self.dragonAlias:GetActorRef()
-		if not (dragon and dragon:HasSpell(self.DLC2TameDragonNoFlyAbility)) then return end -- not waiting: drop
+		local dragon = world.ReferenceAlias.GetReference(self.dragonAlias)
+		if not (dragon and world.Actor.HasSpell(dragon, self.DLC2TameDragonNoFlyAbility)) then return end -- not waiting: drop
 		self.bAllowRestrain = false
 		self:RestrainDragon(false)
-		dragon:SetCrimeFaction(self.DLC2TameDragonFaction)
-		dragon:RemoveSpell(self.DLC2TameDragonNoFlyAbility)
-		dragon:RemoveSpell(self.DLC2abCalmDragon)
-		if self.dragonAlias:GetActorRef() ~= dragon then return end
-		if dragon:GetActorValue("variable01") == 0 then dragon:SetActorValue("variable01", 1) end
-		dragon:EvaluatePackage()
-		if not self.bMQ06DragonTaming then self:RegisterForSingleUpdateGameTime(self.fTameHours) end
-		dragon:AddSpell(self.DLC2abCalmDragon)
+		world.Actor.SetCrimeFaction(dragon, self.DLC2TameDragonFaction)
+		world.Actor.RemoveSpell(dragon, self.DLC2TameDragonNoFlyAbility)
+		world.Actor.RemoveSpell(dragon, self.DLC2abCalmDragon)
+		if world.ReferenceAlias.GetReference(self.dragonAlias) ~= dragon then return end
+		if world.Actor.GetActorValue(dragon, "variable01") == 0 then world.Actor.SetActorValue(dragon, "variable01", 1) end
+		world.Actor.EvaluatePackage(dragon)
+		if not self.bMQ06DragonTaming then world.Form.RegisterForSingleUpdateGameTime(self, self.fTameHours) end
+		world.Actor.AddSpell(dragon, self.DLC2abCalmDragon)
 		self.ewDragon = dragon
 		self.ewT = 2.0 -- fresh wait: EndWait is an external entry point
 	end
 
 	function C:ValidateWorldspace()
-		if self.DLC2TameDragonAllowedWorldspaces:HasForm(rt.static("Game", "GetPlayer"):GetWorldSpace()) then return end
+		if world.FormList.HasForm(self.DLC2TameDragonAllowedWorldspaces, world.ObjectReference.GetWorldSpace(world.Game.GetPlayer())) then return end
 		local was_waiting = self.ewDragon ~= nil
 		self:EndWait()
 		if not was_waiting and self.ewDragon ~= nil then
@@ -60,29 +61,29 @@ return function(C)
 		if self.rdActive then
 			if self.rdT > 0 then return end
 			local dragon = self.rdDragon
-			if dragon:GetFlyingState() > 0 and self.bAllowRestrain then
+			if world.Actor.GetFlyingState(dragon) > 0 and self.bAllowRestrain then
 				self.rdT = self.rdT + 1.0
 				return
 			end
 			self.rdActive = false
 			if self.bAllowRestrain then
-				dragon:SetRestrained(true)
-				dragon:StopCombatAlarm()
-				dragon:AddSpell(self.DLC2abCalmDragon)
+				world.Actor.SetRestrained(dragon, true)
+				world.Actor.StopCombatAlarm(dragon)
+				world.Actor.AddSpell(dragon, self.DLC2abCalmDragon)
 			end
-			dragon:SetPlayerTeammate(true, false)
+			world.Actor.SetPlayerTeammate(dragon, true, false)
 		end
 		if self.ewDragon and self.ewT <= 0 then
 			local dragon = self.ewDragon
 			self.ewDragon = nil
-			dragon:RemoveSpell(self.DLC2abCalmDragon)
-			if dragon:IsBeingRidden() then
-				if self.iDragonsRiddenCount == 0 then self:RegisterForSingleUpdate(8.0) end
-				if not dragon:IsInFaction(self.DLC2TamedDragonTrackingFaction) then
-					dragon:AddToFaction(self.DLC2TamedDragonTrackingFaction)
+			world.Actor.RemoveSpell(dragon, self.DLC2abCalmDragon)
+			if world.Actor.IsBeingRidden(dragon) then
+				if self.iDragonsRiddenCount == 0 then world.Form.RegisterForSingleUpdate(self, 8.0) end
+				if not world.Actor.IsInFaction(dragon, self.DLC2TamedDragonTrackingFaction) then
+					rt.call(dragon, "AddToFaction", self.DLC2TamedDragonTrackingFaction)
 					self.iDragonsRiddenCount = self.iDragonsRiddenCount + 1
 					if self.iDragonsRiddenCount >= self.iDragonsRiddenAchievementCount then
-						rt.static("Game", "AddAchievement", 73)
+						world.Game.AddAchievement(73)
 					end
 				end
 			end

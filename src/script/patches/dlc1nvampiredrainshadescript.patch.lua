@@ -3,6 +3,7 @@
 -- OnDying exploded the victim, burned it to ash for fDelayEnd (unless immune), waited 0.1 s and
 -- raised the necro lord. Now OnTick in the Burning state walks those steps.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Burning", "Rising")
@@ -15,10 +16,10 @@ return function(C)
 	local function immune(self)
 		local list = self.pDisintegrationMainImmunityList
 		if not list then return false end
-		local base = rt.cast(self.victim:GetBaseObject(), "ActorBase")
+		local base = rt.cast(world.ObjectReference.GetBaseObject(self.victim), "ActorBase")
 		if not base then return false end
-		self.VictimRace = base:GetRace()
-		return list:HasForm(self.VictimRace) or list:HasForm(base)
+		self.VictimRace = world.ActorBase.GetRace(base)
+		return world.FormList.HasForm(list, self.VictimRace) or world.FormList.HasForm(list, base)
 	end
 
 	-- starts the burn; the finish runs in OnTick
@@ -26,17 +27,17 @@ return function(C)
 		self.TargetIsImmune = immune(self)
 		if self.TargetIsImmune then return false end
 		local v = self.victim
-		v:Kill(rt.static("Game", "GetPlayer"))
-		v:SetCriticalStage(v.CritStage_DisintegrateStart)
-		if self.pGhostDeathFXShader then self.pGhostDeathFXShader:Play(v, self.ShaderDuration) end
-		v:SetAlpha(0.0, true)
-		v:AttachAshPile(self.pDefaultAshPileGhost)
+		world.Actor.Kill(v, world.Game.GetPlayer())
+		world.Actor.SetCriticalStage(v, rt.get(v, "CritStage_DisintegrateStart"))
+		if self.pGhostDeathFXShader then world.EffectShader.Play(self.pGhostDeathFXShader, v, self.ShaderDuration) end
+		world.Actor.SetAlpha(v, 0.0, true)
+		world.Actor.AttachAshPile(v, self.pDefaultAshPileGhost)
 		return true
 	end
 
 	function C:OnDying(akkiller)
 		if self.step ~= S.Idle then return end
-		self.victim:PlaceAtMe(self.necroExplosion)
+		world.ObjectReference.PlaceAtMe(self.victim, self.necroExplosion)
 		self:GotoState("Burning")
 		if self:createAshPile() then
 			self.step = S.Burning
@@ -51,14 +52,14 @@ return function(C)
 		if self.step_t > 0 then return end
 		local v = self.victim
 		if self.step == S.Burning then
-			if self.pGhostDeathFXShader then self.pGhostDeathFXShader:Stop(v) end
-			if self.bSetAlphaZero then v:SetAlpha(0.0, true) end
-			v:SetCriticalStage(v.CritStage_DisintegrateEnd)
+			if self.pGhostDeathFXShader then world.EffectShader.Stop(self.pGhostDeathFXShader, v) end
+			if self.bSetAlphaZero then world.Actor.SetAlpha(v, 0.0, true) end
+			world.Actor.SetCriticalStage(v, rt.get(v, "CritStage_DisintegrateEnd"))
 			self.step = S.Rising
 			self.step_t = self.step_t + 0.1
 		elseif self.step == S.Rising then
 			self.step = S.Idle
-			v:PlaceAtMe(self.necroLord)
+			world.ObjectReference.PlaceAtMe(v, self.necroLord)
 			self:GotoState("")
 		end
 	end

@@ -9,6 +9,7 @@
 -- starts duplicate N, waits for its `dismissing` fact to clear, then moves to N+1.
 -- lastDuplicationTime becomes a stopwatch.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -26,17 +27,17 @@ return function(C)
 	C.__vars.dismissStarted = rt.bool(false)
 
 	local S = C.Stage
-	local function dead(actor) return actor and actor:IsDead() end
+	local function dead(actor) return actor and world.Actor.IsDead(actor) end
 	local dupSteps = {}
 	dupSteps[S.Ghost] = function(self)
 		self.notBattle = not self.battleactive
 		if self.notBattle then return S.Finish end
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:SetAV("Variable06", 1.0)
-			actor:EvaluatePackage()
-			actor:SetGhost(true)
-			actor:PlaceAtMe(self.BanishFX)
+			world.Actor.SetActorValue(actor, "Variable06", 1.0)
+			world.Actor.EvaluatePackage(actor)
+			world.Actor.SetGhost(actor, true)
+			world.ObjectReference.PlaceAtMe(actor, self.BanishFX)
 		end
 		self.t = self.t + 0.5
 		return S.Disable
@@ -47,79 +48,79 @@ return function(C)
 		return S.Place
 	end
 	dupSteps[S.Place] = function(self)
-		self.Duplicate1Actor = self.Duplicate1SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
-		self.Duplicate1Alias:ForceRefTo(self.Duplicate1Actor)
-		if self.Duplicate1Actor then self.Duplicate1Actor:Disable() end
-		self.Duplicate2Actor = self.Duplicate2SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
-		self.Duplicate2Alias:ForceRefTo(self.Duplicate2Actor)
-		if self.Duplicate2Actor then self.Duplicate2Actor:Disable() end
-		self.Duplicate3Actor = self.Duplicate3SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
-		self.Duplicate3Alias:ForceRefTo(self.Duplicate3Actor)
-		if self.Duplicate3Actor then self.Duplicate3Actor:Disable() end
+		self.Duplicate1Actor = world.ObjectReference.PlaceActorAtMe(self.Duplicate1SetupPoint, self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
+		world.ReferenceAlias.ForceRefTo(self.Duplicate1Alias, self.Duplicate1Actor)
+		if self.Duplicate1Actor then world.ObjectReference.Disable(self.Duplicate1Actor) end
+		self.Duplicate2Actor = world.ObjectReference.PlaceActorAtMe(self.Duplicate2SetupPoint, self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
+		world.ReferenceAlias.ForceRefTo(self.Duplicate2Alias, self.Duplicate2Actor)
+		if self.Duplicate2Actor then world.ObjectReference.Disable(self.Duplicate2Actor) end
+		self.Duplicate3Actor = world.ObjectReference.PlaceActorAtMe(self.Duplicate3SetupPoint, self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
+		world.ReferenceAlias.ForceRefTo(self.Duplicate3Alias, self.Duplicate3Actor)
+		if self.Duplicate3Actor then world.ObjectReference.Disable(self.Duplicate3Actor) end
 
 		local function swap(aName, bName, near)
 			local a, b = self[aName], self[bName]
-			if near and a:GetDistance(near) < b:GetDistance(near) then
+			if near and world.ObjectReference.GetDistance(a, near) < world.ObjectReference.GetDistance(b, near) then
 				self[aName], self[bName] = b, a
 			end
 		end
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		swap("Position1", "Position6", player)
 		swap("Position2", "Position6", player)
 		swap("Position3", "Position6", player)
 		swap("Position4", "Position6", player)
 		swap("Position5", "Position6", player)
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		swap("Position1", "Position5", actor)
 		swap("Position2", "Position5", actor)
 		swap("Position3", "Position5", actor)
 		swap("Position4", "Position5", actor)
 
-		local spot = rt.static("Utility", "RandomInt", 1, 4)
+		local spot = world.Utility.RandomInt(1, 4)
 		if spot == 1 then
-			if actor then actor:MoveTo(self.Position1) end
-			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position2) end
-			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position3) end
-			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position4) end
+			if actor then world.ObjectReference.MoveTo(actor, self.Position1) end
+			if self.Duplicate1Actor then world.ObjectReference.MoveTo(self.Duplicate1Actor, self.Position2) end
+			if self.Duplicate2Actor then world.ObjectReference.MoveTo(self.Duplicate2Actor, self.Position3) end
+			if self.Duplicate3Actor then world.ObjectReference.MoveTo(self.Duplicate3Actor, self.Position4) end
 		elseif spot == 2 then
-			if actor then actor:MoveTo(self.Position2) end
-			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position3) end
-			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position4) end
-			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position5) end
+			if actor then world.ObjectReference.MoveTo(actor, self.Position2) end
+			if self.Duplicate1Actor then world.ObjectReference.MoveTo(self.Duplicate1Actor, self.Position3) end
+			if self.Duplicate2Actor then world.ObjectReference.MoveTo(self.Duplicate2Actor, self.Position4) end
+			if self.Duplicate3Actor then world.ObjectReference.MoveTo(self.Duplicate3Actor, self.Position5) end
 		elseif spot == 3 then
-			if actor then actor:MoveTo(self.Position3) end
-			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position4) end
-			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position5) end
-			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position1) end
+			if actor then world.ObjectReference.MoveTo(actor, self.Position3) end
+			if self.Duplicate1Actor then world.ObjectReference.MoveTo(self.Duplicate1Actor, self.Position4) end
+			if self.Duplicate2Actor then world.ObjectReference.MoveTo(self.Duplicate2Actor, self.Position5) end
+			if self.Duplicate3Actor then world.ObjectReference.MoveTo(self.Duplicate3Actor, self.Position1) end
 		else -- spot == 4; Papyrus sends Duplicate3 to Position3 here, not the +3 pattern
-			if actor then actor:MoveTo(self.Position4) end
-			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position5) end
-			if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position1) end
-			if self.Duplicate3Actor then self.Duplicate3Actor:MoveTo(self.Position3) end
+			if actor then world.ObjectReference.MoveTo(actor, self.Position4) end
+			if self.Duplicate1Actor then world.ObjectReference.MoveTo(self.Duplicate1Actor, self.Position5) end
+			if self.Duplicate2Actor then world.ObjectReference.MoveTo(self.Duplicate2Actor, self.Position1) end
+			if self.Duplicate3Actor then world.ObjectReference.MoveTo(self.Duplicate3Actor, self.Position3) end
 		end
 
 		if dead(actor) then
-			if self.Duplicate1Actor then self.Duplicate1Actor:Disable() end
-			if self.Duplicate2Actor then self.Duplicate2Actor:Disable() end
-			if self.Duplicate3Actor then self.Duplicate3Actor:Disable() end
+			if self.Duplicate1Actor then world.ObjectReference.Disable(self.Duplicate1Actor) end
+			if self.Duplicate2Actor then world.ObjectReference.Disable(self.Duplicate2Actor) end
+			if self.Duplicate3Actor then world.ObjectReference.Disable(self.Duplicate3Actor) end
 		else
-			local ref = self.SummonFXManager:GetReference()
-			if ref then ref:Activate(player) end
+			local ref = world.ReferenceAlias.GetReference(self.SummonFXManager)
+			if ref then world.ObjectReference.Activate(ref, player) end
 		end
-		if actor then actor:PlaceAtMe(self.SummonFX) end
+		if actor then world.ObjectReference.PlaceAtMe(actor, self.SummonFX) end
 		self.t = self.t + 1.0
 		return S.Finish
 	end
 	dupSteps[S.Finish] = function(self)
 		if not self.notBattle then
-			local actor = self:GetActorRef()
+			local actor = world.ReferenceAlias.GetReference(self)
 			if actor then
-				actor:SetGhost(false)
-				actor:SetAV("Variable06", 0.0)
-				actor:Enable(true)
-				actor:EquipItem(self.GauldurBlackbow, true, false)
-				actor:EvaluatePackage()
-				actor:StartCombat(rt.static("Game", "GetPlayer"))
+				world.Actor.SetGhost(actor, false)
+				world.Actor.SetActorValue(actor, "Variable06", 0.0)
+				world.ObjectReference.Enable(actor, true)
+				world.Actor.EquipItem(actor, self.GauldurBlackbow, true, false)
+				world.Actor.EvaluatePackage(actor)
+				world.Actor.StartCombat(actor, world.Game.GetPlayer())
 			end
 		end
 		self.sinceDup = 0.0
@@ -131,19 +132,19 @@ return function(C)
 		if self.dupStage ~= S.Idle then return end
 		self.dupStage = S.Ghost
 		self.t = 0.0
-		local ref = self.BanishFXManager:GetReference()
-		if ref then ref:Activate(rt.static("Game", "GetPlayer")) end -- dismiss surviving duplicates
+		local ref = world.ReferenceAlias.GetReference(self.BanishFXManager)
+		if ref then world.ObjectReference.Activate(ref, world.Game.GetPlayer()) end -- dismiss surviving duplicates
 	end
 
 	function C:AssessDuplicates()
-		local actor = self:GetActorRef()
-		if not actor or actor:GetAV("Health") <= 0 or self.BlockHitTesting then return end
+		local actor = world.ReferenceAlias.GetReference(self)
+		if not actor or world.Actor.GetActorValue(actor, "Health") <= 0 or self.BlockHitTesting then return end
 		self.BlockHitTesting = true
-		if self.threshold == 0 and actor:GetActorValuePercentage("Health") <= 0.75 then
+		if self.threshold == 0 and world.Actor.GetActorValuePercentage(actor, "Health") <= 0.75 then
 			self.threshold = 1
 			self.DuplicationUsesLastThreshold = self.DuplicationUses
 			if self.DuplicationUses == 1 then self:Duplicate() end
-		elseif self.threshold == 1 and actor:GetActorValuePercentage("Health") <= 0.5 then
+		elseif self.threshold == 1 and world.Actor.GetActorValuePercentage(actor, "Health") <= 0.5 then
 			self.threshold = 2
 			if self.DuplicationUses == self.DuplicationUsesLastThreshold then
 				self:Duplicate()
@@ -151,7 +152,7 @@ return function(C)
 				self.DuplicationUsesLastThreshold = self.DuplicationUses
 				if self.DuplicationUses == 2 then self:Duplicate() end
 			end
-		elseif self.threshold == 2 and actor:GetActorValuePercentage("Health") <= 0.25 then
+		elseif self.threshold == 2 and world.Actor.GetActorValuePercentage(actor, "Health") <= 0.25 then
 			self.threshold = 3
 			if self.DuplicationUses == self.DuplicationUsesLastThreshold then
 				self:Duplicate()
@@ -175,14 +176,14 @@ return function(C)
 	end
 	local endSteps = {}
 	endSteps[End.Prep] = function(self)
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:SetGhost(true)
-			actor:PlaceAtMe(self.BanishFX)
-			actor:Disable(false)
-			actor:Resurrect()
-			actor:SetAV("Health", 10.0)
-			actor:MoveTo(actor:GetLinkedRef(self.LinkCustom02))
+			world.Actor.SetGhost(actor, true)
+			world.ObjectReference.PlaceAtMe(actor, self.BanishFX)
+			world.ObjectReference.Disable(actor, false)
+			world.Actor.Resurrect(actor)
+			world.Actor.SetActorValue(actor, "Health", 10.0)
+			world.ObjectReference.MoveTo(actor, world.ObjectReference.GetLinkedRef(actor, self.LinkCustom02))
 		end
 		self.endT = self.endT + 1.0
 		self.dismissIdx = 1
@@ -190,19 +191,19 @@ return function(C)
 	end
 	endSteps[End.Dismiss] = function(self)
 		if self.dismissIdx > 3 then
-			local actor = self:GetActorRef()
-			if actor then actor:PlaceAtMe(self.SummonFX) end
+			local actor = world.ReferenceAlias.GetReference(self)
+			if actor then world.ObjectReference.PlaceAtMe(actor, self.SummonFX) end
 			self.endT = self.endT + 1.0
 			return End.Finish
 		end
 		if not self.dismissStarted then
 			self.dismissStarted = true
 			if self.dismissIdx == 1 then
-				local ref = self.BanishFXManager:GetReference()
-				if ref then ref:Activate(rt.static("Game", "GetPlayer")) end
+				local ref = world.ReferenceAlias.GetReference(self.BanishFXManager)
+				if ref then world.ObjectReference.Activate(ref, world.Game.GetPlayer()) end
 			end
 			local d = dup(self, self.dismissIdx)
-			if d then d:DismissDuplicate() end
+			if d then rt.call(d, "DismissDuplicate") end
 		end
 		local d = dup(self, self.dismissIdx)
 		if d and d.dismissing then
@@ -215,16 +216,16 @@ return function(C)
 		return nil
 	end
 	endSteps[End.Finish] = function(self)
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:Enable(true)
-			actor:SetAlpha(0.33, false)
-			actor:GetActorBase():SetEssential(true)
-			actor:SetNoBleedoutRecovery(true)
-			actor:DamageAV("Health", 10000.0)
+			world.ObjectReference.Enable(actor, true)
+			world.Actor.SetAlpha(actor, 0.33, false)
+			world.ActorBase.SetEssential(world.Actor.GetActorBase(actor), true)
+			world.Actor.SetNoBleedoutRecovery(actor, true)
+			world.Actor.DamageActorValue(actor, "Health", 10000.0)
 		end
 		self.battleactive = false
-		self.dunGauldursonQST:SetStage(129)
+		world.Quest.SetCurrentStageID(self.dunGauldursonQST, 129)
 		self.dismissStarted = false
 		return "done"
 	end

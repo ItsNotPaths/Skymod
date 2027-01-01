@@ -6,6 +6,7 @@
 -- body (shift the pressed ring, wait 3s, finishCheck) so they share one step. RingFinish stays a
 -- real function of its own (a mod may call it): three named beats (3s, 3s, 6s), start-and-return.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Reveal = rt.sequence("Idle", "Opening", "Waiting")
@@ -22,15 +23,15 @@ return function(C)
 
 	local R, S = C.Reveal, C.Ring
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	local function shift_pressed_ring(self)
 		if self.bPuzzRing1 then
-			self.mainScript:RingShift(1)
+			rt.call(self.mainScript, "RingShift", 1)
 		elseif self.bPuzzRing2 then
-			self.mainScript:RingShift(2)
+			rt.call(self.mainScript, "RingShift", 2)
 		elseif self.bPuzzRing3 then
-			self.mainScript:RingShift(3)
+			rt.call(self.mainScript, "RingShift", 3)
 		end
 	end
 
@@ -43,10 +44,10 @@ return function(C)
 
 	function C:RingFinish()
 		if self.ring ~= S.Idle then return end -- a run happens once
-		if self.BloodSealEffect then self.BloodSealEffect:PlayAnimation("playanim01") end
-		self.mainScript:RingShift(1)
-		self.mainScript:RingShift(2)
-		self.mainScript:RingShift(3)
+		if self.BloodSealEffect then world.ObjectReference.PlayAnimation(self.BloodSealEffect, "playanim01") end
+		rt.call(self.mainScript, "RingShift", 1)
+		rt.call(self.mainScript, "RingShift", 2)
+		rt.call(self.mainScript, "RingShift", 3)
 		self.ring = S.Wait1
 		self.ringT = 3.0
 	end
@@ -54,12 +55,12 @@ return function(C)
 	local Waiting = rt.state(C, "waiting")
 	function Waiting:OnActivate(triggerRef)
 		if triggerRef ~= player() then return end
-		if not self.mainScript.questDone and self.MQ203:GetStageDone(150) then
+		if not rt.get(self.mainScript, "questDone") and world.Quest.IsStageDone(self.MQ203, 150) then
 			self:GotoState("busy")
-			self.MQ203:SetStage(180)
+			world.Quest.SetCurrentStageID(self.MQ203, 180)
 			self.reveal = R.Opening
 			self.revealT = 4.0
-		elseif self.mainScript.questDone and self.MQ203:GetStage() < 200 then
+		elseif rt.get(self.mainScript, "questDone") and world.Quest.GetCurrentStageID(self.MQ203) < 200 then
 			start_shift(self)
 		end
 	end
@@ -74,29 +75,29 @@ return function(C)
 		if self.reveal ~= R.Idle and self.revealT <= 0 then
 			if self.reveal == R.Opening then
 				self.reveal = R.Waiting
-				self.MQ203:SetStage(185)
+				world.Quest.SetCurrentStageID(self.MQ203, 185)
 				self:RingFinish()
 			elseif self.ring == S.Idle then -- Waiting: RingFinish has settled
 				self.reveal = R.Idle
-				self.mainScript.questDone = true
+				rt.set(self.mainScript, "questDone", true)
 			end
 		end
 		if self.ring ~= S.Idle and self.ringT <= 0 then
 			if self.ring == S.Wait1 then
 				self.ring = S.Wait2
 				self.ringT = 3.0
-				if self.BloodSealEffect then self.BloodSealEffect:PlayAnimation("playanim02") end
-				self.mainScript:RingShift(1)
-				self.mainScript:RingShift(2)
+				if self.BloodSealEffect then world.ObjectReference.PlayAnimation(self.BloodSealEffect, "playanim02") end
+				rt.call(self.mainScript, "RingShift", 1)
+				rt.call(self.mainScript, "RingShift", 2)
 			elseif self.ring == S.Wait2 then
 				self.ring = S.Wait3
 				self.ringT = 6.0
-				self.mainScript:RingShift(1)
-				self.MQ203:SetStage(200)
-				if self.LightEnabler then self.LightEnabler:Enable(false) end
+				rt.call(self.mainScript, "RingShift", 1)
+				world.Quest.SetCurrentStageID(self.MQ203, 200)
+				if self.LightEnabler then world.ObjectReference.Enable(self.LightEnabler, false) end
 			else
 				self.ring = S.Idle
-				if self.BloodSealEffect then self.BloodSealEffect:PlayAnimation("playanim03") end
+				if self.BloodSealEffect then world.ObjectReference.PlayAnimation(self.BloodSealEffect, "playanim03") end
 			end
 		end
 		if self.shiftPending and self.shiftT <= 0 then

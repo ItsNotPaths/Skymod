@@ -4,6 +4,7 @@
 -- explosions, activate the group, 3 s, disable it. Now OnTick in Raising walks those steps;
 -- `graves` is the group being raised.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Shouting", "Casting", "Waking")
@@ -18,9 +19,9 @@ return function(C)
 		if self.step ~= S.Idle then return end
 		for i = 1, 4 do
 			local g = self["gravesMarker0" .. i]
-			if g:IsEnabled() then
+			if rt.call(g, "IsEnabled") then
 				self.graves = g
-				self.shoutFX:Cast(Caster, self.casterMarker)
+				world.Spell.Cast(self.shoutFX, Caster, self.casterMarker)
 				self.step = S.Shouting
 				self.step_t = 1.0
 				return self:GotoState("Raising")
@@ -29,7 +30,7 @@ return function(C)
 	end
 
 	function C:spellFXCast()
-		for i = 1, 5 do self.spellFX:Cast(self.casterMarker, self["casterTarget0" .. i]) end
+		for i = 1, 5 do world.Spell.Cast(self.spellFX, self.casterMarker, self["casterTarget0" .. i]) end
 	end
 
 	function Raising:OnTick()
@@ -39,13 +40,13 @@ return function(C)
 			self.step = S.Casting
 			self.step_t = self.step_t + 2.0
 		elseif self.step == S.Casting then
-			for i = 1, 5 do self["casterTarget0" .. i]:PlaceAtMe(self.raiseExplosion) end
-			self.graves:Activate(self.graves)
+			for i = 1, 5 do world.ObjectReference.PlaceAtMe(self["casterTarget0" .. i], self.raiseExplosion) end
+			world.ObjectReference.Activate(self.graves, self.graves)
 			self.step = S.Waking
 			self.step_t = self.step_t + 3.0
 		elseif self.step == S.Waking then
 			self.step = S.Idle
-			self.graves:Disable()
+			world.ObjectReference.Disable(self.graves)
 			self:GotoState("")
 		end
 	end

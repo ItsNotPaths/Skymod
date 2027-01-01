@@ -4,6 +4,7 @@
 -- `f4_book` is the book being opened and OnTick waits for its `opening` to end.
 -- Fragment_19 needs no change: its EnableHM(false) never waited and ShowRewards starts a run.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.f4_book = rt.form("DLC2ApocryphaBookRewardScript")
@@ -11,15 +12,15 @@ return function(C)
 
 	function C:Fragment_4()
 		if self.f4_book then return end
-		self.f4_book = self.Alias_Book2Apocrypha:GetRef()
-		if self.f4_book then self.f4_book:OpenBook() end
+		self.f4_book = world.ReferenceAlias.GetReference(self.Alias_Book2Apocrypha)
+		if self.f4_book then rt.call(self.f4_book, "OpenBook") end
 		self:OnTick()
 	end
 
 	function C:OnTick()
-		if not self.f4_book or self.f4_book.opening then return end
+		if not self.f4_book or rt.cast(self.f4_book, "DLC2ApocryphaBookRewardScript").opening then return end
 		self.f4_book = nil
-		rt.cast(self, "DLC2MQ05Script"):EnableHM(true)
-		self.DLC2MQ05HermaeusMoraScene:Start()
+		rt.call(rt.cast(self, "DLC2MQ05Script"), "EnableHM", true)
+		world.Scene.Start(self.DLC2MQ05HermaeusMoraScene)
 	end
 end

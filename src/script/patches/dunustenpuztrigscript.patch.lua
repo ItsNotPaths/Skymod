@@ -5,6 +5,7 @@
 -- a stage: an optional lever delay, a wait for the gate's own `closing` fact to clear, then a
 -- settle wait before GotoState("Waiting").
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Close = rt.sequence("Idle", "LeverDelay", "AwaitGate", "Settle")
@@ -18,26 +19,26 @@ return function(C)
 			self.closeStage = C.Close.LeverDelay
 			self.closeT = 1.0
 		else
-			self.mylinkedref:CloseGate()
+			rt.call(self.mylinkedref, "CloseGate")
 			self.closeStage = C.Close.AwaitGate
 		end
 	end
 
 	function Triggered:OnBeginState()
-		if self.dunustengravqst:GetStageDone(50) then return end
+		if world.Quest.IsStageDone(self.dunustengravqst, 50) then return end
 		if not self.activatedbylever then return end
 		self.activatedbylever = false
 		start_close(self, true)
 	end
 
 	function Triggered:OnTriggerLeave(triggerRef)
-		if self.dunustengravqst:GetStageDone(50) then return end
-		if triggerRef ~= rt.static("Game", "GetPlayer") then return end
+		if world.Quest.IsStageDone(self.dunustengravqst, 50) then return end
+		if triggerRef ~= world.Game.GetPlayer() then return end
 		if self.dragonstone01 then
-			self.dragonstone01:PlayAnimation("stop")
-			self.dragonstone01:PlayAnimation("quickstop")
+			world.ObjectReference.PlayAnimation(self.dragonstone01, "stop")
+			world.ObjectReference.PlayAnimation(self.dragonstone01, "quickstop")
 		end
-		if self.dragonstonelight01 then self.dragonstonelight01:Disable() end
+		if self.dragonstonelight01 then world.ObjectReference.Disable(self.dragonstonelight01) end
 		start_close(self, false)
 	end
 
@@ -45,11 +46,11 @@ return function(C)
 	function C:OnTick()
 		split_tick(self)
 		if self.closeStage == C.Close.LeverDelay and self.closeT <= 0 then
-			self.mylinkedref:CloseGate()
+			rt.call(self.mylinkedref, "CloseGate")
 			self.closeStage = C.Close.AwaitGate
 		end
 		if self.closeStage == C.Close.AwaitGate and not self.mylinkedref.closing then
-			rt.static("Debug", "Trace", "Waiting")
+			world.Debug.Trace("Waiting")
 			self.closeStage = C.Close.Settle
 			self.closeT = 0.5
 		end

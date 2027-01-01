@@ -2,6 +2,7 @@
 -- The bar blocked activation, played Pull and waited for Reset. Now the event unblocks it;
 -- `pulling` drops an activation during the pull (Papyrus ran it in parallel).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.pulling = rt.bool(false)
@@ -10,14 +11,14 @@ return function(C)
 	function Waiting:OnActivate(triggerRef)
 		if self.pulling then return end
 		self.pulling = true
-		self:BlockActivation(true)
-		self:RegisterForAnimationEvent(self, "Reset")
-		self:PlayAnimation("Pull")
+		world.ObjectReference.BlockActivation(self, true)
+		world.Form.RegisterForAnimationEvent(self, self, "Reset")
+		world.ObjectReference.PlayAnimation(self, "Pull")
 	end
 
 	function C:OnAnimationEvent(akSource, asEventName)
 		if not self.pulling or akSource ~= self or asEventName ~= "Reset" then return end
 		self.pulling = false
-		self:BlockActivation(false)
+		world.ObjectReference.BlockActivation(self, false)
 	end
 end

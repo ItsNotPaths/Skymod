@@ -10,6 +10,7 @@
 -- (1.5 s fade, 3 s before the hand fix), then played Hermaeus Mora's intro once. Each wait is now
 -- a stage of its own run, stepped by OnTick; a caller waits for the callee's stage to be Idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Read = rt.sequence("Idle", "Opening", "Refused", "Sheathing", "Moving", "Intro")
@@ -29,8 +30,7 @@ return function(C)
 	v.bleed, v.bleed_t = B.Idle, rt.timer(0.0)
 	v.TickRate = rt.float(0.1)
 
-	local function player() return rt.static("Game", "GetPlayer") end
-	local function game(fn, ...) return rt.static("Game", fn, ...) end
+	local function player() return world.Game.GetPlayer() end
 	-- movement, fighting, camswitch, looking, sneaking, menu, activate, journal tabs, POV
 	local function controls(on, looking)
 		game(on and "EnablePlayerControls" or "DisablePlayerControls", true, true, true, looking, true, true, true, true, 0)
@@ -39,14 +39,14 @@ return function(C)
 		game(on and "EnablePlayerControls" or "DisablePlayerControls", false, false, false, false, false, true, false, false, 0)
 	end
 	local function in_apocrypha(self, p)
-		return p:IsInLocation(self.DLC2ApocryphaLocation) or p:GetWorldSpace() == self.DLC2ApocryphaWorld
+		return rt.call(p, "IsInLocation", self.DLC2ApocryphaLocation) or world.ObjectReference.GetWorldSpace(p) == self.DLC2ApocryphaWorld
 	end
 
 	function C:ReadApocryphaBook(book, bRequireQuestStageToMove, bRequireRewardsShownToMove, bRewardsShown, bShowRewardsOnActivation)
-		local moving = (not bRequireQuestStageToMove or book.myQuest:GetStageDone(book.myQuestStage))
+		local moving = (not bRequireQuestStageToMove or world.Quest.IsStageDone(rt.get(book, "myQuest"), rt.get(book, "myQuestStage")))
 			and (not bRequireRewardsShownToMove or bRewardsShown)
-		if book.myQuest then book.myQuest:SetStage(book.myQuestStage) end
-		local myBook = rt.cast(book:GetLinkedRef(self.DLC2ApocryphaBookLink), "DLC2BlackBookScript")
+		if rt.get(book, "myQuest") then world.Quest.SetCurrentStageID(rt.get(book, "myQuest"), rt.get(book, "myQuestStage")) end
+		local myBook = rt.cast(world.ObjectReference.GetLinkedRef(book, self.DLC2ApocryphaBookLink), "DLC2BlackBookScript")
 		if myBook and moving then self:ReadBook(myBook, nil) end
 		if bShowRewardsOnActivation and not bRewardsShown then
 			self.rewards_book = book
@@ -59,7 +59,7 @@ return function(C)
 		if self.read ~= R.Idle then return false end
 		local p = player()
 		self.read_book, self.read_real = pDataBook, pRealBook or nil
-		self.read_unequip = (p:GetEquippedItemType(0) > 0 or p:GetEquippedItemType(1) > 0) and p:IsWeaponDrawn()
+		self.read_unequip = (world.Actor.GetEquippedItemType(p, 0) > 0 or world.Actor.GetEquippedItemType(p, 1) > 0) and world.Actor.IsWeaponDrawn(p)
 		self.read = R.Opening
 		self.read_t = 1.5 -- the book's opening animation (WaitMenuMode)
 		return true
@@ -67,21 +67,21 @@ return function(C)
 
 	local function read_opened(self)
 		local book, p = self.read_book, player()
-		if book.bPlayerHasRead and not self:IsReadingAllowed(true) then
+		if rt.get(book, "bPlayerHasRead") and not self:IsReadingAllowed(true) then
 			menu_only(false)
 			self.read = R.Refused
 			self.read_t = self.read_t + 0.5
 			return
 		end
-		book.bPlayerHasRead = true
-		local base = book:GetBaseObject()
-		if rt.cast(base, "Book") and p:GetItemCount(base) == 0 and self.read_real then
+		rt.set(book, "bPlayerHasRead", true)
+		local base = world.ObjectReference.GetBaseObject(book)
+		if rt.cast(base, "Book") and world.ObjectReference.GetItemCount(p, base) == 0 and self.read_real then
 			self:TakeBook(book)
-			local ref = book:GetLinkedRef(self.DLC2LinkBlackBookSound)
-			if ref then ref:Disable() end
-			p:AddItem(self.read_real)
+			local ref = world.ObjectReference.GetLinkedRef(book, self.DLC2LinkBlackBookSound)
+			if ref then world.ObjectReference.Disable(ref) end
+			world.ObjectReference.AddItem(p, self.read_real)
 		end
-		controls(false, book.DisableLooking)
+		controls(false, rt.get(book, "DisableLooking"))
 		self.read = R.Sheathing
 		self.read_t = self.read_unequip and 2.0 or 0.0
 	end
@@ -90,11 +90,11 @@ return function(C)
 		local book, p = self.read_book, player()
 		self.read_to_apocrypha = false
 		self.read = R.Moving
-		if self.PlayerAlias:GetActorRef() and in_apocrypha(self, p) then
+		if world.ReferenceAlias.GetReference(self.PlayerAlias) and in_apocrypha(self, p) then
 			self:MovePlayerHome(false)
-		elseif p:IsInLocation(self.DLC2SolstheimLocation) then
+		elseif rt.call(p, "IsInLocation", self.DLC2SolstheimLocation) then
 			self.read_to_apocrypha = true
-			self:MovePlayerToDungeon(book.DungeonMarker, book.DungeonLocation)
+			self:MovePlayerToDungeon(rt.get(book, "DungeonMarker"), rt.get(book, "DungeonLocation"))
 		end
 	end
 
@@ -103,37 +103,37 @@ return function(C)
 		local book = self.read_book
 		if self.read == R.Opening then return read_opened(self) end
 		if self.read == R.Refused then
-			game("ShakeCamera", nil, 0.5, 1.5)
-			self.AMBBlackBookShakeMarker:Play(player())
+			world.Game.ShakeCamera(nil, 0.5, 1.5)
+			world.Sound.Play(self.AMBBlackBookShakeMarker, player())
 			menu_only(true)
 			self.read = R.Idle
 		elseif self.read == R.Sheathing then
 			read_move(self)
 		elseif self.read == R.Moving then
 			if self.home ~= H.Idle or self.warp ~= W.Idle then return end
-			if book.ReenableControls then
-				controls(true, book.DisableLooking)
-				game("RequestAutoSave")
+			if rt.get(book, "ReenableControls") then
+				controls(true, rt.get(book, "DisableLooking"))
+				world.Game.RequestAutoSave()
 			end
 			if self.read_to_apocrypha then self:CheckForHMIntro() end
 			self.read = R.Intro
 		elseif self.read == R.Intro and self.intro == I.Idle then
 			self.read = R.Idle
-			if book.myQuest then book.myQuest:SetStage(book.myQuestStage) end
+			if rt.get(book, "myQuest") then world.Quest.SetCurrentStageID(rt.get(book, "myQuest"), rt.get(book, "myQuestStage")) end
 		end
 	end
 
 	function C:MovePlayerHome(bHealPlayer)
 		local p = player()
-		p:GetActorBase():SetInvulnerable(true)
-		p:RemoveSpell(self.DLC2abApoWaterDamage)
+		world.ActorBase.SetInvulnerable(world.Actor.GetActorBase(p), true)
+		world.Actor.RemoveSpell(p, self.DLC2abApoWaterDamage)
 		self.home = H.Fading
 		self.home_heal = bHealPlayer
 		self.home_t = 0.0
 		if bHealPlayer then
-			p:RestoreActorValue("Health", 9999)
+			world.Actor.RestoreActorValue(p, "Health", 9999)
 		else
-			self.DLC2ApocryphaRewardBookEnter:Apply()
+			world.ImageSpaceModifier.Apply(self.DLC2ApocryphaRewardBookEnter)
 			self.home_t = 1.5
 		end
 	end
@@ -142,13 +142,13 @@ return function(C)
 		if self.home == H.Idle or self.home_t > 0 then return end
 		local p = player()
 		if self.home == H.Fading then
-			if not self.home_heal then self.DLC2ApocryphaRewardBookEnter:PopTo(self.FadeToBlackHoldImod) end
-			p:MoveTo(self.TamrielMarker)
-			self.FadeToBlackHoldImod:PopTo(self.DLC2ApocryphaRewardBookExit)
-			self.FadeToBlackHoldImod:Remove()
-			if p:GetActorValue("Health") < 0 then p:RestoreActorValue("Health", 9999) end
-			self.PlayerAlias:Clear()
-			p:GetActorBase():SetInvulnerable(false)
+			if not self.home_heal then world.ImageSpaceModifier.PopTo(self.DLC2ApocryphaRewardBookEnter, self.FadeToBlackHoldImod) end
+			world.ObjectReference.MoveTo(p, self.TamrielMarker)
+			world.ImageSpaceModifier.PopTo(self.FadeToBlackHoldImod, self.DLC2ApocryphaRewardBookExit)
+			world.ImageSpaceModifier.Remove(self.FadeToBlackHoldImod)
+			if world.Actor.GetActorValue(p, "Health") < 0 then world.Actor.RestoreActorValue(p, "Health", 9999) end
+			world.ReferenceAlias.Clear(self.PlayerAlias)
+			world.ActorBase.SetInvulnerable(world.Actor.GetActorBase(p), false)
 			self.home = H.Settling
 			self.home_t = 3.0
 			return
@@ -157,31 +157,31 @@ return function(C)
 		-- hands left empty or on a staff after the move: clear the animation state (bug 93097)
 		for i, var in ipairs({ "iLeftHandType", "iRightHandType" }) do
 			local hand = i - 1
-			local kind = p:GetEquippedItemType(hand)
+			local kind = world.Actor.GetEquippedItemType(p, hand)
 			if kind == 8 then
-				p:UnequipItem(p:GetEquippedWeapon(hand == 0), false, true)
+				world.Actor.UnequipItem(p, world.Actor.GetEquippedWeapon(p, hand == 0), false, true)
 			elseif kind == 0 then
-				p:SetAnimationVariableInt(var, 0)
+				world.ObjectReference.SetAnimationVariableInt(p, var, 0)
 			end
 		end
 	end
 
 	function C:MovePlayerToDungeon(newDungeonMarker, newDungeonLocation)
 		local p = player()
-		if p:IsDead() then return end
-		self.TamrielMarker:MoveTo(p)
+		if world.Actor.IsDead(p) then return end
+		world.ObjectReference.MoveTo(self.TamrielMarker, p)
 		self.DungeonMarker, self.DungeonLocation = newDungeonMarker, newDungeonLocation
-		self.PlayerAlias:ForceRefTo(p)
-		local follower = self.Follower:GetRef()
+		world.ReferenceAlias.ForceRefTo(self.PlayerAlias, p)
+		local follower = world.ReferenceAlias.GetReference(self.Follower)
 		if follower then
-			self.BookFollowerAlias:ForceRefTo(follower)
-			self.DLC2BookReadScene:Start()
+			world.ReferenceAlias.ForceRefTo(self.BookFollowerAlias, follower)
+			world.Scene.Start(self.DLC2BookReadScene)
 		end
-		game("ForceThirdPerson")
-		p:EquipItem(self.DLC2ApocryphaBookWarpArmor, false, true)
-		p:PlayIdle(self.IdleDLC2TentacleWarpBook)
-		self.DLC2ApocryphaBookEnter:Apply()
-		self.OBJApocryphaBookTentaclesTamriel:Play(p)
+		world.Game.ForceThirdPerson()
+		world.Actor.EquipItem(p, self.DLC2ApocryphaBookWarpArmor, false, true)
+		world.Actor.PlayIdle(p, self.IdleDLC2TentacleWarpBook)
+		world.ImageSpaceModifier.Apply(self.DLC2ApocryphaBookEnter)
+		world.Sound.Play(self.OBJApocryphaBookTentaclesTamriel, p)
 		self.warp = W.Warping
 		self.warp_t = 5.0
 	end
@@ -190,30 +190,30 @@ return function(C)
 		if self.warp == W.Idle or self.warp_t > 0 then return end
 		local p, hold = player(), self.FadeToBlackHoldImod
 		if self.warp == W.Warping then
-			self.DLC2ApocryphaBookEnter:PopTo(hold)
-			p:RemoveItem(self.DLC2ApocryphaBookWarpArmor, 1, true)
-			p:MoveTo(self.DungeonMarker)
+			world.ImageSpaceModifier.PopTo(self.DLC2ApocryphaBookEnter, hold)
+			world.ObjectReference.RemoveItem(p, self.DLC2ApocryphaBookWarpArmor, 1, true)
+			world.ObjectReference.MoveTo(p, self.DungeonMarker)
 			if self.DungeonLocation == self.DLC2Book01DungeonLocation and not self.bMQ02SceneStarted then
 				self.bMQ02SceneStarted = true
-				hold:PopTo(self.DLC2ApocryphaBookExitMQ02)
+				world.ImageSpaceModifier.PopTo(hold, self.DLC2ApocryphaBookExitMQ02)
 			else
-				hold:PopTo(self.DLC2ApocryphaBookExit)
+				world.ImageSpaceModifier.PopTo(hold, self.DLC2ApocryphaBookExit)
 			end
-			hold:Remove()
+			world.ImageSpaceModifier.Remove(hold)
 			self.warp = W.Arriving
 			self.warp_t = self.warp_t + 2.0
 			return
 		end
 		self.warp = W.Idle
-		p:AddSpell(self.DLC2abApoWaterDamage, false)
+		world.Actor.AddSpell(p, self.DLC2abApoWaterDamage, false)
 	end
 
 	local function intro(self, index)
 		self.bHMIntroScenePlayed = true
 		self.intro_index = index
-		self.HermaeusMoraTA:MoveTo(player())
+		world.ObjectReference.MoveTo(self.HermaeusMoraTA, player())
 		local ref = rt.aget(self.HermaeusMoraIntroFX, index)
-		if ref then ref:ChangeState(true) end
+		if ref then rt.call(ref, "ChangeState", true, -1) end
 		self.intro = I.Appearing
 		self.intro_t = 1.0
 	end
@@ -232,34 +232,34 @@ return function(C)
 		if self.intro == I.Idle or self.intro_t > 0 then return end
 		local scene = self.DLC2BookDungeonHMIntroScene
 		if self.intro == I.Appearing then
-			self.HermaeusMoraTA:Enable()
-			scene:Start()
+			world.ObjectReference.Enable(self.HermaeusMoraTA)
+			world.Scene.Start(scene)
 			self.intro = I.Playing
 			self.intro_t = 0.0 -- Papyrus checks IsPlaying before the first wait
 			return
 		end
-		if scene:IsPlaying() then
-			if not player():IsInLocation(self.DLC2ApocryphaLocation) then scene:Stop() end
+		if world.Scene.IsPlaying(scene) then
+			if not rt.call(player(), "IsInLocation", self.DLC2ApocryphaLocation) then world.Scene.Stop(scene) end
 			self.intro_t = self.intro_t + 1.0
-			if scene:IsPlaying() then return end
+			if world.Scene.IsPlaying(scene) then return end
 		end
 		self.intro = I.Idle
 		local ref = rt.aget(self.HermaeusMoraIntroFX, self.intro_index)
-		if ref then ref:ChangeState(false) end
-		self.HermaeusMoraTA:Disable()
+		if ref then rt.call(ref, "ChangeState", false, -1) end
+		world.ObjectReference.Disable(self.HermaeusMoraTA)
 	end
 
 	function C:PlayerInBleedout()
 		if self.bleed ~= B.Idle then return end
 		self.bPlayerBleedingOut = true
 		local p = player()
-		if p:IsInLocation(self.DungeonLocation) or p:GetWorldSpace() == self.DLC2ApocryphaWorld then
+		if rt.call(p, "IsInLocation", self.DungeonLocation) or world.ObjectReference.GetWorldSpace(p) == self.DLC2ApocryphaWorld then
 			controls(false, false)
 			self.bleed = B.Collapsing
 			self.bleed_t = 2.0
 			return
 		end
-		self.PlayerAlias:Clear()
+		world.ReferenceAlias.Clear(self.PlayerAlias)
 		controls(true, false)
 		self.bPlayerBleedingOut = false
 	end
@@ -267,11 +267,11 @@ return function(C)
 	local function bleed_tick(self)
 		if self.bleed == B.Idle or self.bleed_t > 0 then return end
 		if self.bleed == B.Collapsing then
-			self.DLC2ApocryphaRewardBookEnter:Apply()
+			world.ImageSpaceModifier.Apply(self.DLC2ApocryphaRewardBookEnter)
 			self.bleed = B.Fading
 			self.bleed_t = self.bleed_t + 1.5
 		elseif self.bleed == B.Fading then
-			self.DLC2ApocryphaRewardBookEnter:PopTo(self.FadeToBlackHoldImod)
+			world.ImageSpaceModifier.PopTo(self.DLC2ApocryphaRewardBookEnter, self.FadeToBlackHoldImod)
 			self.bleed = B.Home
 			self:MovePlayerHome(true)
 		elseif self.home == H.Idle then
@@ -286,7 +286,7 @@ return function(C)
 		local book = self.rewards_book
 		self.rewards_book = nil
 		local reward = rt.cast(book, "DLC2ApocryphaBookRewardScript") or rt.cast(book, "DLC2MiraakAltarScript")
-		if reward then reward:ShowRewards() end
+		if reward then rt.call(reward, "ShowRewards") end
 	end
 
 	-- callees first, so a caller sees a callee that finished this tick

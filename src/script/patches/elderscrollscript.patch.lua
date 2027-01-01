@@ -3,8 +3,9 @@
 -- (time travel vs. blind) plus a stopwatch; OnTick advances one step when its wait is due. The
 -- event closes its own menu (script-api.md section 7).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(self, msg) rt.static("Debug", "Trace", tostring(self) .. " " .. msg) end
+local function trace(self, msg) world.Debug.Trace(tostring(self) .. " " .. msg) end
 
 return function(C)
 	C.__exits_menu = { OnEquipped = true } -- (hole exits-menu :tags (ui script) :sev gap) nothing reads __exits_menu: the read waits until the player closes the inventory
@@ -18,35 +19,34 @@ return function(C)
 	C.__vars.wait = rt.timer(0.0)
 	C.__vars.reader = rt.form("Actor")
 
-	-- MusicType forms read as ObjectReference (class_of), so `m:Add()` is a name error; rt.call warns
 	local function add_music(self)
-		if self.MUSSpecialElderScrollSquence then self.MUSSpecialElderScrollSquence:Add() end
+		if self.MUSSpecialElderScrollSquence then world.MusicType.Add(self.MUSSpecialElderScrollSquence) end
 	end
 
 	function C:OnEquipped(akActor)
-		if akActor ~= rt.static("Game", "GetPlayer") then return end
+		if akActor ~= world.Game.GetPlayer() then return end
 		if self.read ~= C.Read.Idle then
 			trace(self, "OnEquipped: already reading, dropped")
 			return
 		end
 		self.reader = akActor
-		local waitForUnequip = akActor:GetEquippedItemType(0) > 0 or akActor:GetEquippedItemType(1) > 0
+		local waitForUnequip = world.Actor.GetEquippedItemType(akActor, 0) > 0 or world.Actor.GetEquippedItemType(akActor, 1) > 0
 		-- the stage is set before the first action, so an error below cannot let a second equip restart
-		if self.TimeWoundTrigger:IsTriggerReady() and not self.MQ206:GetStageDone(20) and akActor:GetSitState() == 0 then
+		if rt.call(self.TimeWoundTrigger, "IsTriggerReady") and not world.Quest.IsStageDone(self.MQ206, 20) and world.Actor.GetSitState(akActor) == 0 then
 			self.read, self.wait = C.Read.TravelRead, waitForUnequip and 2.0 or 0.0
 			trace(self, "OnEquipped: time travel")
-			rt.static("Game", "DisablePlayerControls", true, true, true, false, true, true, true, true, 0)
-			rt.static("Game", "ForceFirstPerson")
+			world.Game.DisablePlayerControls(true, true, true, false, true, true, true, true, 0)
+			world.Game.ForceFirstPerson()
 			add_music(self)
 		else
-			local sitting = akActor:GetSitState() ~= 0
+			local sitting = world.Actor.GetSitState(akActor) ~= 0
 			self.read, self.wait = C.Read.BlindIn, sitting and 0.0 or 1.05
 			trace(self, "OnEquipped: go blind")
-			rt.static("Game", "DisablePlayerControls", false, false, false, false, false, true, false, false, 0)
+			world.Game.DisablePlayerControls(false, false, false, false, false, true, false, false, 0)
 			if not sitting then
-				rt.static("Game", "ForceFirstPerson")
-				akActor:EquipItem(self.ElderScrollHandAttachArmor, false, true)
-				akActor:PlayIdle(self.idleReadElderScroll)
+				world.Game.ForceFirstPerson()
+				world.Actor.EquipItem(akActor, self.ElderScrollHandAttachArmor, false, true)
+				world.Actor.PlayIdle(akActor, self.idleReadElderScroll)
 			end
 		end
 		self:OnTick()
@@ -57,55 +57,55 @@ return function(C)
 		local S, step, a = C.Read, self.read, self.reader
 		if step == S.TravelRead then
 			self.read, self.wait = S.TravelReadSound, 0.5
-			a:EquipItem(self.ElderScrollHandAttachArmor, false, true)
-			a:PlayIdle(self.IdleReadElderScroll)
-			a:DispelAllSpells()
+			world.Actor.EquipItem(a, self.ElderScrollHandAttachArmor, false, true)
+			world.Actor.PlayIdle(a, self.IdleReadElderScroll)
+			world.Actor.DispelAllSpells(a)
 		elseif step == S.TravelReadSound then
 			self.read, self.wait = S.TravelSound, 0.75
-			self.QSTMQ206ElderScrollRead2DSound:Play(a)
+			world.Sound.Play(self.QSTMQ206ElderScrollRead2DSound, a)
 		elseif step == S.TravelSound then
 			self.read, self.wait = S.TravelWarp, 0.75
-			self.QSTMQ206TimeTravel2DSound:Play(a)
+			world.Sound.Play(self.QSTMQ206TimeTravel2DSound, a)
 		elseif step == S.TravelWarp then
 			self.read, self.wait = S.TravelMusic, 1.25
-			self.FXTimeWarpCamAttachEffect:Play(a, -1.0, nil)
+			world.VisualEffect.Play(self.FXTimeWarpCamAttachEffect, a, -1.0, nil)
 		elseif step == S.TravelMusic then
 			self.read, self.wait = S.TravelFade, 1.75
 			add_music(self)
 		elseif step == S.TravelFade then
 			self.read, self.wait = S.TravelJump, 1.0
-			self.FadeToWhiteInOutImod:Apply(1.0)
+			world.ImageSpaceModifier.Apply(self.FadeToWhiteInOutImod, 1.0)
 		elseif step == S.TravelJump then
 			self.read, self.wait = S.TravelIdleStop, 4.0
-			self.MQ206:SetStage(20)
-			self.SkyrimMQ206weather:SetActive(true, false)
-			self.FXTimeTravelCamAttachEffect:Play(a, -1.0, nil)
-			self.FXTimeTravelImodStatic:ApplyCrossFade(0.05)
+			world.Quest.SetCurrentStageID(self.MQ206, 20)
+			world.Weather.SetActive(self.SkyrimMQ206weather, true, false)
+			world.VisualEffect.Play(self.FXTimeTravelCamAttachEffect, a, -1.0, nil)
+			world.ImageSpaceModifier.ApplyCrossFade(self.FXTimeTravelImodStatic, 0.05)
 		elseif step == S.TravelIdleStop then
 			self.read, self.wait = S.TravelFadeOut, 5.0
-			a:PlayIdle(self.IdleStop)
-			a:RemoveItem(self.ElderScrollHandAttachArmor, 1, true, nil)
+			world.Actor.PlayIdle(a, self.IdleStop)
+			world.ObjectReference.RemoveItem(a, self.ElderScrollHandAttachArmor, 1, true, nil)
 		elseif step == S.TravelFadeOut then
 			self.read = S.Idle
-			self.FXTimeTravelImodStatic02:ApplyCrossFade(5.0)
+			world.ImageSpaceModifier.ApplyCrossFade(self.FXTimeTravelImodStatic02, 5.0)
 		elseif step == S.BlindIn then
 			self.read, self.wait = S.BlindShake, 0.5
-			self.soundInstance01 = self.OBJElderScrollBlindIn2D:Play(a)
+			self.soundInstance01 = world.Sound.Play(self.OBJElderScrollBlindIn2D, a)
 		elseif step == S.BlindShake then
 			self.read, self.wait = S.BlindIdleStop, 3.0 -- wait(1) then wait(2)
-			rt.static("Game", "ShakeCamera", nil, 0.5, 1.5)
-			self.FXReadElderScrollEffect:Play(a, 8.1, nil)
-			self.FXReadScrollsBlindImod:Apply(1.0)
+			world.Game.ShakeCamera(nil, 0.5, 1.5)
+			world.VisualEffect.Play(self.FXReadElderScrollEffect, a, 8.1, nil)
+			world.ImageSpaceModifier.Apply(self.FXReadScrollsBlindImod, 1.0)
 		elseif step == S.BlindIdleStop then
 			self.read, self.wait = S.BlindOut, 1.9
-			if a:GetSitState() == 0 then
-				a:PlayIdle(self.IdleStop)
-				a:RemoveItem(self.ElderScrollHandAttachArmor, 1, true, nil)
+			if world.Actor.GetSitState(a) == 0 then
+				world.Actor.PlayIdle(a, self.IdleStop)
+				world.ObjectReference.RemoveItem(a, self.ElderScrollHandAttachArmor, 1, true, nil)
 			end
-			rt.static("Game", "EnablePlayerControls", false, false, false, false, false, true, false, false, 0)
+			world.Game.EnablePlayerControls(false, false, false, false, false, true, false, false, 0)
 		elseif step == S.BlindOut then
 			self.read = S.Idle
-			self.soundInstance02 = self.OBJElderScrollBlindOut2D:Play(a)
+			self.soundInstance02 = world.Sound.Play(self.OBJElderScrollBlindOut2D, a)
 		end
 		trace(self, "OnEquipped step " .. tostring(step))
 	end

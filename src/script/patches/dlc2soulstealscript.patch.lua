@@ -2,6 +2,7 @@
 -- PlayerTakesSoulBack waited 1 s before absorbing the soul. The class already has OnTick from the
 -- S6 split (AbsorbSoulFromMiraak's own wait); ours calls it first, then checks this new timer.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.ptsT = rt.timer(0.0)
@@ -19,10 +20,10 @@ return function(C)
 		split_tick(self)
 		if self.ptsPending and self.ptsT <= 0 then
 			self.ptsPending, self.ptsAbsorbing = false, true
-			self:AbsorbSoulFromMiraak(self.Miraak:GetActorReference())
+			self:AbsorbSoulFromMiraak(world.ReferenceAlias.GetReference(self.Miraak))
 		elseif self.ptsAbsorbing and self.vars["absorbsoulfrommiraak.t"] == nil then
 			self.ptsAbsorbing = false -- AbsorbSoulFromMiraak's 7 s are over, as Papyrus waited
-			rt.static("Game", "GetPlayer"):modActorValue("dragonsouls", 1)
+			world.Actor.ModActorValue(world.Game.GetPlayer(), "dragonsouls", 1)
 			self:ModDLC2SoulStealCount(-1)
 		end
 	end

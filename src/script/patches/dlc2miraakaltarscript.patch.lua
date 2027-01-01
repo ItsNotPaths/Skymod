@@ -8,6 +8,7 @@
 -- light, and OnTick steps both. ConstellationActivated (a linked activator) asked to confirm a
 -- perk buy; OnTick reads that pick too, alongside the two loops above.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.opening = rt.bool(false)
@@ -24,12 +25,12 @@ return function(C)
 
 	local function confirm_message(self, constellationID, iPerkCount)
 		local list = iPerkCount == 1 and self.DLC2AltarSkillMessagesSingular or self.DLC2AltarSkillMessagesPlural
-		return list:GetAt(constellationID)
+		return world.FormList.GetAt(list, constellationID)
 	end
 
 	local function light(self)
-		rt.static("Game", "GetPlayer"):PlaceAtMe(self.ExplosionIllusionMassiveLight01)
-		self.next_star = self:GetLinkedRef(self.LinkCustom01)
+		world.ObjectReference.PlaceAtMe(world.Game.GetPlayer(), self.ExplosionIllusionMassiveLight01)
+		self.next_star = world.ObjectReference.GetLinkedRef(self, self.LinkCustom01)
 		self.star_t = 0.0
 		self:OnTick()
 	end
@@ -39,8 +40,8 @@ return function(C)
 		self.hasOpenedBook = true
 		self:DisableBothActivators()
 		self.opening = true
-		self:RegisterForAnimationEvent(self, "Open")
-		self:PlayAnimation("Stage1")
+		world.Form.RegisterForAnimationEvent(self, self, "Open")
+		world.ObjectReference.PlayAnimation(self, "Stage1")
 	end
 
 	function C:ShowRewards()
@@ -57,40 +58,40 @@ return function(C)
 	end
 
 	function C:ConstellationActivated(constellation, constellationID)
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		local iPerkCount = self:CountPerks(constellationID, false)
-		if player:IsInCombat() then return self.DLC2AltarNotInCombatMSG:Show() end
-		if player:GetActorValue("DragonSouls") == 0 then return self.DLC2AltarNoSoulsMSG:Show() end
-		if iPerkCount == 0 then return self.DLC2AltarNoPerksInThisSkillMSG:Show() end
+		if world.Actor.IsInCombat(player) then return world.Message.Show(self.DLC2AltarNotInCombatMSG) end
+		if world.Actor.GetActorValue(player, "DragonSouls") == 0 then return world.Message.Show(self.DLC2AltarNoSoulsMSG) end
+		if iPerkCount == 0 then return world.Message.Show(self.DLC2AltarNoPerksInThisSkillMSG) end
 		self.confirmSkill, self.confirmCount = constellationID, iPerkCount
 		self.askingConfirm = true
 		local ref = confirm_message(self, constellationID, iPerkCount)
-		if ref then ref:Show(iPerkCount) end
+		if ref then world.Message.Show(ref, iPerkCount) end
 	end
 
 	function C:OnTick()
 		if self.askingConfirm then
 			local msg = confirm_message(self, self.confirmSkill, self.confirmCount)
-			local confirmed = msg and msg:Answer() or 0
+			local confirmed = msg and world.Message.Answer(msg) or 0
 			if confirmed < 0 then
-				msg:Show(self.confirmCount)
+				world.Message.Show(msg, self.confirmCount)
 			else
 				self.askingConfirm = false
 				if confirmed == 1 then
-					local player = rt.static("Game", "GetPlayer")
-					self.DLC2ApocryphaRewardSpell:Cast(player, nil)
-					player:ModActorValue("DragonSouls", -1)
+					local player = world.Game.GetPlayer()
+					world.Spell.Cast(self.DLC2ApocryphaRewardSpell, player, nil)
+					world.Actor.ModActorValue(player, "DragonSouls", -1)
 					local iPerkPoints = self:CountPerks(self.confirmSkill, true)
-					rt.static("Game", "AddPerkPoints", iPerkPoints)
-					if iPerkPoints > 1 then self.DLC2AltarPerkPointsRefundedPlural:Show(iPerkPoints)
-					else self.DLC2AltarPerkPointsRefundedSingular:Show(iPerkPoints) end
+					world.Game.AddPerkPoints(iPerkPoints)
+					if iPerkPoints > 1 then world.Message.Show(self.DLC2AltarPerkPointsRefundedPlural, iPerkPoints)
+					else world.Message.Show(self.DLC2AltarPerkPointsRefundedSingular, iPerkPoints) end
 				end
 			end
 		end
 		if self.showing and not self.opening and self.star_t <= 0 then
 			if self.next_star then
-				self.next_star:EnableNoWait(true)
-				self.next_star = self.next_star:GetLinkedRef(self.LinkCustom01)
+				world.ObjectReference.EnableNoWait(self.next_star, true)
+				self.next_star = world.ObjectReference.GetLinkedRef(self.next_star, self.LinkCustom01)
 				self.star_t = self.star_t + 0.1
 			else
 				self:EnableToSolstheimActivator()
@@ -105,9 +106,9 @@ return function(C)
 	end
 
 	function Waiting:OnActivate(akActivator)
-		if akActivator ~= rt.static("Game", "GetPlayer") then return end
+		if akActivator ~= world.Game.GetPlayer() then return end
 		self:GotoState("Busy")
-		controller(self):ReadApocryphaBook(self, false, true, self.rewardsShown, true)
+		rt.call(controller(self), "ReadApocryphaBook", self, false, true, self.rewardsShown, true)
 		self:OnTick()
 	end
 end

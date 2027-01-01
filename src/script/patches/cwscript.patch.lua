@@ -26,6 +26,7 @@
 -- ResetHolds, setInitialOwners, SetHoldOwnerByInt and the nine setOwner<Hold>: no change, setOwner
 -- returns at once and only more requests or a log line follow it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local SLOTS = 8        -- CWResetGarrison1..8
 local GIVE_UP = 600.0  -- seconds a reset quest has to call back
@@ -51,7 +52,7 @@ return function(C)
 
 	local function waiting(self, n) return self["WaitingForCWResetGarrisonQuest" .. n] end
 	local function set_waiting(self, n, on) self["WaitingForCWResetGarrisonQuest" .. n] = on end
-	local function slot_busy(self, n) return waiting(self, n) or not self["CWResetGarrison" .. n]:IsStopped() end
+	local function slot_busy(self, n) return waiting(self, n) or not world.Quest.IsStopped(self["CWResetGarrison" .. n]) end
 
 	local function free_slot(self)
 		for n = 1, SLOTS do
@@ -75,12 +76,12 @@ return function(C)
 
 	local function drop_reset(self, n, why)
 		set_waiting(self, n, false)
-		rt.static("Debug", "Trace", "CWScript: ERROR reset of " .. tostring(rt.aget(self.resetSlotLocs, n - 1)) .. " " .. why .. "; dropped, its garrison keeps its soldiers")
+		world.Debug.Trace("CWScript: ERROR reset of " .. tostring(rt.aget(self.resetSlotLocs, n - 1)) .. " " .. why .. "; dropped, its garrison keeps its soldiers")
 	end
 
 	-- A later request for an owed location wins, except "keep the owner" (iCurrentOwner).
 	local function owe(self, loc, faction)
-		if faction ~= self.iCurrentOwner then loc:SetKeywordData(self.CWOwner, faction) end
+		if faction ~= self.iCurrentOwner then world.Location.SetKeywordData(loc, self.CWOwner, faction) end
 		local i = rt.afind(self.resetLocs, loc)
 		if i >= 0 then
 			if faction ~= self.iCurrentOwner then rt.aset(self.resetFactions, i, faction) end
@@ -103,7 +104,7 @@ return function(C)
 		if rt.alen(self.resetStarted) == 0 then self.resetStarted = rt.array(SLOTS, "Float") end
 		for n = 1, SLOTS do
 			if waiting(self, n) and self.resetClock - self.resetStarted[n] >= GIVE_UP then
-				self["CWResetGarrison" .. n]:Stop()
+				world.Quest.Stop(self["CWResetGarrison" .. n])
 				drop_reset(self, n, "never called back")
 			end
 		end
@@ -112,7 +113,7 @@ return function(C)
 			local n = free_slot(self)
 			if not n then break end
 			local loc, faction = take_first(self)
-			if in_reset(self, loc) or loc:IsLoaded() then
+			if in_reset(self, loc) or world.Location.IsLoaded(loc) then
 				owe(self, loc, faction) -- again once its reset is over or it unloads
 			else
 				set_waiting(self, n, true)
@@ -145,14 +146,14 @@ return function(C)
 	-- Sets the owner as before; true when the reset quest started. The caller waits out IsLoaded.
 	function C:setOwnerStartResetQuest(LocationToSet, FactionToOwn, KeywordForResetGarrisonQuest)
 		if not rt.cast(LocationToSet, "bool") then return false end
-		if FactionToOwn ~= self.iCurrentOwner then LocationToSet:SetKeywordData(self.CWOwner, FactionToOwn) end
-		return KeywordForResetGarrisonQuest:SendStoryEventAndWait(LocationToSet)
+		if FactionToOwn ~= self.iCurrentOwner then world.Location.SetKeywordData(LocationToSet, self.CWOwner, FactionToOwn) end
+		return world.Keyword.SendStoryEventAndWait(KeywordForResetGarrisonQuest, LocationToSet)
 	end
 
 	local add_forts = C.__fn.addenemyfortstobacktowar
 	function C:AddEnemyFortsToBackToWar(ShowDebugMessage)
 		if not ShowDebugMessage or self.EnemyFortsAddedBackToWar then return add_forts(self, ShowDebugMessage) end
-		rt.static("Debug", "MessageBox", "Setting Enemy Forts to be cleared of bandits and ready for missions. WAIT before testing civil war missions.")
+		world.Debug.MessageBox("Setting Enemy Forts to be cleared of bandits and ready for missions. WAIT before testing civil war missions.")
 		self.fortsReadyMsgOwed = true
 		add_forts(self, false)
 	end
@@ -160,7 +161,7 @@ return function(C)
 	local function forts_tick(self)
 		if not self.fortsReadyMsgOwed or self.resettingGarrisons then return end
 		self.fortsReadyMsgOwed = false
-		rt.static("Debug", "MessageBox", "Done Setting Enemy Forts to be cleared of bandits and ready for missions. You may now test civil war missions.")
+		world.Debug.MessageBox("Done Setting Enemy Forts to be cleared of bandits and ready for missions. You may now test civil war missions.")
 	end
 
 	-- WinHoldAndSetOwnerKeywordDataOnly sets and clears WinningHoldAndSettingOwnerPleaseWait in one
@@ -170,7 +171,7 @@ return function(C)
 		if not self.WinHoldAndSetOwnerAlreadySetKeyword then
 			newOwner = self:GetWinner(HoldLocationToSet, AttackersWon, DefendersWon)
 		else
-			newOwner = rt.cast(HoldLocationToSet:GetKeywordData(self.CWOwner), "int")
+			newOwner = rt.cast(world.Location.GetKeywordData(HoldLocationToSet, self.CWOwner), "int")
 			self.WinHoldAndSetOwnerAlreadySetKeyword = false
 		end
 		self:ClearHoldCrimeGold(HoldLocationToSet)
@@ -178,7 +179,7 @@ return function(C)
 	end
 
 	local function send_minor_capital_siege(self, capital, fieldCO, marker)
-		self.CWFortSiegeMinorCapitalStart:SendStoryEvent(capital, fieldCO, marker)
+		world.Keyword.SendStoryEvent(self.CWFortSiegeMinorCapitalStart, capital, fieldCO, marker)
 	end
 
 	function C:CreateMissions(HoldLocation, CurrentFieldCO, ForceFinalSiege, CampaignStartMarker)
@@ -186,24 +187,24 @@ return function(C)
 		local objGlobal = self:GetCWObjGlobal(self:GetHoldID(HoldLocation))
 		if (HoldLocation == self.HaafingarHoldLocation and self.HaafingarFortBattleComplete)
 			or (HoldLocation == self.EastmarchHoldLocation and self.EastmarchFortBattleComplete) then
-			objGlobal:SetValue(99)
+			world.GlobalVariable.SetValue(objGlobal, 99)
 		else
-			objGlobal:SetValue(0)
+			world.GlobalVariable.SetValue(objGlobal, 0)
 		end
-		if objGlobal:GetValue() < 99 and not ForceFinalSiege then
-			self.CWMissionStart:SendStoryEvent(HoldLocation, CurrentFieldCO, CampaignStartMarker, 1)
+		if world.GlobalVariable.GetValue(objGlobal) < 99 and not ForceFinalSiege then
+			world.Keyword.SendStoryEvent(self.CWMissionStart, HoldLocation, CurrentFieldCO, CampaignStartMarker, 1)
 			return
 		end
 		local capital = self:GetCapitalLocationForHold(HoldLocation)
-		if capital:HasKeyword(self.LocTypeCity) then
+		if world.Form.HasKeyword(capital, self.LocTypeCity) then
 			local ownFinal = (capital == self.SolitudeLocation and self.PlayerAllegiance == self.iImperials)
 				or (capital == self.WindhelmLocation and self.PlayerAllegiance == self.iSons)
-			if not ownFinal then self.CWSiegeStart:SendStoryEvent(capital, CurrentFieldCO) end
+			if not ownFinal then world.Keyword.SendStoryEvent(self.CWSiegeStart, capital, CurrentFieldCO) end
 			return
 		end
-		if HoldLocation:GetKeywordData(self.CWOwner) == self.PlayerAllegiance then return end
+		if world.Location.GetKeywordData(HoldLocation, self.CWOwner) == self.PlayerAllegiance then return end
 		if self.missionPending then return end -- a run happens once
-		if self.CWFortSiegeCapital:IsStopped() then
+		if world.Quest.IsStopped(self.CWFortSiegeCapital) then
 			return send_minor_capital_siege(self, capital, CurrentFieldCO, CampaignStartMarker)
 		end
 		self.missionPending = true
@@ -213,11 +214,11 @@ return function(C)
 
 	local function missions_tick(self)
 		if not self.missionPending or self.missionT > 0 then return end
-		if self.CWFortSiegeCapitalFort:GetLocation() ~= self.missionCapital then
+		if world.LocationAlias.GetLocation(self.CWFortSiegeCapitalFort) ~= self.missionCapital then
 			self.missionPending = false -- that capital's siege is already set up
 			return
 		end
-		if not self.CWFortSiegeCapital:IsStopped() then
+		if not world.Quest.IsStopped(self.CWFortSiegeCapital) then
 			self.missionT = self.missionT + 1.0
 			return
 		end
@@ -228,7 +229,7 @@ return function(C)
 	local function campaign(self) return rt.cast(self.CWCampaign, "CWCampaignScript") end
 
 	local function finish_tick(self)
-		if not self.finishingCampaign or not campaign(self).CWMission00:IsStopped() then return end
+		if not self.finishingCampaign or not world.Quest.IsStopped(campaign(self).CWMission00) then return end
 		self.finishingCampaign = false
 		self:setContestedHoldWinType()
 		self:SetCountWins()
@@ -236,20 +237,20 @@ return function(C)
 		local report = self.debugForceOffscreenResult == 0
 		if report then
 			self.playerReport = 1
-			self:getCampaignWonMessage():Show()
-			self.CWCampaignObj:SetStage(self.contestedHoldWinner == self.PlayerAllegiance and 20 or 30)
+			world.Message.Show(self:getCampaignWonMessage())
+			world.Quest.SetCurrentStageID(self.CWCampaignObj, self.contestedHoldWinner == self.PlayerAllegiance and 20 or 30)
 		end
 		self:ContributeToSalaryPool()
-		if report then self.CWCampaign:Stop() end
+		if report then world.Quest.Stop(self.CWCampaign) end
 	end
 
 	function C:finishCampaign()
 		if self.finishingCampaign then return end
 		self.CampaignRunning = 0
-		self.CWCampaignS.completedMission = 0
-		self.CWCampaignS.failedMission = 0
+		rt.set(self.CWCampaignS, "completedMission", 0)
+		rt.set(self.CWCampaignS, "failedMission", 0)
 		self.finishingCampaign = true
-		campaign(self):stopTutorialMission()
+		rt.call(campaign(self), "stopTutorialMission")
 		finish_tick(self)
 	end
 
@@ -264,7 +265,7 @@ return function(C)
 		self:stopSiegeQuests()
 		if (CurrentAttackDelta or 0) == 0 then CurrentAttackDelta = self.AttackDelta end
 		self.resolutionForced = false
-		self.resolutionDieRoll = rt.cast(rt.static("Utility", "RandomInt", 0, 100), "float")
+		self.resolutionDieRoll = rt.cast(world.Utility.RandomInt(0, 100), "float")
 		self.resolutionResult = self.resolutionDieRoll + CurrentAttackDelta * self.ResolutionAttackDeltaMultiplier
 		self.contestedHoldWinner = self.resolutionResult > 50 and self.attacker or self.defender
 		local hold = self.ContestedHold
@@ -280,23 +281,23 @@ return function(C)
 
 	local function flee_tick(self)
 		if self.fleeStopping then
-			if not self.CWCitizensFlee:IsStopped() and self.fleeSw < FLEE_BAIL then return end
+			if not world.Quest.IsStopped(self.CWCitizensFlee) and self.fleeSw < FLEE_BAIL then return end
 			self.fleeStopping = false
 		elseif not rt.cast(self.fleeLocation, "bool") then
 			return
 		end
 		local loc = self.fleeLocation
 		self.fleeLocation = nil
-		self.CWCitizensFleeStart:SendStoryEvent(loc)
+		world.Keyword.SendStoryEvent(self.CWCitizensFleeStart, loc)
 	end
 
 	function C:StartCWCitizensFlee(LocationOfBattle)
 		self.fleeLocation = LocationOfBattle -- a second call while stopping moves the flight
 		if self.fleeStopping then return end
-		if not self.CWCitizensFlee:IsStopped() then
+		if not world.Quest.IsStopped(self.CWCitizensFlee) then
 			self.fleeStopping = true
 			self.fleeSw = 0.0
-			self.CWCitizensFlee:Stop()
+			world.Quest.Stop(self.CWCitizensFlee)
 		end
 		flee_tick(self)
 	end

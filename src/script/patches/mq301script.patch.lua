@@ -5,6 +5,7 @@
 -- waits in state "OdahviingArriving"; the other stages never waited and run as converted.
 -- CallOdahviingToDragonsreach and OnUpdate waited only through that call and need no change.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -24,9 +25,9 @@ return function(C)
 	function Arriving:OnTick()
 		if self.arrivalT > 0 then return end
 		self:GotoState("")
-		self.Alias_Odahviing:TryToEnable()
-		rt.static("Game", "GetPlayer"):SetVoiceRecoveryTime(0)
-		self:SetStage(150)
+		rt.call(self.Alias_Odahviing, "TryToEnable")
+		world.Actor.SetVoiceRecoveryTime(world.Game.GetPlayer(), 0)
+		world.Quest.SetCurrentStageID(self, 150)
 		self.DragonAttackStage = 2
 	end
 end

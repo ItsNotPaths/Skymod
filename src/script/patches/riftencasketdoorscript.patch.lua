@@ -5,6 +5,7 @@
 -- loaded and not interruptible. Now a request is a desired-state field (`want_open`, `wanted`)
 -- settled when busy ends, and the end event finishes the move. `one_shot` is doOnce's use.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.wanted = rt.bool(false)
@@ -27,14 +28,14 @@ return function(C)
 	local function move(self, open, anim, event)
 		self:GotoState("busy")
 		self.opening = open
-		local link = self:GetLinkedRef()
-		if link then if open then link:Disable() else link:Enable() end end
-		if self.bAllowInterrupt or not self:Is3DLoaded() then
-			self:PlayAnimation(anim)
+		local link = world.ObjectReference.GetLinkedRef(self)
+		if link then if open then world.ObjectReference.Disable(link) else world.ObjectReference.Enable(link) end end
+		if self.bAllowInterrupt or not world.ObjectReference.Is3DLoaded(self) then
+			world.ObjectReference.PlayAnimation(self, anim)
 			return finish(self)
 		end
-		self:RegisterForAnimationEvent(self, event)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, event)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function C:SetOpen(abOpen)

@@ -8,13 +8,14 @@
 -- depth, so done in either menu just stops asking). The position menu's back button multiplies
 -- X/Y by the offset instead of adding it -- that's in the compiled pex, kept as is.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.asking = rt.bool(false)
 	C.__vars.menu = rt.string("") -- "aiming" | "positioning"
 
-	local function cos(a) return rt.static("math", "cos", a) end
-	local function sin(a) return rt.static("math", "sin", a) end
+	local function cos(a) return world.Math.cos(a) end
+	local function sin(a) return world.Math.sin(a) end
 
 	local function menu_message(self)
 		return self.menu == "aiming" and self.AimingMessageAngle or self.AimingMessagePosition
@@ -23,7 +24,7 @@ return function(C)
 	local function open(self, which)
 		self.menu = which
 		self.asking = true
-		menu_message(self):Show()
+		world.Message.Show(menu_message(self))
 	end
 
 	function C:showPositioningMenu()
@@ -37,23 +38,23 @@ return function(C)
 	local function act_positioning(self, choice)
 		local speed, offset = self.translateSpeed, 1.0
 		local x, y, z = self.X, self.Y, self.Z
-		local ax, ay, az = self:GetAngleX(), self:GetAngleY(), self:GetAngleZ()
+		local ax, ay, az = world.ObjectReference.GetAngleX(self), world.ObjectReference.GetAngleY(self), world.ObjectReference.GetAngleZ(self)
 		if choice == self.ButtonPostionLeft then
 			local xo, yo = offset * cos(az), offset * (-sin(az))
-			self:TranslateTo(x - xo, y - yo, z, ax, ay, az, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x - xo, y - yo, z, ax, ay, az, speed, 0.0)
 		elseif choice == self.ButtonPostionRight then
 			local xo, yo = offset * cos(az), offset * (-sin(az))
-			self:TranslateTo(x + xo, y + yo, z, ax, ay, az, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x + xo, y + yo, z, ax, ay, az, speed, 0.0)
 		elseif choice == self.ButtonPostionBack then
 			local xo, yo = offset * sin(az), offset * cos(az)
-			self:TranslateTo(x * xo, y * yo, z, ax, ay, az, speed, 0.0) -- pex multiplies here, not adds
+			world.ObjectReference.TranslateTo(self, x * xo, y * yo, z, ax, ay, az, speed, 0.0) -- pex multiplies here, not adds
 		elseif choice == self.ButtonPostionForward then
 			local xo, yo = offset * sin(az), offset * cos(az)
-			self:TranslateTo(x + xo, y + yo, z, ax, ay, az, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x + xo, y + yo, z, ax, ay, az, speed, 0.0)
 		elseif choice == self.ButtonPostionUp then
-			self:TranslateTo(x, y, z + offset, ax, ay, az, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x, y, z + offset, ax, ay, az, speed, 0.0)
 		elseif choice == self.ButtonPostionDown then
-			self:TranslateTo(x, y, z - offset, ax, ay, az, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x, y, z - offset, ax, ay, az, speed, 0.0)
 		elseif choice == self.ButtonPostionNextMenu then
 			return open(self, "aiming")
 		elseif choice == self.ButtonPostionLog then
@@ -65,17 +66,17 @@ return function(C)
 	local function act_aiming(self, choice)
 		local speed, offset = self.translateSpeed, 1.0
 		local x, y, z = self.X, self.Y, self.Z
-		local ax, ay, az = self:GetAngleX(), self:GetAngleY(), self:GetAngleZ()
+		local ax, ay, az = world.ObjectReference.GetAngleX(self), world.ObjectReference.GetAngleY(self), world.ObjectReference.GetAngleZ(self)
 		if choice == self.ButtonAngleLeft then
-			self:TranslateTo(x, y, z, ax, ay, az - offset, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x, y, z, ax, ay, az - offset, speed, 0.0)
 		elseif choice == self.ButtonAngleRight then
-			self:TranslateTo(x, y, z, ax, ay, az + offset, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x, y, z, ax, ay, az + offset, speed, 0.0)
 		elseif choice == self.ButtonAngleBack then
-			self:TranslateTo(x, y, z, ax - offset, ay, az, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x, y, z, ax - offset, ay, az, speed, 0.0)
 		elseif choice == self.ButtonAngleForward then
-			self:TranslateTo(x, y, z, ax + offset, ay, az, speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x, y, z, ax + offset, ay, az, speed, 0.0)
 		elseif choice == self.ButtonAngleFace then
-			self:TranslateTo(x, y, z, ax, ay, self:GetFacingToTarget(self.FaceTarget, true), speed, 0.0)
+			world.ObjectReference.TranslateTo(self, x, y, z, ax, ay, self:GetFacingToTarget(self.FaceTarget, true), speed, 0.0)
 		elseif choice == self.ButtonAngleNextMenu then
 			return open(self, "positioning")
 		elseif choice == self.ButtonAngleLog then
@@ -86,8 +87,8 @@ return function(C)
 
 	function C:OnTick()
 		if not self.asking then return end
-		local choice = menu_message(self):Answer()
-		if choice < 0 then return menu_message(self):Show() end
+		local choice = world.Message.Answer(menu_message(self))
+		if choice < 0 then return world.Message.Show(menu_message(self)) end
 		self.asking = false
 		if self.menu == "aiming" then act_aiming(self, choice) else act_positioning(self, choice) end
 	end

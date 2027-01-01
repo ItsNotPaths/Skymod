@@ -2,6 +2,7 @@
 -- Stage 29 put the cube in the exterior pedestal, waited for it to settle, then disabled the door
 -- trigger. Now OnTick waits while that pedestal is Busy.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.f29_pedestal = rt.form("DLC2dunNchardakPedestalScript")
@@ -11,13 +12,13 @@ return function(C)
 	function C:Fragment_29()
 		if self.f29_pedestal then return end
 		self.f29_pedestal = self.DLC2dunNchardakExteriorPedestal
-		self.f29_pedestal:InsertCubeNeloth()
+		rt.call(self.f29_pedestal, "InsertCubeNeloth")
 	end
 
 	function C:OnTick()
 		split_tick(self)
-		if not self.f29_pedestal or self.f29_pedestal:GetState() == "Busy" then return end
+		if not self.f29_pedestal or rt.call(self.f29_pedestal, "GetState") == "Busy" then return end
 		self.f29_pedestal = nil
-		self.ReadingRoomDoorTrigger:Disable()
+		world.ObjectReference.Disable(self.ReadingRoomDoorTrigger)
 	end
 end

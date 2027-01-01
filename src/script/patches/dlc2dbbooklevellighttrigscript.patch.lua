@@ -4,8 +4,9 @@
 -- Two Papyrus poll loops become one OnTick: OnCellAttach checked the player's light level every
 -- 0.1 s, and DoTheDamage (started through Activate) hurt the player every 0.25 s while bDoDamage.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function player() return rt.static("Game", "GetPlayer") end
+local function player() return world.Game.GetPlayer() end
 
 return function(C)
 	local split_tick = C.__fn.ontick -- this class's S6 split waits; an OnTick here must run them
@@ -16,17 +17,17 @@ return function(C)
 	-- One pass of DoTheDamage's loop, or its exit when the light came back.
 	local function damage_step(self)
 		if not self.bDoDamage then
-			rt.static("Sound", "StopInstance", self.iDamageSoundID)
-			if not self.bIsPlaytesting then rt.static("ImageSpaceModifier", "RemoveCrossFade", 0.5) end
+			world.Sound.StopInstance(self.iDamageSoundID)
+			if not self.bIsPlaytesting then world.ImageSpaceModifier.RemoveCrossFade(0.5) end
 			self.bDoingDamage = false
 			return
 		end
 		if not self.bDoingDamage then
-			self.iDamageSoundID = self.sDamageFromDarkSound:Play(player())
-			if not self.bIsPlaytesting then self.imodDamgeFromDarkImagespaceModifier:ApplyCrossFade(4) end
+			self.iDamageSoundID = world.Sound.Play(self.sDamageFromDarkSound, player())
+			if not self.bIsPlaytesting then world.ImageSpaceModifier.ApplyCrossFade(self.imodDamgeFromDarkImagespaceModifier, 4) end
 		end
 		self.bDoingDamage = true
-		if not self.bIsPlaytesting then player():DamageActorValue("Health", self.fAmountToDamageThePlayer) end
+		if not self.bIsPlaytesting then world.Actor.DamageActorValue(player(), "Health", self.fAmountToDamageThePlayer) end
 		self.damageT = self.damageT + 0.25
 	end
 
@@ -47,8 +48,8 @@ return function(C)
 	function Running:OnTick()
 		if split_tick then split_tick(self) end
 		if self.bCheckLightLevel then
-			self.bDoDamage = player():GetLightLevel() < 30
-			if self.bDoDamage and not self.bDoingDamage then self:Activate(self) end
+			self.bDoDamage = world.Actor.GetLightLevel(player()) < 30
+			if self.bDoDamage and not self.bDoingDamage then world.ObjectReference.Activate(self, self) end
 		end
 		if self.bDoingDamage and self.damageT <= 0 then damage_step(self) end
 		if not self.bCheckLightLevel and not self.bDoingDamage then self:GotoState("") end

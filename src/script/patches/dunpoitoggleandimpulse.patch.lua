@@ -7,6 +7,7 @@
 -- to finish before its GotoState("inactive"), which Papyrus reached only once the recursion
 -- returned.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local SLOTS = 32 -- linked-ref chain depth; this POI's chains run a handful deep
 
@@ -32,12 +33,12 @@ return function(C)
 		make_slots(self)
 		local n = 0
 		while obj and n < SLOTS do
-			local wasDisabled = obj:IsDisabled()
+			local wasDisabled = world.ObjectReference.IsDisabled(obj)
 			rt.aset(self.toggleObj, n, obj)
 			rt.aset(self.toggleWasDisabled, n, wasDisabled)
-			if wasDisabled then obj:Enable() else obj:Disable() end
+			if wasDisabled then world.ObjectReference.Enable(obj) else world.ObjectReference.Disable(obj) end
 			n = n + 1
-			obj = obj:GetLinkedRef()
+			obj = world.ObjectReference.GetLinkedRef(obj)
 		end
 		self.toggleIdx = n - 1
 		self.toggleT = (n > 0 and rt.aget(self.toggleWasDisabled, n - 1)) and 0.01 or 0.0
@@ -51,7 +52,7 @@ return function(C)
 			local i = self.toggleIdx
 			if rt.aget(self.toggleWasDisabled, i) then
 				local ref = rt.aget(self.toggleObj, i)
-				if ref then ref:ApplyHavokImpulse(0, 0, 1, 1) end
+				if ref then world.ObjectReference.ApplyHavokImpulse(ref, 0, 0, 1, 1) end
 			end
 			self.toggleIdx = i - 1
 			self.toggleT = (self.toggleIdx >= 0 and rt.aget(self.toggleWasDisabled, self.toggleIdx)) and 0.01 or 0.0

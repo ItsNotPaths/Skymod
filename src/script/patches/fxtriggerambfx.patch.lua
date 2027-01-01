@@ -3,6 +3,7 @@
 -- wait 3 more and disable again) since Papyrus falls straight from the first if into the second.
 -- Now a two-step sequence; the broken field is still the guard, exactly as Papyrus reads it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Stage = rt.sequence("Idle", "Waiting", "Waiting2")
@@ -13,9 +14,9 @@ return function(C)
 	function C:OnTriggerEnter(akActionRef)
 		if self.stage ~= C.Stage.Idle or self.broken ~= 0 then return end
 		if self.OneTimeTrigger > 0 then self.broken = 1 end -- set before the wait it guards
-		self:SetAnimationVariableFloat("fToggleBlend", 1)
-		if self.TriggerPlacedFX then self.myfx = self:PlaceAtMe(self.TriggerPlacedFX, 1) end
-		if self.TriggeredSound then self.TriggeredSound:Play(self) end
+		world.ObjectReference.SetAnimationVariableFloat(self, "fToggleBlend", 1)
+		if self.TriggerPlacedFX then self.myfx = world.ObjectReference.PlaceAtMe(self, self.TriggerPlacedFX, 1) end
+		if self.TriggeredSound then world.Sound.Play(self.TriggeredSound, self) end
 		self.stage = C.Stage.Waiting
 		self.t = 10.0
 	end
@@ -23,7 +24,7 @@ return function(C)
 	function C:OnTick()
 		if self.t > 0 then return end
 		if self.stage == C.Stage.Waiting then
-			if self.myfx then self.myfx:Disable() end
+			if self.myfx then world.ObjectReference.Disable(self.myfx) end
 			if self.broken == 1 then
 				self.stage = C.Stage.Waiting2
 				self.t = self.t + 3.0
@@ -31,7 +32,7 @@ return function(C)
 				self.stage = C.Stage.Idle
 			end
 		elseif self.stage == C.Stage.Waiting2 then
-			if self.myfx then self.myfx:Disable() end
+			if self.myfx then world.ObjectReference.Disable(self.myfx) end
 			self.broken = 2
 			self.stage = C.Stage.Idle
 		end

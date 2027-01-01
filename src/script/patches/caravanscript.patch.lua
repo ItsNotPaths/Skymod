@@ -3,6 +3,7 @@
 -- disabling and once for enabling. The three caravans (1, 2, 3) can run this independently, so the
 -- wait is kept per caravan, in three slots, each an OnTick guard.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local S = rt.sequence("Idle", "WaitDisable", "WaitEnable")
 
@@ -17,13 +18,13 @@ return function(C)
     local function setup(self, which)
         if which == 1 then
             self:SetGlobals(self.CaravanIsCampedA, self.CaravanLocationA)
-            self.LeaderA:RegisterForSingleUpdateGameTime(self.CampTime)
+            world.Alias.RegisterForSingleUpdateGameTime(self.LeaderA, self.CampTime)
         elseif which == 2 then
             self:SetGlobals(self.CaravanIsCampedB, self.CaravanLocationB)
-            self.LeaderB:RegisterForSingleUpdateGameTime(self.CampTime)
+            world.Alias.RegisterForSingleUpdateGameTime(self.LeaderB, self.CampTime)
         elseif which == 3 then
             self:SetGlobals(self.CaravanIsCampedC, self.CaravanLocationC)
-            self.LeaderC:RegisterForSingleUpdateGameTime(self.CampTime)
+            world.Alias.RegisterForSingleUpdateGameTime(self.LeaderC, self.CampTime)
         end
     end
 
@@ -34,13 +35,13 @@ return function(C)
     end
 
     local function reregister(self, which)
-        local ref = leader_alias(self, which):GetReference()
-        if ref then ref:RegisterForSingleUpdateGameTime(self.CampTime) end
+        local ref = world.ReferenceAlias.GetReference(leader_alias(self, which))
+        if ref then world.Form.RegisterForSingleUpdateGameTime(ref, self.CampTime) end
     end
 
     function C:UpdateCaravan(WhichCaravan, CallingForm, LeaderRef, WeAreEnablingCamp, WeAreDisablingCamp)
         if self["ucStage" .. WhichCaravan] ~= S.Idle then return end -- a run happens once per caravan
-        if WeAreDisablingCamp and LeaderRef:Is3DLoaded() then
+        if WeAreDisablingCamp and world.ObjectReference.Is3DLoaded(LeaderRef) then
             self["ucLeader" .. WhichCaravan] = LeaderRef
             self["ucEnable" .. WhichCaravan] = WeAreEnablingCamp
             self["ucStage" .. WhichCaravan] = S.WaitDisable
@@ -48,7 +49,7 @@ return function(C)
         end
         if WeAreDisablingCamp then self:ToggleCamp(WhichCaravan, false) end
         setup(self, WhichCaravan)
-        if WeAreEnablingCamp and LeaderRef:Is3DLoaded() then
+        if WeAreEnablingCamp and world.ObjectReference.Is3DLoaded(LeaderRef) then
             self["ucLeader" .. WhichCaravan] = LeaderRef
             self["ucStage" .. WhichCaravan] = S.WaitEnable
             return
@@ -62,7 +63,7 @@ return function(C)
         local stage = self["ucStage" .. n]
         if stage == S.Idle then return end
         local leader = self["ucLeader" .. n]
-        if leader:Is3DLoaded() then return end
+        if world.ObjectReference.Is3DLoaded(leader) then return end
         if stage == S.WaitDisable then
             self:ToggleCamp(n, false)
             setup(self, n)

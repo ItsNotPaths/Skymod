@@ -2,6 +2,7 @@
 -- Fragment_13 made Aela the follower after SwapFollowers (2 s dismissal) returned. That call now
 -- returns at once, so the rest waits in state "Swapping" until FollowerScript leaves "Dismissing".
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -13,26 +14,26 @@ return function(C)
 		if self:GetState() == "Swapping" then return end
 		local c03 = rt.cast(self, "C03QuestScript")
 		self:PostRampageHandling(c03)
-		if not self:IsObjectiveCompleted(20) then self:SetObjectiveCompleted(20) end
-		if c03.CheckedInWithAela then self:SetObjectiveCompleted(25) else self:SetObjectiveFailed(25) end
-		self:SetObjectiveDisplayed(30)
-		self.AelaPostTransformScene:Stop()
-		local actor = self.Alias_Aela:GetActorReference()
-		if actor then actor:SetPlayerTeammate(true, false) end
+		if not world.Quest.IsObjectiveCompleted(self, 20) then world.Quest.SetObjectiveCompleted(self, 20) end
+		if c03.CheckedInWithAela then world.Quest.SetObjectiveCompleted(self, 25) else world.Quest.SetObjectiveFailed(self, 25) end
+		world.Quest.SetObjectiveDisplayed(self, 30)
+		world.Scene.Stop(self.AelaPostTransformScene)
+		local actor = world.ReferenceAlias.GetReference(self.Alias_Aela)
+		if actor then world.Actor.SetPlayerTeammate(actor, true, false) end
 		self:GotoState("Swapping")
-		central(self):SwapFollowers()
+		rt.call(central(self), "SwapFollowers")
 		self:OnTick()
 	end
 
 	function Swapping:OnTick()
 		local c00 = central(self)
-		if c00.FollowerScript:GetState() == "Dismissing" then return end
+		if rt.call(c00.FollowerScript, "GetState") == "Dismissing" then return end
 		self:GotoState("")
-		local aela = self.Alias_Aela:GetActorReference()
-		c00:Shutup(aela)
-		c00.CurrentFollower:ForceRefTo(self.Alias_Aela:GetRef())
+		local aela = world.ReferenceAlias.GetReference(self.Alias_Aela)
+		rt.call(c00, "Shutup", aela)
+		world.ReferenceAlias.ForceRefTo(c00.CurrentFollower, world.ReferenceAlias.GetReference(self.Alias_Aela))
 		if not aela then return end
-		aela:RemoveFromFaction(self.IsGuardFaction)
-		aela:EvaluatePackage()
+		world.Actor.RemoveFromFaction(aela, self.IsGuardFaction)
+		world.Actor.EvaluatePackage(aela)
 	end
 end

@@ -2,6 +2,7 @@
 -- A frost or fire hit changed the player's cold, then Processing ignored hits for 2 s. The 2 s is
 -- now a timer that OnTick in Processing reads.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.processingT = rt.timer(0.0)
@@ -11,11 +12,11 @@ return function(C)
 	function C:OnMagicEffectApply(akCaster, akEffect)
 		self:GotoState("Processing")
 		self.processingT = 2.0
-		if akEffect:HasKeyword(self.MagicDamageFrost) then
+		if world.Form.HasKeyword(akEffect, self.MagicDamageFrost) then
 			self:GetColderFromSpellHit(self.amountToChangeColdOnSpellHit)
-		elseif akEffect:HasKeyword(self.MagicDamageFire) then
+		elseif world.Form.HasKeyword(akEffect, self.MagicDamageFire) then
 			self:GetWarmerFromSpellHit(self.amountToChangeColdOnSpellHit)
-		elseif self.Survival_FrostbitePoisonEffects:HasForm(akEffect) then
+		elseif world.FormList.HasForm(self.Survival_FrostbitePoisonEffects, akEffect) then
 			self:GetColderFromSpellHit(self.amountToChangeColdOnSpellHit)
 		end
 	end

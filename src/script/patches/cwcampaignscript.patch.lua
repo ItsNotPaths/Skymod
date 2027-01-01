@@ -7,6 +7,7 @@
 -- CWMission00 wait is CWScript.finishCampaign's. Callers read IsAdvancing().
 -- CallSetOwnerForPurchasedLocations: no change, setOwner returns at once.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.advancing = rt.bool(false) -- a default advance waits for the player to leave
@@ -16,10 +17,10 @@ return function(C)
 	local Waiting = rt.state(C, "Waiting")
 
 	local function player_near_leader(self)
-		local leader = self.CWs and self.CWs.AliasFactionLeader:GetReference()
-		local at = leader and leader:GetCurrentLocation()
-		local player = rt.static("Game", "GetPlayer")
-		return at and at:IsSameLocation(player:GetCurrentLocation(), self.LocTypeHabitation)
+		local leader = self.CWs and world.ReferenceAlias.GetReference(rt.get(self.CWs, "AliasFactionLeader"))
+		local at = leader and world.ObjectReference.GetCurrentLocation(leader)
+		local player = world.Game.GetPlayer()
+		return at and rt.call(at, "IsSameLocation", world.ObjectReference.GetCurrentLocation(player), self.LocTypeHabitation)
 	end
 
 	local function finishing(self) return self.CWs ~= nil and self.CWs.finishingCampaign end
@@ -27,20 +28,20 @@ return function(C)
 	local function advance(self, phaseToSetTo)
 		local phase = self.CWCampaignPhase
 		if phaseToSetTo > 0 then
-			phase:SetValue(phaseToSetTo)
+			world.GlobalVariable.SetValue(phase, phaseToSetTo)
 		else
-			phase:SetValue(phase:GetValue() + 1)
+			world.GlobalVariable.SetValue(phase, world.GlobalVariable.GetValue(phase) + 1)
 		end
-		local debugStart = self.CWs and self.CWs.debugStartingCampaignPhase or 0
-		if debugStart ~= 0 and phase:GetValue() < debugStart then phase:SetValue(debugStart) end
-		local debugOn = self.DebugOn:GetValue() == 1
-		if debugOn then rt.static("Debug", "Notification", rt.concat("CWCampaignPhase: ", phase:GetValue())) end
-		self.NextPhaseDay = self.GameDaysPassed:GetValue() + self.AcceptDays
+		local debugStart = self.CWs and rt.get(self.CWs, "debugStartingCampaignPhase") or 0
+		if debugStart ~= 0 and world.GlobalVariable.GetValue(phase) < debugStart then world.GlobalVariable.SetValue(phase, debugStart) end
+		local debugOn = world.GlobalVariable.GetValue(self.DebugOn) == 1
+		if debugOn then world.Debug.Notification(rt.concat("CWCampaignPhase: ", world.GlobalVariable.GetValue(phase))) end
+		self.NextPhaseDay = world.GlobalVariable.GetValue(self.GameDaysPassed) + self.AcceptDays
 		self.Mission1Type, self.Mission2Type, self.Mission3Type = 0, 0, 0
 		self.AcceptedHooks, self.AcceptedMission = 0, 0
 		self:SetCurrentAttackDelta()
 		self:StartMissions()
-		if debugOn then rt.static("Debug", "MessageBox", "CWCampaignScript: Ready to start campaign.") end
+		if debugOn then world.Debug.MessageBox("CWCampaignScript: Ready to start campaign.") end
 	end
 
 	-- True while an advance waits, or while the missions it started are resolving off screen.
@@ -50,7 +51,7 @@ return function(C)
 
 	rt.params(C, "AdvanceCampaignPhase", { { "OptionalPhaseToSetTo", -1 } })
 	function C:AdvanceCampaignPhase(OptionalPhaseToSetTo)
-		if self.CWCampaignPhase:GetValue() ~= 0 and OptionalPhaseToSetTo == -1 then
+		if world.GlobalVariable.GetValue(self.CWCampaignPhase) ~= 0 and OptionalPhaseToSetTo == -1 then
 			if self.advancing then return end -- a run happens once
 			if player_near_leader(self) then
 				self.advancing = true
@@ -74,7 +75,7 @@ return function(C)
 	end
 
 	function C:stopTutorialMission()
-		if self.CWMission00 then self.CWMission00:Stop() end
+		if self.CWMission00 then world.Quest.Stop(self.CWMission00) end
 	end
 
 	function Waiting:OnTick()

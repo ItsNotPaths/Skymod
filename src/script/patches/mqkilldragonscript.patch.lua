@@ -2,11 +2,12 @@
 -- DeathSequence waited through about twenty beats per dying dragon. It now picks the variant and
 -- starts the run on the dragon's own dragonActorSCRIPT. MQ06DeathSequence keeps its S6 split form.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
     function C:DeathSequence(dragon, absorber, miraakAppears)
-        local player = rt.static("Game", "GetPlayer")
-        if player:IsInLocation(self.DLC2ApocryphaLocation) or player:GetWorldSpace() == self.DLC2ApocryphaWorld then
+        local player = world.Game.GetPlayer()
+        if rt.call(player, "IsInLocation", self.DLC2ApocryphaLocation) or world.ObjectReference.GetWorldSpace(player) == self.DLC2ApocryphaWorld then
             if absorber == nil then
                 self:MQ06DeathSequence(dragon, self.DLC2MiraakMQ06Ref, false)
                 return
@@ -14,16 +15,16 @@ return function(C)
         else
             if absorber == nil then absorber = player end
             if miraakAppears then
-                self.DLC2SoulSteal:MiraakAppears(dragon)
+                rt.call(self.DLC2SoulSteal, "MiraakAppears", dragon)
                 return
             end
         end
-        if dragon:IsInFaction(self.NoDragonAbsorb) then return end
+        if world.Actor.IsInFaction(dragon, self.NoDragonAbsorb) then return end
         local d = rt.cast(dragon, "dragonactorscript")
         if d == nil then
-            rt.static("Debug", "Trace", "DeathSequence: " .. tostring(dragon) .. " has no dragonActorSCRIPT")
+            world.Debug.Trace("DeathSequence: " .. tostring(dragon) .. " has no dragonActorSCRIPT")
             return
         end
-        d:BeginDeathSequence(self, absorber)
+        rt.call(d, "BeginDeathSequence", self, absorber)
     end
 end

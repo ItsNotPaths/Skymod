@@ -4,6 +4,7 @@
 -- reaches the rewritten Waiting handler below through the state switch already applied. Waiting's
 -- OnActivate went Done, waited 1.5 s, then crumbled and deleted the column: now a timer in Done.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.destroyT = rt.timer(0.0)
@@ -25,10 +26,10 @@ return function(C)
 	function Done:OnTick()
 		if self.destroyed or self.destroyT > 0 then return end
 		self.destroyed = true
-		if self.objnchardakcolumncrumble then self.objnchardakcolumncrumble:Play(self.destructiblecolumn) end
-		self.destructiblecolumn:DamageObject(75)
-		self.destructiblecolumncollision:Disable()
-		self:Disable()
-		self:Delete()
+		if self.objnchardakcolumncrumble then world.Sound.Play(self.objnchardakcolumncrumble, self.destructiblecolumn) end
+		world.ObjectReference.DamageObject(self.destructiblecolumn, 75)
+		world.ObjectReference.Disable(self.destructiblecolumncollision)
+		world.ObjectReference.Disable(self)
+		world.ObjectReference.Delete(self)
 	end
 end

@@ -3,6 +3,7 @@
 -- FadeIn enabled the ghost and showed it 0.1 s later; FadeOut hid it and disabled it 0.1 s later.
 -- Each now starts a fade that OnTick ends. The state (FadingIn, FadingOut) is the published fact.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.wantShown = rt.bool(false) -- a request during a fade is settled when it ends
@@ -17,11 +18,11 @@ return function(C)
 	local function start(self)
 		if self.wantShown then
 			self:GotoState("FadingIn")
-			self:Enable()
+			world.ObjectReference.Enable(self)
 		else
 			self:GotoState("FadingOut")
-			self.MS04MemoryFXBody01VFX:Stop(self)
-			self:SetAlpha(0.0, true)
+			world.VisualEffect.Stop(self.MS04MemoryFXBody01VFX, self)
+			world.Actor.SetAlpha(self, 0.0, true)
 		end
 		self.fadeT = 0.1
 	end
@@ -42,10 +43,10 @@ return function(C)
 		local shown = self:GetState() == "FadingIn"
 		self:GotoState("")
 		if shown then
-			self:SetAlpha(self.GhostAlpha, true)
-			self.MS04MemoryFXBody01VFX:Play(self)
+			world.Actor.SetAlpha(self, self.GhostAlpha, true)
+			world.VisualEffect.Play(self.MS04MemoryFXBody01VFX, self)
 		else
-			self:Disable()
+			world.ObjectReference.Disable(self)
 		end
 		if self.wantShown ~= shown then start(self) end
 	end

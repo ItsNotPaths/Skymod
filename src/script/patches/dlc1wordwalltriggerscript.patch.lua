@@ -4,6 +4,7 @@
 -- stopping the FX. StartFX's one wait (player close enough) fired once, then held state "done"
 -- until it finished. `fxOn` replaces the local cleanUpFinished; a stage field carries StartFX's wait.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Learn = rt.sequence("Idle", "Waiting")
 
@@ -20,22 +21,22 @@ return function(C)
 	end
 
 	function C:StartFX()
-		local player = rt.static("Game", "GetPlayer")
-		local dist = player:GetDistance(self.looktarget)
-		if (dist < self.innerradius and not player:IsInCombat()) or dist <= 200 then
+		local player = world.Game.GetPlayer()
+		local dist = world.ObjectReference.GetDistance(player, self.looktarget)
+		if (dist < self.innerradius and not world.Actor.IsInCombat(player)) or dist <= 200 then
 			self:GotoState("done")
 			self.wordlearned = true
-			self.wordimodwordlearned:Apply(1)
+			world.ImageSpaceModifier.Apply(self.wordimodwordlearned, 1)
 			self.learn, self.learnT = Learn.Waiting, 2.0
 			return
 		end
 		if dist < self.middleradius and dist >= self.innerradius then
-			if not self.finishedimod03 and not player:IsInCombat() then
-				self.imodloop03:ApplyCrossFade(0.25)
+			if not self.finishedimod03 and not world.Actor.IsInCombat(player) then
+				world.ImageSpaceModifier.ApplyCrossFade(self.imodloop03, 0.25)
 				self.finishedimod02, self.finishedimod03 = false, true
 			end
 			if not self.finishedwordanim03 then
-				if self.wordwall then self.wordwall:PlayAnimation("Dark3Wild") end
+				if self.wordwall then world.ObjectReference.PlayAnimation(self.wordwall, "Dark3Wild") end
 				self.finishedwordanim02, self.finishedwordanim03 = true, true
 			end
 			return
@@ -43,23 +44,23 @@ return function(C)
 		if dist < self.outerradius and dist >= self.middleradius then
 			if self.finishedimod03 then
 				self.finishedwordanim03 = false
-				if self.wordwall then self.wordwall:PlayAnimation("Dark3ExitWild") end
+				if self.wordwall then world.ObjectReference.PlayAnimation(self.wordwall, "Dark3ExitWild") end
 				self.finishedwordanim02 = true
 			end
-			if not self.finishedimod02 and not player:IsInCombat() then
-				self.imodloop02:ApplyCrossFade(0.25)
+			if not self.finishedimod02 and not world.Actor.IsInCombat(player) then
+				world.ImageSpaceModifier.ApplyCrossFade(self.imodloop02, 0.25)
 				self.finishedimod03, self.finishedimod02 = false, true
 			end
 			if not self.finishedwordanim02 then
-				if self.wordwall then self.wordwall:PlayAnimation("Dark2Wild") end
+				if self.wordwall then world.ObjectReference.PlayAnimation(self.wordwall, "Dark2Wild") end
 				self.finishedwordanim02, self.finishedwordanim03 = true, false
 			end
 			return
 		end
 		if dist < 2000 and dist >= self.outerradius then
 			if self.finishedimod02 or self.finishedimod03 then
-				if self.wordwall then self.wordwall:PlayAnimation("Dark2ExitWild") end
-				rt.static("ImageSpaceModifier", "RemoveCrossFade", 0.5)
+				if self.wordwall then world.ObjectReference.PlayAnimation(self.wordwall, "Dark2ExitWild") end
+				world.ImageSpaceModifier.RemoveCrossFade(0.5)
 				self.finishedimod02, self.finishedimod03 = false, false
 				self.finishedwordanim02, self.finishedwordanim03 = false, false
 			end
@@ -77,7 +78,7 @@ return function(C)
 				self.fxOn = false
 			elseif not self.doonce then
 				self.doonce = true
-				if self.wordwall then self.wordwall:PlayAnimation("DarkXWild") end
+				if self.wordwall then world.ObjectReference.PlayAnimation(self.wordwall, "DarkXWild") end
 			end
 		else
 			-- the loop's tail: learning the word moved StartFX to "done", and the fx still clears
@@ -88,15 +89,15 @@ return function(C)
 			if updating then self:GotoState("") end
 		end
 		if self.learn == Learn.Waiting and self.learnT <= 0 then
-			if self.wordwall then self.wordwall:PlayAnimation("Learned") end
+			if self.wordwall then world.ObjectReference.PlayAnimation(self.wordwall, "Learned") end
 			self.finishedimod02, self.finishedimod03 = false, false
-			rt.static("Game", "teachWord", self.myword)
-			if self.shoutglobal then self.shoutglobal.value = self.shoutglobal.value + 1 end
-			if self.wordsound then self.wordsound:DisableNoWait() end
-			if self.soundwallwhisper then self.soundwallwhisper:DisableNoWait() end
-			if self.myquest then self.myquest:SetStage(self.mystage) end
-			if self.myenabler then self.myenabler:EnableNoWait() end
-			if self.mylocrefmarker then self.mylocrefmarker:DisableNoWait() end
+			world.Game.TeachWord(self.myword)
+			if self.shoutglobal then world.GlobalVariable.SetValue(self.shoutglobal, world.GlobalVariable.GetValue(self.shoutglobal) + 1) end
+			if self.wordsound then world.ObjectReference.DisableNoWait(self.wordsound) end
+			if self.soundwallwhisper then world.ObjectReference.DisableNoWait(self.soundwallwhisper) end
+			if self.myquest then world.Quest.SetCurrentStageID(self.myquest, self.mystage) end
+			if self.myenabler then world.ObjectReference.EnableNoWait(self.myenabler) end
+			if self.mylocrefmarker then world.ObjectReference.DisableNoWait(self.mylocrefmarker) end
 			self:PokeWordWallListenerQuests()
 			self.learn = Learn.Idle
 		end

@@ -5,6 +5,7 @@
 -- two events step each volley; `volley` is the suffix of the running one ("All" or "01".."03").
 -- OnLoad's tail only posed the arms; after a resumed volley the reset already did that.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Fire = rt.sequence("Idle", "Windup", "Firing", "Resetting")
@@ -29,27 +30,27 @@ return function(C)
 		local me = self.form
 		if self.fireAllShots then
 			self.volley, self.fire = "All", S.Firing -- set before firing: re-entry after a budget cut sees a run under way
-			self:PlayAnimation("TriggerAll")
-			self.ballistaWeaponM:Fire(me, self.ballistaAmmo)
-			self.ballistaWeaponL:Fire(me, self.ballistaAmmo)
-			self.ballistaWeaponR:Fire(me, self.ballistaAmmo)
+			world.ObjectReference.PlayAnimation(self, "TriggerAll")
+			world.Weapon.Fire(self.ballistaWeaponM, me, self.ballistaAmmo)
+			world.Weapon.Fire(self.ballistaWeaponL, me, self.ballistaAmmo)
+			world.Weapon.Fire(self.ballistaWeaponR, me, self.ballistaAmmo)
 			self.shotCount = self.shotCount - 3
 		else
 			local n = 4 - self.shotCount -- 3 shots: arm 01, 2: 02, 1: 03
 			if n < 1 or n > 3 then return finish(self) end
 			self.volley, self.fire = "0" .. n, S.Firing
-			self:PlayAnimation("Trigger0" .. n)
-			self[({ "ballistaWeaponM", "ballistaWeaponL", "ballistaWeaponR" })[n]]:Fire(me, self.ballistaAmmo)
+			world.ObjectReference.PlayAnimation(self, "Trigger0" .. n)
+			world.Weapon.Fire(self[({ "ballistaWeaponM", "ballistaWeaponL", "ballistaWeaponR" })[n]], me, self.ballistaAmmo)
 			self.shotCount = self.shotCount - 1
 		end
-		self:RegisterForAnimationEvent(self, "FTrans" .. self.volley)
+		world.Form.RegisterForAnimationEvent(self, self, "FTrans" .. self.volley)
 	end
 
 	function C:fireTrap()
 		if self.TrapDisarmed or self.fire ~= S.Idle then return end
 		self.isFiring = true
 		if not self.weaponResolved then self:ResolveLeveledWeapon() end
-		self.WindupSound:Play(self)
+		world.Sound.Play(self.WindupSound, self)
 		self.fire = S.Windup
 		self.t = self.initialDelay
 		self:OnTick()
@@ -63,8 +64,8 @@ return function(C)
 		if akSource ~= self then return end
 		if self.fire == S.Firing and asEventName == "FTrans" .. self.volley then
 			self.fire = S.Resetting
-			self:RegisterForAnimationEvent(self, "RTrans" .. self.volley)
-			self:PlayAnimation("Reset" .. self.volley)
+			world.Form.RegisterForAnimationEvent(self, self, "RTrans" .. self.volley)
+			world.ObjectReference.PlayAnimation(self, "Reset" .. self.volley)
 		elseif self.fire == S.Resetting and asEventName == "RTrans" .. self.volley then
 			self.shotFired = true
 			if self.loop then self:ResetLimiter() end
@@ -82,6 +83,6 @@ return function(C)
 	function C:OnLoad()
 		self.isLoaded = true
 		if self.isFiring then return self:fireTrap() end
-		if poses[self.shotCount] then self:PlayAnimation(poses[self.shotCount]) end
+		if poses[self.shotCount] then world.ObjectReference.PlayAnimation(self, poses[self.shotCount]) end
 	end
 end

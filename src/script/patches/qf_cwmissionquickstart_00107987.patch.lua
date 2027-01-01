@@ -8,6 +8,7 @@
 -- and its "Done" box), then set hold owners and moved the player to a camp. Each is now a bool
 -- owed until CWScript's resets and its "Done" box are over.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 -- stage: CW stage (1 Imperial, 2 Sons); holds: given to that side; mission: its done flag.
 local STARTS = {
@@ -30,15 +31,15 @@ return function(C)
 
 	local function finish(q, spec)
 		local cw, sons = q.CW, spec.stage == 2
-		cw.WhiterunSiegeFinished = true
-		for _, hold in ipairs(spec.holds) do cw[hold]:SetKeywordData(cw.CWOwner, spec.stage) end
-		cw[spec.mission] = spec.done
-		cw[sons and "CW00B" or "CW00A"]:Stop()
-		cw[sons and "CW01B" or "CW01A"]:Stop()
-		if spec.enable then q[spec.enable]:Enable() end -- Falkreath's camp starts off, near Helgen
+		rt.set(cw, "WhiterunSiegeFinished", true)
+		for _, hold in ipairs(spec.holds) do world.Location.SetKeywordData(rt.get(cw, hold), rt.get(cw, "CWOwner"), spec.stage) end
+		rt.set(cw, spec.mission, spec.done)
+		world.Quest.Stop(rt.get(cw, sons and "CW00B" or "CW00A"))
+		world.Quest.Stop(rt.get(cw, sons and "CW01B" or "CW01A"))
+		if spec.enable then world.ObjectReference.Enable(q[spec.enable]) end -- Falkreath's camp starts off, near Helgen
 		local camp = q[spec.camp]
-		q[sons and "GalmarRef" or "RikkeRef"]:MoveTo(camp)
-		rt.static("Game", "GetPlayer"):MoveTo(camp)
+		world.ObjectReference.MoveTo(q[sons and "GalmarRef" or "RikkeRef"], camp)
+		world.ObjectReference.MoveTo(world.Game.GetPlayer(), camp)
 	end
 
 	function Waiting:OnTick()
@@ -56,10 +57,10 @@ return function(C)
 	local function quick_start(self, f)
 		if self[f] then return end
 		local q = kmy(self)
-		q.CW:SetStage(STARTS[f].stage)
+		world.Quest.SetCurrentStageID(q.CW, STARTS[f].stage)
 		self[f] = true
 		self:GotoState("Waiting")
-		q.CW:AddEnemyFortsToBackToWar(true)
+		rt.call(q.CW, "AddEnemyFortsToBackToWar", true)
 		self:OnTick()
 	end
 

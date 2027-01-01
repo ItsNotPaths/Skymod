@@ -4,6 +4,7 @@
 -- 0.33 s before spawning the result. Ready.OnActivate waited 0.1 s between the sigil scan and the
 -- normal one. Both waits are now stages of one busy-state OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local S = rt.sequence("SigilFind", "SigilSpawnWait", "PostSigil", "NormalFind", "NormalSpawnWait", "Finish", "AdhocSpawnWait")
 
@@ -18,9 +19,9 @@ return function(C)
     -- the loop over Recipes has no wait in it: it runs to completion in one call. -1 is "not found"
     -- (foundIdx is an int field; it cannot hold Lua nil).
     local function find_recipe(self, recipes)
-        local t = recipes:GetSize()
+        local t = world.FormList.GetSize(recipes)
         for i = 0, t - 1 do
-            local cur = recipes:GetAt(i)
+            local cur = world.FormList.GetAt(recipes, i)
             if cur and self:ScanSubList(cur) then
                 self:RemoveIngredients(cur)
                 return i
@@ -30,24 +31,24 @@ return function(C)
     end
 
     local function spawn_start(self)
-        rt.static("Debug", "Trace", "atronach forge: combine found, 0.33s spawn wait")
-        self.SummonFXPoint:PlaceAtMe(self.SummonFX, 1, false, false) -- the pex drops the animation call
+        world.Debug.Trace("atronach forge: combine found, 0.33s spawn wait")
+        world.ObjectReference.PlaceAtMe(self.SummonFXPoint, self.SummonFX, 1, false, false) -- the pex drops the animation call
     end
 
     local function spawn_finish(self, results, i)
-        rt.static("Debug", "Trace", "atronach forge: spawning result")
-        local newRef = self.CreatePoint:PlaceAtMe(results:GetAt(i), 1, false, false)
+        world.Debug.Trace("atronach forge: spawning result")
+        local newRef = world.ObjectReference.PlaceAtMe(self.CreatePoint, world.FormList.GetAt(results, i), 1, false, false)
         if self.LastSummonedObject then
             local last = rt.cast(self.LastSummonedObject, "actor")
-            if last:IsDead() then
-                self.LastSummonedObject:RemoveAllItems(self.DropBox, false, true)
-                self.LastSummonedObject:Disable(false)
-                self.LastSummonedObject:Delete()
+            if world.Actor.IsDead(last) then
+                world.ObjectReference.RemoveAllItems(self.LastSummonedObject, self.DropBox, false, true)
+                world.ObjectReference.Disable(self.LastSummonedObject, false)
+                world.ObjectReference.Delete(self.LastSummonedObject)
             end
         end
         self.LastSummonedObject = newRef
         local newActor = rt.cast(newRef, "actor")
-        if newActor then newActor:StartCombat(rt.static("Game", "GetPlayer")) end
+        if newActor then world.Actor.StartCombat(newActor, world.Game.GetPlayer()) end
     end
 
     -- Papyrus's ScanForRecipes is a public function of its own, not just OnActivate's helper.

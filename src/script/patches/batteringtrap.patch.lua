@@ -4,6 +4,7 @@
 -- it reset. Now `swing` is the stage of that run, stepped by the events and OnTick. TrapBase owns
 -- the trap's states, so OnTick is on the class and returns at once when no run is under way.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Swing = rt.sequence("Idle", "Windup", "Swinging", "AwaitReset")
@@ -15,7 +16,7 @@ return function(C)
 
 	function C:fireTrap()
 		if self.swing ~= S.Idle then return end -- a run happens once
-		self.WindupSound:Play(self)
+		world.Sound.Play(self.WindupSound, self)
 		self:ResolveLeveledDamage()
 		self.swing = S.Windup
 		self.t = self.initialDelay
@@ -24,21 +25,21 @@ return function(C)
 	local function next_swing(self)
 		if self.finishedPlaying or not self.isLoaded then
 			self.swing = S.Idle
-			self:UnregisterForAnimationEvent(self, "reset")
+			world.Form.UnregisterForAnimationEvent(self, self, "reset")
 			self:GotoState("Reset")
-			self:PlayAnimation("reset") -- nothing followed its wait
+			world.ObjectReference.PlayAnimation(self, "reset") -- nothing followed its wait
 			return
 		end
-		if self.hitBase then self.hitBase:GotoState("CanHit") end
+		if self.hitBase then rt.call(self.hitBase, "GotoState", "CanHit") end
 		self.swing = S.Swinging
-		self:RegisterForAnimationEvent(self, "BackSwing")
-		self:PlayAnimation("Trigger")
+		world.Form.RegisterForAnimationEvent(self, self, "BackSwing")
+		world.ObjectReference.PlayAnimation(self, "Trigger")
 	end
 
 	function C:OnTick()
 		if self.swing == S.Idle then return end
 		if self.swing == S.Windup and self.t <= 0 then
-			self:RegisterForAnimationEvent(self, "reset")
+			world.Form.RegisterForAnimationEvent(self, self, "reset")
 			if self.fireOnlyOnce then self.trapDisarmed = true end
 			next_swing(self)
 		elseif self.swing == S.AwaitReset and (self.resetEventRecieved or not self.isLoaded) then
@@ -52,7 +53,7 @@ return function(C)
 	function C:OnAnimationEvent(akSource, asEventName)
 		converted_event(self, akSource, asEventName)
 		if self.swing == S.Swinging and akSource == self and asEventName == "BackSwing" then
-			if self.hitBase then self.hitBase:GotoState("CannotHit") end
+			if self.hitBase then rt.call(self.hitBase, "GotoState", "CannotHit") end
 			self.swing = S.AwaitReset
 			self:OnTick()
 		end

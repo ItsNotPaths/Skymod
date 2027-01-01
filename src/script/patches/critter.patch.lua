@@ -11,31 +11,32 @@
 -- the polls always pass at once and are gone. The Translate* and WarpTo* functions waited only
 -- through PlaceLandingMarker / PlaceDummyMarker and need no change.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Kick = rt.state(C, "KickOffOnStart")
 
 	function Kick:OnUpdate()
 		self:GotoState("")
-		self.landingMarker = self:PlaceAtMe(self.LandingMarkerForm)
-		self.dummyMarker = self:PlaceAtMe(self.LandingMarkerForm)
+		self.landingMarker = world.ObjectReference.PlaceAtMe(self, self.LandingMarkerForm)
+		self.dummyMarker = world.ObjectReference.PlaceAtMe(self, self.LandingMarkerForm)
 		self:OnStart()
-		self:Enable()
+		world.ObjectReference.Enable(self)
 	end
 
 	function C:PlaceLandingMarker(arTarget, asTargetNode)
 		local m = self.landingMarker
 		if not m then return end
-		if asTargetNode ~= "" then return m:MoveToNode(arTarget, asTargetNode) end
-		local function R(a, b) return rt.static("Utility", "RandomFloat", a, b) end
-		m:SetPosition(arTarget.X + R(-self.fPositionVarianceX, self.fPositionVarianceX),
-			arTarget.Y + R(-self.fPositionVarianceY, self.fPositionVarianceY),
-			arTarget.Z + R(self.fPositionVarianceZMin, self.fPositionVarianceZMax))
-		m:SetAngle(arTarget:GetAngleX() + R(-self.fAngleVarianceX, self.fAngleVarianceX), arTarget:GetAngleY(),
-			arTarget:GetAngleZ() + R(-self.fAngleVarianceZ, self.fAngleVarianceZ))
+		if asTargetNode ~= "" then return world.ObjectReference.MoveToNode(m, arTarget, asTargetNode) end
+		local function R(a, b) return world.Utility.RandomFloat(a, b) end
+		world.ObjectReference.SetPosition(m, world.ObjectReference.GetPositionX(arTarget) + R(-self.fPositionVarianceX, self.fPositionVarianceX),
+			world.ObjectReference.GetPositionY(arTarget) + R(-self.fPositionVarianceY, self.fPositionVarianceY),
+			world.ObjectReference.GetPositionZ(arTarget) + R(self.fPositionVarianceZMin, self.fPositionVarianceZMax))
+		world.ObjectReference.SetAngle(m, world.ObjectReference.GetAngleX(arTarget) + R(-self.fAngleVarianceX, self.fAngleVarianceX), world.ObjectReference.GetAngleY(arTarget),
+			world.ObjectReference.GetAngleZ(arTarget) + R(-self.fAngleVarianceZ, self.fAngleVarianceZ))
 	end
 
 	function C:PlaceDummyMarker(arTarget, asTargetNode)
-		if self.dummyMarker then self.dummyMarker:MoveToNode(arTarget, asTargetNode) end
+		if self.dummyMarker then world.ObjectReference.MoveToNode(self.dummyMarker, arTarget, asTargetNode) end
 	end
 end

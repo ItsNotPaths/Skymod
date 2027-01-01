@@ -5,6 +5,7 @@
 -- for the callee's stage to return to Idle before finishing (fragment_8 is untouched: its tail
 -- is free, so the patched movePlayerToEarth already does the right thing for it).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.05)
@@ -13,15 +14,15 @@ return function(C)
 
 	function C:Fragment_2()
 		if self.earthOwed then return end
-		rt.cast(self, "da09script"):MovePlayerToEarth()
+		rt.call(rt.cast(self, "da09script"), "MovePlayerToEarth")
 		self.earthOwed = true
 	end
 
 	function C:Fragment_1()
 		if self.skyOwed then return end
-		self.Alias_Gem:UnregisterForUpdateGameTime()
-		rt.static("Game", "GetPlayer"):RemoveItem(self.Alias_Gem:GetReference())
-		rt.cast(self, "da09script"):MovePlayerToSky()
+		world.Alias.UnregisterForUpdateGameTime(self.Alias_Gem)
+		world.ObjectReference.RemoveItem(world.Game.GetPlayer(), world.ReferenceAlias.GetReference(self.Alias_Gem))
+		rt.call(rt.cast(self, "da09script"), "MovePlayerToSky")
 		self.skyOwed = true
 	end
 
@@ -29,14 +30,14 @@ return function(C)
 		local kmyQuest = rt.cast(self, "da09script")
 		if self.earthOwed and kmyQuest.fall == kmyQuest.class.Fall.Idle then
 			self.earthOwed = false
-			self:SetObjectiveCompleted(15)
-			self:SetObjectiveDisplayed(20)
-			kmyQuest.DA09SkyPlaneCollision:enable()
+			world.Quest.SetObjectiveCompleted(self, 15)
+			world.Quest.SetObjectiveDisplayed(self, 20)
+			world.ObjectReference.Enable(kmyQuest.DA09SkyPlaneCollision)
 		end
 		if self.skyOwed and kmyQuest.sky == kmyQuest.class.Sky.Idle then
 			self.skyOwed = false
-			kmyQuest.DungeonBlockerToggle:disable()
-			kmyQuest.DA09SkyScene:Start()
+			world.ObjectReference.Disable(kmyQuest.DungeonBlockerToggle)
+			world.Scene.Start(kmyQuest.DA09SkyScene)
 		end
 	end
 end

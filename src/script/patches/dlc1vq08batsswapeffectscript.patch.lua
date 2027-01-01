@@ -4,6 +4,7 @@
 -- and deleted them 0.25 s later; OnEffectFinish cleared the flag 2 s after the reform. Now OnTick
 -- paces both: `bats` is the flight, `stop_t` the 2 s before the flag clears.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Bats = rt.sequence("Idle", "Following", "Returning")
@@ -19,15 +20,15 @@ return function(C)
 	local function clear(self) self.MyBatsFXObjectRef, self.MyBatsFXObjectRef2 = nil, nil end
 
 	local function blend(actor)
-		actor:SetSubGraphFloatVariable("fdampRate", 0.02)
-		actor:SetSubGraphFloatVariable("ftoggleBlend", 0.0)
+		world.Actor.SetSubGraphFloatVariable(actor, "fdampRate", 0.02)
+		world.Actor.SetSubGraphFloatVariable(actor, "ftoggleBlend", 0.0)
 	end
 
 	function C:OnEffectFinish(akTarget, akCaster)
-		self.OldHarkon:SetGhost(false)
-		self.NewHarkon:SetGhost(false)
+		world.Actor.SetGhost(self.OldHarkon, false)
+		world.Actor.SetGhost(self.NewHarkon, false)
 		blend(self.NewHarkon)
-		rt.cast(self.DLC1VQ08HarkonAlias, "DLC1dunHarkonBatTeleport"):BatsAllDone()
+		rt.call(rt.cast(self.DLC1VQ08HarkonAlias, "DLC1dunHarkonBatTeleport"), "BatsAllDone")
 		blend(self.OldHarkon)
 		if not self.bBatsAreGoCheck then return end
 		if not self.bAnimDidHappen then
@@ -36,8 +37,8 @@ return function(C)
 			for _, name in ipairs({ "OldHarkon", "NewHarkon" }) do
 				local harkon = self[name]
 				if harkon then
-					self.DLC1VampireBatsReformFXS:Play(harkon, 0.2)
-					self.DLC1VampireBatsReformBATSFXS:Play(harkon, 0.2)
+					world.EffectShader.Play(self.DLC1VampireBatsReformFXS, harkon, 0.2)
+					world.EffectShader.Play(self.DLC1VampireBatsReformBATSFXS, harkon, 0.2)
 				end
 			end
 		end
@@ -57,18 +58,18 @@ return function(C)
 				if self.bats_sw < 0.2 then return end
 				self.bats_sw = self.bats_sw - 0.2
 				for _, p in ipairs(pairs_of(self)) do
-					p[1]:TranslateToRef(p[2], p[2]:GetDistance(p[1]) + self.fTranslationSpeed, 1)
+					rt.call(p[1], "TranslateToRef", p[2], world.ObjectReference.GetDistance(p[2], p[1]) + self.fTranslationSpeed, 1)
 				end
 				return
 			end
-			for _, p in ipairs(pairs_of(self)) do p[1]:TranslateToRef(p[2], self.fTranslationSpeed, 1) end
+			for _, p in ipairs(pairs_of(self)) do rt.call(p[1], "TranslateToRef", p[2], self.fTranslationSpeed, 1) end
 			self.bats = B.Returning
 			self.bats_sw = 0.0
 		elseif self.bats == B.Returning and self.bats_sw >= 0.25 then
 			self.bats = B.Idle
 			for _, p in ipairs(pairs_of(self)) do
-				p[1]:Disable()
-				p[1]:Delete()
+				world.ObjectReference.Disable(p[1])
+				world.ObjectReference.Delete(p[1])
 			end
 			clear(self)
 		end

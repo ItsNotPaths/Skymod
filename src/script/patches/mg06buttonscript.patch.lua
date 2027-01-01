@@ -3,14 +3,15 @@
 -- _Open and a press played an animation and waited for "Done" in Busy. The event now ends Busy;
 -- both end in Opened, whose OnBeginState picks up a close asked for meanwhile.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Opened, Busy = rt.state(C, "Opened"), rt.state(C, "Busy")
 
 	local function play(self, anim)
 		self:GotoState("Busy")
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function C:_Open()
@@ -19,7 +20,7 @@ return function(C)
 	end
 
 	function Opened:OnActivate(akActivator)
-		if akActivator == rt.static("Game", "GetPlayer") then play(self, "Trigger01") end
+		if akActivator == world.Game.GetPlayer() then play(self, "Trigger01") end
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)

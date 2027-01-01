@@ -2,6 +2,7 @@
 -- SetOpen waited while the dial was busy, then played Open and waited for "Done". Only SetOpen
 -- makes it busy, so a second call now is dropped; the event finishes the opening.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Busy = rt.state(C, "busy")
@@ -17,8 +18,8 @@ return function(C)
 		self.isAnimating = true
 		if self.isOpen then return opened(self) end
 		self:GotoState("busy")
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation("Open")
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, "Open")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)

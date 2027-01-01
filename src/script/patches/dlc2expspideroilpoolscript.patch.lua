@@ -2,6 +2,7 @@
 -- The oil cloud waited fLifetime, played StopEffect and waited for "End", then removed itself.
 -- Now a timer in the Burning state and the End event do that. OnCellDetach still removes it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.t = rt.timer(0.0)
@@ -18,15 +19,15 @@ return function(C)
 	function Burning:OnTick()
 		if self.t > 0 then return end
 		self:GotoState("Stopping")
-		self:RegisterForAnimationEvent(self, "End")
-		self:PlayAnimation("StopEffect")
+		world.Form.RegisterForAnimationEvent(self, self, "End")
+		world.ObjectReference.PlayAnimation(self, "StopEffect")
 	end
 
 	function Stopping:OnLoad() end
 
 	function Stopping:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= "End" then return end
-		self:DisableNoWait()
-		self:Delete()
+		world.ObjectReference.DisableNoWait(self)
+		world.ObjectReference.Delete(self)
 	end
 end

@@ -3,6 +3,7 @@
 -- it was the last, locked every button and opened the doors 1 s later; a wrong one reset the
 -- lights and fired the next failure. Now "Reset" continues it; `correct` says which press it was.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.correct = rt.bool(false)
@@ -11,64 +12,64 @@ return function(C)
 	local Waiting, Busy, Done = rt.state(C, "waiting"), rt.state(C, "busy"), rt.state(C, "done")
 
 	local function unlight(self, button)
-		if button.myEnableMarker:IsEnabled() then
-			self.myLinkedRef.myFailSound:Play(button.mySoundMarker)
-			button.myEnableMarker:DisableNoWait(1)
+		if rt.call(rt.get(button, "myEnableMarker"), "IsEnabled") then
+			world.Sound.Play(rt.get(self.myLinkedRef, "myFailSound"), rt.get(button, "mySoundMarker"))
+			world.ObjectReference.DisableNoWait(rt.get(button, "myEnableMarker"), 1)
 		end
 	end
 
 	function Waiting:OnActivate(triggerRef)
 		self:GotoState("busy")
 		local control = self.myLinkedRef
-		self.correct = self.buttonNumber - control.numPuzzleButtonsSolved == 1
+		self.correct = self.buttonNumber - rt.get(control, "numPuzzleButtonsSolved") == 1
 		if self.correct then
-			control.numPuzzleButtonsSolved = control.numPuzzleButtonsSolved + 1
-			control.mySuccessSound:Play(self.mySoundMarker)
-			if self.myEnableMarker then self.myEnableMarker:EnableNoWait(1) end
+			rt.set(control, "numPuzzleButtonsSolved", rt.get(control, "numPuzzleButtonsSolved") + 1)
+			world.Sound.Play(rt.get(control, "mySuccessSound"), self.mySoundMarker)
+			if self.myEnableMarker then world.ObjectReference.EnableNoWait(self.myEnableMarker, 1) end
 		else
-			control.puzzleSolved = false
-			control.numPuzzleButtonsSolved = 0
+			rt.set(control, "puzzleSolved", false)
+			rt.set(control, "numPuzzleButtonsSolved", 0)
 			for i = 1, 3 do unlight(self, self["myButton0" .. i]) end
 		end
-		self:RegisterForAnimationEvent(self, "Reset")
-		self:PlayAnimation("Pull")
+		world.Form.RegisterForAnimationEvent(self, self, "Reset")
+		world.ObjectReference.PlayAnimation(self, "Pull")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= "Reset" then return end
 		local control = self.myLinkedRef
 		if self.correct then
-			if control.numPuzzleButtonsSolved == control.numOfPuzzleButtons then
+			if rt.get(control, "numPuzzleButtonsSolved") == rt.get(control, "numOfPuzzleButtons") then
 				self:GotoState("done")
-				for i = 1, 3 do self["myButton0" .. i]:GotoState("done") end
-				control.puzzleSolved = true
-				control.myLightMarker:EnableNoWait(1)
-				control.mySuccessSound:Play(control.mySoundMarker01)
+				for i = 1, 3 do rt.call(self["myButton0" .. i], "GotoState", "done") end
+				rt.set(control, "puzzleSolved", true)
+				world.ObjectReference.EnableNoWait(rt.get(control, "myLightMarker"), 1)
+				world.Sound.Play(rt.get(control, "mySuccessSound"), rt.get(control, "mySoundMarker01"))
 				self.doors = 1.0
 			end
 		else
 			local light = self.myEnableMarker
-			if light and light:IsEnabled() then
-				control.myFailSound:Play(self.mySoundMarker)
-				light:DisableNoWait(1)
+			if light and rt.call(light, "IsEnabled") then
+				world.Sound.Play(rt.get(control, "myFailSound"), self.mySoundMarker)
+				world.ObjectReference.DisableNoWait(light, 1)
 			else
-				control.myFailSoundNoLight:Play(self.mySoundMarker)
+				world.Sound.Play(rt.get(control, "myFailSoundNoLight"), self.mySoundMarker)
 			end
-			local n = control.refActOnFailureCounter
+			local n = rt.get(control, "refActOnFailureCounter")
 			if n <= 3 then
-				control["refActOnFailure0" .. (n + 1)]:Activate(control)
-				control.refActOnFailureCounter = n + 1
+				world.ObjectReference.Activate(rt.get(control, "refActOnFailure0" .. (n + 1)), control)
+				rt.set(control, "refActOnFailureCounter", n + 1)
 			end
 		end
-		if not control.puzzleSolved then self:GotoState("waiting") end
+		if not rt.get(control, "puzzleSolved") then self:GotoState("waiting") end
 	end
 
 	function Done:OnTick()
 		if self.doors == nil or self.doors > 0 then return end
 		self.doors = nil
 		local control = self.myLinkedRef
-		control.myDoor01:SetOpen(true)
-		control.myDoor02:SetOpen(true)
-		control.myMusicMarker:Enable()
+		rt.call(rt.get(control, "myDoor01"), "SetOpen", true)
+		rt.call(rt.get(control, "myDoor02"), "SetOpen", true)
+		world.ObjectReference.Enable(rt.get(control, "myMusicMarker"))
 	end
 end

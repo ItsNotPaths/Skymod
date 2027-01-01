@@ -3,6 +3,7 @@
 -- and waited 10 (nothing followed the last wait). Now a stage plus one timer that the class's
 -- existing OnTick (from the transpiled OnLoad wait) drives.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local S = rt.sequence("Idle", "Delaying", "Placed", "Disabled")
@@ -21,11 +22,11 @@ return function(C)
 		split_tick(self)
 		if self.dyingStage == S.Idle or self.dyingT > 0 then return end
 		if self.dyingStage == S.Delaying then
-			self:PlaceAtMe(self.dlc1frozenfalmerexplosion)
+			world.ObjectReference.PlaceAtMe(self, self.dlc1frozenfalmerexplosion)
 			self.dyingStage = S.Placed
 			self.dyingT = 0.001
 		elseif self.dyingStage == S.Placed then
-			self:Disable()
+			world.ObjectReference.Disable(self)
 			self.dyingStage = S.Disabled
 			self.dyingT = 10
 		end

@@ -2,6 +2,7 @@
 -- Mercer's death waited for TG08BQuestScript.VampLock, then 0.5 s after the shockwave it raised
 -- the water. The run is `f36`, stepped by OnTick next to the split fragment's tick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.F36 = rt.sequence("Idle", "Locking", "Shockwave")
@@ -15,7 +16,7 @@ return function(C)
 	function C:Fragment_36()
 		if self.f36 ~= F.Idle then return end
 		self.f36 = F.Locking
-		kmyQuest(self):VampLock()
+		rt.call(kmyQuest(self), "VampLock")
 		self:OnTick()
 	end
 
@@ -25,14 +26,14 @@ return function(C)
 			if q.locking then return end
 			self.f36 = F.Shockwave
 			self.f36_t = 0.5
-			self:SetObjectiveCompleted(40, true)
-			self:SetObjectiveDisplayed(45, true)
-			local ref = self.Alias_MercerAlias:GetReference()
-			if ref then ref:PlaceAtMe(q.TG08BShockwaveExplosion) end
+			world.Quest.SetObjectiveCompleted(self, 40, true)
+			world.Quest.SetObjectiveDisplayed(self, 45, true)
+			local ref = world.ReferenceAlias.GetReference(self.Alias_MercerAlias)
+			if ref then world.ObjectReference.PlaceAtMe(ref, q.TG08BShockwaveExplosion) end
 		elseif self.f36 == F.Shockwave and self.f36_t <= 0 then
 			self.f36 = F.Idle
-			q.pTG08BRisingWaterRef:Activate(q.pTG08BRisingWaterRef)
-			q.pTG08BFloodScene01:Start()
+			world.ObjectReference.Activate(q.pTG08BRisingWaterRef, q.pTG08BRisingWaterRef)
+			world.Scene.Start(q.pTG08BFloodScene01)
 			q.pTG08BBrynjolfIsCharmed = false
 		end
 	end

@@ -2,6 +2,7 @@
 -- OnDying: shaders on, [alpha 0 after fDelayAlpha], the ash pile after fDelay, the end after
 -- fDelayEnd. Now OnTick in Dissolving walks the steps on one stopwatch.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Alpha", "Pile", "End")
@@ -13,8 +14,8 @@ return function(C)
 
 	function C:OnDying(Killer)
 		if self.step ~= S.Idle then return end
-		self.DLC2AshSpawnDisintegrateFXS:Play(self.Victim, self.ShaderDuration)
-		self.DLC2AshSpawnDisintegrateFXS02:Play(self.Victim, self.ShaderDuration)
+		world.EffectShader.Play(self.DLC2AshSpawnDisintegrateFXS, self.Victim, self.ShaderDuration)
+		world.EffectShader.Play(self.DLC2AshSpawnDisintegrateFXS02, self.Victim, self.ShaderDuration)
 		self.step = self.bSetAlphaToZeroEarly and S.Alpha or S.Pile
 		self.sw = 0.0
 		self:GotoState("Dissolving")
@@ -25,20 +26,20 @@ return function(C)
 		if self.step == S.Alpha and self.sw >= self.fDelayAlpha then
 			self.sw = self.sw - self.fDelayAlpha
 			self.step = S.Pile
-			v:SetAlpha(0.0, true)
+			world.Actor.SetAlpha(v, 0.0, true)
 		end
 		if self.step == S.Pile and self.sw >= self.fDelay then
 			self.sw = self.sw - self.fDelay
 			self.step = S.End
-			v:AttachAshPile(self.DLC2AshSpawnAshPile)
+			world.Actor.AttachAshPile(v, self.DLC2AshSpawnAshPile)
 		end
 		if self.step == S.End and self.sw >= self.fDelayEnd then
 			self.step = S.Idle
 			if self.DLC2AshSpawnDisintegrateFXS then
-				self.DLC2AshSpawnDisintegrateFXS:Stop(v)
-				self.DLC2AshSpawnDisintegrateFXS02:Stop(v)
+				world.EffectShader.Stop(self.DLC2AshSpawnDisintegrateFXS, v)
+				world.EffectShader.Stop(self.DLC2AshSpawnDisintegrateFXS02, v)
 			end
-			v:SetCriticalStage(v.CritStage_DisintegrateEnd)
+			world.Actor.SetCriticalStage(v, rt.get(v, "CritStage_DisintegrateEnd"))
 			self:GotoState("")
 		end
 	end

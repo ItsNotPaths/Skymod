@@ -3,6 +3,7 @@
 -- the swap, 0.2 s, then the quest's Spell2Cast moved on. Now OnTick in Changing does the swap and
 -- the count; `form_was` is the Spell2Cast this cast started from.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Flash", "Settle")
@@ -14,19 +15,19 @@ return function(C)
 	local Changing = rt.state(C, "Changing")
 
 	local function quest(self) return rt.cast(self.MGRAppBrelyna01, "MGRAppBrelyna01QuestScript") end
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	-- the creature on screen now: the player at 0, else Creature1..3
-	local function current(self, n) return n == 0 and player() or self["Creature" .. n]:GetReference() end
+	local function current(self, n) return n == 0 and player() or world.ReferenceAlias.GetReference(self["Creature" .. n]) end
 
 	function C:OnEffectStart(akTarget, akCaster)
 		if self.step ~= S.Idle then return end
 		local q = quest(self)
 		local n = q.Spell2Cast
 		if n < 0 or n > 3 then return end
-		if n == 0 then q.SavedRace = player():GetRace() end
+		if n == 0 then q.SavedRace = world.Actor.GetRace(player()) end
 		local ref = current(self, n)
-		if ref then ref:PlaceAtMe(self.SummonTargetFXActivator, 1) end
+		if ref then world.ObjectReference.PlaceAtMe(ref, self.SummonTargetFXActivator, 1) end
 		self.form_was = n
 		self.step = S.Flash
 		self.step_t = 0.3
@@ -40,12 +41,12 @@ return function(C)
 		local n = self.form_was
 		if self.step == S.Flash then
 			local ref = current(self, n)
-			if n == 0 then player():SetAlpha(0) elseif ref then ref:Disable() end
+			if n == 0 then world.Actor.SetAlpha(player(), 0) elseif ref then world.ObjectReference.Disable(ref) end
 			if n == 3 then
-				if ref then player():MoveTo(ref) end
-				player():SetAlpha(1)
+				if ref then world.ObjectReference.MoveTo(player(), ref) end
+				world.Actor.SetAlpha(player(), 1)
 			elseif ref then
-				self["Creature" .. (n + 1)]:ForceRefTo(ref:PlaceAtMe(self[next_creature[n + 1]], 1))
+				world.ReferenceAlias.ForceRefTo(self["Creature" .. (n + 1)], world.ObjectReference.PlaceAtMe(ref, self[next_creature[n + 1]], 1))
 			end
 			self.step = S.Settle
 			self.step_t = self.step_t + 0.2

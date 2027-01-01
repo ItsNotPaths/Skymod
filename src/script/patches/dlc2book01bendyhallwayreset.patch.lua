@@ -3,6 +3,7 @@
 -- after the other (each waited for its animation), then re-armed the hall triggers. Now `reset`
 -- steps that in OnTick: the delay, then each hall while its default animation plays.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Reset = rt.sequence("Idle", "Delay", "Hall1", "Hall2")
@@ -25,22 +26,22 @@ return function(C)
 	local function start(self)
 		self.ExtendingHall001, self.ExtendingHall002 = hall(self, 1), hall(self, 2)
 		self.rearm = false
-		if self.DLC2Book01ResetHalls:GetValue() == 1 then
+		if world.GlobalVariable.GetValue(self.DLC2Book01ResetHalls) == 1 then
 			self.BendyHall = self.DLC2Book01AHall001
-			if self.DLC2Book01TakenBookInPartA:GetValue() == 1 then
-				self.BendyHall:GoToStartingPosition()
-				self.DLC2Book01AHall002:Disable()
-				self.DLC2Book01AHall002Cap:Disable()
-				self.DLC2MQ06HallStaticEnableParent:Enable()
-				self.DLC2Book01ResetHalls:SetValue(0)
+			if world.GlobalVariable.GetValue(self.DLC2Book01TakenBookInPartA) == 1 then
+				rt.call(self.BendyHall, "GoToStartingPosition")
+				world.ObjectReference.Disable(self.DLC2Book01AHall002)
+				world.ObjectReference.Disable(self.DLC2Book01AHall002Cap)
+				world.ObjectReference.Enable(self.DLC2MQ06HallStaticEnableParent)
+				world.GlobalVariable.SetValue(self.DLC2Book01ResetHalls, 0)
 				return false
 			end
-			self.BendyHall:GoToStartingPosition()
-			if self.ExtendingHall001 then self.ExtendingHall001.IsOpen = true end
-			if self.ExtendingHall002 then self.ExtendingHall002.IsOpen = true end
+			rt.call(self.BendyHall, "GoToStartingPosition")
+			if self.ExtendingHall001 then rt.set(self.ExtendingHall001, "IsOpen", true) end
+			if self.ExtendingHall002 then rt.set(self.ExtendingHall002, "IsOpen", true) end
 			self.rearm = true
 		end
-		if self.ExtendingHall001 then self.ExtendingHall001:SetDefaultState() end
+		if self.ExtendingHall001 then rt.call(self.ExtendingHall001, "SetDefaultState") end
 		return true
 	end
 
@@ -55,20 +56,20 @@ return function(C)
 		end
 		if self.reset == S.Hall1 then
 			if self.ExtendingHall001 and self.ExtendingHall001.hall ~= "" then return end
-			if self.ExtendingHall002 then self.ExtendingHall002:SetDefaultState() end
+			if self.ExtendingHall002 then rt.call(self.ExtendingHall002, "SetDefaultState") end
 			self.reset = S.Hall2
 		end
 		if self.ExtendingHall002 and self.ExtendingHall002.hall ~= "" then return end
 		self.reset = S.Idle
 		self:GotoState("")
 		if not self.rearm then return end
-		rt.cast(self.DLC2Book01AHall001Trigger, "DLC2Book01BendyHallwayActivator"):GotoState("Waiting")
+		rt.call(rt.cast(self.DLC2Book01AHall001Trigger, "DLC2Book01BendyHallwayActivator"), "GotoState", "Waiting")
 		for n = 2, 3 do
 			local trigger = self["DLC2Book01AHall00" .. n .. "Trigger"]
-			if trigger then trigger:Enable() end
+			if trigger then world.ObjectReference.Enable(trigger) end
 			local ref = rt.cast(trigger, "defaultActivateSelf")
-			if ref then ref:GotoState("Waiting") end
+			if ref then rt.call(ref, "GotoState", "Waiting") end
 		end
-		self.DLC2Book01ResetHalls:SetValue(0)
+		world.GlobalVariable.SetValue(self.DLC2Book01ResetHalls, 0)
 	end
 end

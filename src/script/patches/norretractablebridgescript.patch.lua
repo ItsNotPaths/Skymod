@@ -3,14 +3,15 @@
 -- The bridge went busy, moved and waited for trans02 or trans01. The event now sets isOpen and the
 -- rest state.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Lowered, Raised, Busy = rt.state(C, "LoweredPosition"), rt.state(C, "RaisedPosition"), rt.state(C, "busy")
 
 	local function move(self, anim, done)
 		self:GotoState("busy")
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Lowered:OnActivate(triggerRef) move(self, "lower", "trans02") end

@@ -3,6 +3,7 @@
 -- Both endings put Karthwasten's garrison back in the war and stopped the quest once setOwner's
 -- reset was done. The stop now waits for CWScript's resettingGarrisons.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.stopOwed = rt.bool(false)
@@ -11,17 +12,17 @@ return function(C)
 
 	local function side_with(self, rank)
 		if self.stopOwed then return end
-		local player = rt.static("Game", "GetPlayer")
-		local actor = self.Alias_Ainethach:GetActorRef()
-		if actor then actor:SetRelationshipRank(player, rank) end
-		actor = self.Alias_Lash:GetActorRef()
-		if actor then actor:SetRelationshipRank(player, rank) end
-		actor = self.Alias_Ragnar:GetActorRef()
-		if actor then actor:SetRelationshipRank(player, rank) end
-		self:CompleteAllObjectives()
+		local player = world.Game.GetPlayer()
+		local actor = world.ReferenceAlias.GetReference(self.Alias_Ainethach)
+		if actor then world.Actor.SetRelationshipRank(actor, player, rank) end
+		actor = world.ReferenceAlias.GetReference(self.Alias_Lash)
+		if actor then world.Actor.SetRelationshipRank(actor, player, rank) end
+		actor = world.ReferenceAlias.GetReference(self.Alias_Ragnar)
+		if actor then world.Actor.SetRelationshipRank(actor, player, rank) end
+		world.Quest.CompleteAllObjectives(self)
 		self.stopOwed = true
 		self:GotoState("Waiting")
-		self.CWQuest:AddGarrisonBackToWar(self.KarthwastenLocation, 0, false)
+		rt.call(self.CWQuest, "AddGarrisonBackToWar", self.KarthwastenLocation, 0, false)
 		self:OnTick()
 	end
 
@@ -32,6 +33,6 @@ return function(C)
 		if self.CWQuest.resettingGarrisons then return end
 		self.stopOwed = false
 		self:GotoState("")
-		self:Stop()
+		world.Quest.Stop(self)
 	end
 end

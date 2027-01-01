@@ -3,6 +3,7 @@
 -- The lever went busy, moved and waited for its end event. The event now sets the new position;
 -- the two event names say which one.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Pulled, Pushed, Busy = rt.state(C, "pulledPosition"), rt.state(C, "pushedPosition"), rt.state(C, "busy")
@@ -10,8 +11,8 @@ return function(C)
 	local function move(self, pull, anim, done)
 		self:GotoState("busy")
 		self.isInPullPosition = pull
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Pulled:OnActivate(triggerRef) move(self, false, "FullPush", "FullPushedUp") end

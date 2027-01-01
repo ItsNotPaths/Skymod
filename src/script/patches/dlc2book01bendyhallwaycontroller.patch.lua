@@ -5,6 +5,7 @@
 -- event. Now the event ends the bend; `going_to` is the position it ends at, and a bend asked for
 -- meanwhile is kept in `want` (the latest wins) and starts when this one ends.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local ANIM = { [0] = { "Reset", "done" }, [1] = { "Right", "doneRight" }, [2] = { "Left", "doneLeft" } } -- by position
 
@@ -28,8 +29,8 @@ return function(C)
 			return end_run(self)
 		end
 		self.going_to, self.back_from = pos, back_from
-		self:RegisterForAnimationEvent(self, a[2])
-		self:PlayAnimation(a[1])
+		world.Form.RegisterForAnimationEvent(self, self, a[2])
+		world.ObjectReference.PlayAnimation(self, a[1])
 	end
 
 	function C:bend(myBend)

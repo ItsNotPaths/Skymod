@@ -6,9 +6,10 @@
 -- raised once, shook the camera, and held blind. Three stage fields (one per function) plus one
 -- stopwatch for the animation part and one for the outer steps.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(msg) rt.static("Debug", "Trace", "ReadingTrigger " .. msg) end
-local function player() return rt.static("Game", "GetPlayer") end
+local function trace(msg) world.Debug.Trace("ReadingTrigger " .. msg) end
+local function player() return world.Game.GetPlayer() end
 
 local Anim = rt.sequence("Idle", "Raising", "Gap", "Rest")
 local Read = rt.sequence("Idle", "Part1", "Pause1", "Part2", "Pause2", "Part3", "Pause3", "Vision", "White", "Clearing")
@@ -36,20 +37,20 @@ return function(C)
 	local function raised(self)
 		local pa, stepper = player(), self.readscrollstepper
 		if stepper == 0 then
-			self.fxreadelderscrolleffect:Play(pa, 8.1, nil)
+			world.VisualEffect.Play(self.fxreadelderscrolleffect, pa, 8.1, nil)
 			self:playSound(1)
 			self.anim = Anim.Idle
 			return
 		end
 		if stepper == 1 then
-			self.soundinstance3 = self.qstdlc01elderscrollread2d:Play(pa)
-			self.soundinstance4 = self.qstdlc01elderscrollread2dlpm:Play(pa)
+			self.soundinstance3 = world.Sound.Play(self.qstdlc01elderscrollread2d, pa)
+			self.soundinstance4 = world.Sound.Play(self.qstdlc01elderscrollread2dlpm, pa)
 			local final = self.qstdlc01elderscrollfinalread2dlpm
-			if final then self.soundinstance5 = final:Play(pa) end
-			self.fxreadelderscrolleffect:Play(pa, 8.1, nil)
-			self.dlc1readelderscrollblankeffect:Play(pa, -1.0, nil)
+			if final then self.soundinstance5 = world.Sound.Play(final, pa) end
+			world.VisualEffect.Play(self.fxreadelderscrolleffect, pa, 8.1, nil)
+			world.VisualEffect.Play(self.dlc1readelderscrollblankeffect, pa, -1.0, nil)
 		else
-			self.qstdlc01elderscrollreadb2d:Play(pa)
+			world.Sound.Play(self.qstdlc01elderscrollreadb2d, pa)
 		end
 		self.anim = Anim.Gap
 		self.animClock = 0.0
@@ -58,9 +59,9 @@ return function(C)
 	function C:PlayReadAnimation()
 		local pa = player()
 		trace("part, stepper " .. self.readscrollstepper)
-		if pa:GetSitState() ~= 0 then return raised(self) end
-		pa:EquipItem(self.elderscrollhandattacharmor, false, true)
-		pa:PlayIdle(self.idlereadelderscroll)
+		if world.Actor.GetSitState(pa) ~= 0 then return raised(self) end
+		world.Actor.EquipItem(pa, self.elderscrollhandattacharmor, false, true)
+		world.Actor.PlayIdle(pa, self.idlereadelderscroll)
 		self.anim = Anim.Raising
 		self.animClock = 0.0
 	end
@@ -75,13 +76,13 @@ return function(C)
 			if t < gap then return end
 			local effect = ({ [1] = "dlc1readelderscrollpartbeffect", [2] = "dlc1readelderscrollpartceffect",
 				[3] = "dlc1readelderscrollpartaeffect" })[self.readscrollstepper]
-			self[effect]:Play(pa, -1.0, nil)
+			world.VisualEffect.Play(self[effect], pa, -1.0, nil)
 			self.anim = Anim.Rest
 			self.animClock = t - gap
 		elseif self.anim == Anim.Rest then
 			local rest = self.readsteptimer - gap_of(self.readscrollstepper)
 			if t < rest then return end
-			pa:RemoveItem(self.elderscrollhandattacharmor, 1, true, nil)
+			world.ObjectReference.RemoveItem(pa, self.elderscrollhandattacharmor, 1, true, nil)
 			self.readscrollstepper = (self.readscrollstepper + 1) % 4
 			self.anim = Anim.Idle
 		end
@@ -119,30 +120,30 @@ return function(C)
 		elseif name == "Pause3" then
 			if not waited(self, self.readsteptimer) then return end
 			enter(self, "read", Read, "Vision")
-			self.qstdlc01elderscrollread2dheavy:Play(pa)
-			self.dlc1readelderscrolleffect:Play(pa, -1.0, nil)
+			world.Sound.Play(self.qstdlc01elderscrollread2dheavy, pa)
+			world.VisualEffect.Play(self.dlc1readelderscrolleffect, pa, -1.0, nil)
 		elseif name == "Vision" then
 			if not waited(self, 15.0) then return end
 			enter(self, "read", Read, "White")
-			rt.static("Game", "ShakeController", 0.5, 0.5, 1.5)
-			self.fadetowhiteholdimod:ApplyCrossFade(1.0)
+			world.Game.ShakeController(0.5, 0.5, 1.5)
+			world.ImageSpaceModifier.ApplyCrossFade(self.fadetowhiteholdimod, 1.0)
 		elseif name == "White" then
 			if not waited(self, 1.0) then return end
 			enter(self, "read", Read, "Clearing")
 			for _, fx in ipairs({ "dlc1readelderscrollpartaeffect", "dlc1readelderscrollpartbeffect",
 				"dlc1readelderscrollpartceffect", "dlc1readelderscrolleffect", "dlc1readelderscrollblankeffect",
 				"fxreadelderscrolleffect" }) do
-				self[fx]:Stop(pa)
+				world.VisualEffect.Stop(self[fx], pa)
 			end
-			rt.static("Sound", "StopInstance", self.soundinstance4)
-			rt.static("Sound", "StopInstance", self.soundinstance5)
+			world.Sound.StopInstance(self.soundinstance4)
+			world.Sound.StopInstance(self.soundinstance5)
 		elseif name == "Clearing" then
 			if not waited(self, 3.0) then return end
 			self.read = Read.Idle
 			trace("read done")
-			rt.static("ImageSpaceModifier", "RemoveCrossFade", 5.0)
+			world.ImageSpaceModifier.RemoveCrossFade(5.0)
 			self:ReturnFromReading(false, true)
-			self.dlc1vq06:SetStage(70)
+			world.Quest.SetCurrentStageID(self.dlc1vq06, 70)
 		end
 	end
 
@@ -161,9 +162,9 @@ return function(C)
 		elseif name == "Shaking" then
 			if not waited(self, 0.5) then return end
 			enter(self, "blind", Blind, "Blind")
-			rt.static("Game", "ShakeCamera", nil, 0.5, 1.5)
-			self.fxreadelderscrolleffect:Play(player(), 8.1, nil)
-			self.fxreadscrollsblindimod:Apply(1.0)
+			world.Game.ShakeCamera(nil, 0.5, 1.5)
+			world.VisualEffect.Play(self.fxreadelderscrolleffect, player(), 8.1, nil)
+			world.ImageSpaceModifier.Apply(self.fxreadscrollsblindimod, 1.0)
 		elseif name == "Blind" then
 			if not waited(self, 4.9) then return end
 			self.blind = Blind.Idle

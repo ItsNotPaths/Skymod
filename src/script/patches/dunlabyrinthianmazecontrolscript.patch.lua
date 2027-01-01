@@ -4,6 +4,7 @@
 -- dremora's death. A named stage plus one timer walks the steps in OnTick; a step that sets no
 -- wait lets the next one run in the same tick, as Papyrus runs on without a Wait.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local S = rt.sequence("Idle", "PortalOn", "AwaitPlayer", "AwaitHurt", "DremoraOut", "PlayerOut",
 	"Reinforce", "Atronach1", "Atronach2", "AwaitDeath", "Done")
@@ -11,16 +12,16 @@ local S = rt.sequence("Idle", "PortalOn", "AwaitPlayer", "AwaitHurt", "DremoraOu
 local steps = {}
 
 steps[S.PortalOn] = function(self)
-	self.myPortal:PlayAnimation("playAnim02")
-	self.dremora = self.dremoraPoint:PlaceAtMe(self.lvlDremoraMelee)
+	world.ObjectReference.PlayAnimation(self.myPortal, "playAnim02")
+	self.dremora = world.ObjectReference.PlaceAtMe(self.dremoraPoint, self.lvlDremoraMelee)
 	if not self.dremora then return S.Done end
-	self.dremora:AddItem(self.dunLabyrinthianMazeCircletReward, 1)
-	self.dremora:EquipItem(self.dunLabyrinthianMazeCircletReward, true)
+	world.ObjectReference.AddItem(self.dremora, self.dunLabyrinthianMazeCircletReward, 1)
+	world.Actor.EquipItem(self.dremora, self.dunLabyrinthianMazeCircletReward, true)
 	return S.AwaitPlayer
 end
 
 steps[S.AwaitPlayer] = function(self)
-	if rt.static("Game", "GetPlayer"):GetDistance(self.summonPoint) > 256 then
+	if world.ObjectReference.GetDistance(world.Game.GetPlayer(), self.summonPoint) > 256 then
 		self.solveT = 2.0
 		return nil
 	end
@@ -28,51 +29,51 @@ steps[S.AwaitPlayer] = function(self)
 end
 
 steps[S.AwaitHurt] = function(self)
-	if self.dremora:GetActorValuePercentage("Health") > 0.75 then
+	if world.Actor.GetActorValuePercentage(self.dremora, "Health") > 0.75 then
 		self.solveT = 1.0
 		return nil
 	end
-	self.myPortal:Disable()
-	self.dremora:PlaceAtMe(self.summonTargetFXActivator)
+	world.ObjectReference.Disable(self.myPortal)
+	world.ObjectReference.PlaceAtMe(self.dremora, self.summonTargetFXActivator)
 	self.solveT = 0.33
 	return S.DremoraOut
 end
 
 steps[S.DremoraOut] = function(self)
-	self.dremora:MoveTo(self.reappearDremoraPoint)
-	rt.static("Game", "GetPlayer"):PlaceAtMe(self.summonTargetFXActivator)
+	world.ObjectReference.MoveTo(self.dremora, self.reappearDremoraPoint)
+	world.ObjectReference.PlaceAtMe(world.Game.GetPlayer(), self.summonTargetFXActivator)
 	self.solveT = 0.33
 	return S.PlayerOut
 end
 
 steps[S.PlayerOut] = function(self)
-	rt.static("Game", "GetPlayer"):MoveTo(self.reappearPlayerPoint)
-	self.reappearPlayerPoint:PlaceAtMe(self.summonTargetFXActivator)
-	self.reappearDremoraPoint:PlaceAtMe(self.summonTargetFXActivator)
+	world.ObjectReference.MoveTo(world.Game.GetPlayer(), self.reappearPlayerPoint)
+	world.ObjectReference.PlaceAtMe(self.reappearPlayerPoint, self.summonTargetFXActivator)
+	world.ObjectReference.PlaceAtMe(self.reappearDremoraPoint, self.summonTargetFXActivator)
 	self.solveT = 1.75
 	return S.Reinforce
 end
 
 steps[S.Reinforce] = function(self)
-	self.atronach01SummonPoint:PlaceAtMe(self.summonTargetFXActivator)
+	world.ObjectReference.PlaceAtMe(self.atronach01SummonPoint, self.summonTargetFXActivator)
 	self.solveT = 0.33
 	return S.Atronach1
 end
 
 steps[S.Atronach1] = function(self)
-	self.atronach01SummonPoint:PlaceAtMe(self.lvlAtronachAny)
-	self.atronach02SummonPoint:PlaceAtMe(self.summonTargetFXActivator)
+	world.ObjectReference.PlaceAtMe(self.atronach01SummonPoint, self.lvlAtronachAny)
+	world.ObjectReference.PlaceAtMe(self.atronach02SummonPoint, self.summonTargetFXActivator)
 	self.solveT = 0.33
 	return S.Atronach2
 end
 
 steps[S.Atronach2] = function(self)
-	self.atronach02SummonPoint:PlaceAtMe(self.lvlAtronachAny)
+	world.ObjectReference.PlaceAtMe(self.atronach02SummonPoint, self.lvlAtronachAny)
 	return S.AwaitDeath
 end
 
 steps[S.AwaitDeath] = function(self)
-	if not self.dremora:IsDead() then
+	if not world.Actor.IsDead(self.dremora) then
 		self.solveT = 1.0
 		return nil
 	end
@@ -86,7 +87,7 @@ return function(C)
 
 	function C:solveMaze()
 		if self.solve ~= S.Idle then return end -- checkMaze's hasSolved already guards this
-		self.myPortal:Enable()
+		world.ObjectReference.Enable(self.myPortal)
 		self.solve, self.solveT = S.PortalOn, 0.1
 	end
 

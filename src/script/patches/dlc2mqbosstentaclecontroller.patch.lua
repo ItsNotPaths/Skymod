@@ -5,6 +5,7 @@
 -- Now OnTick walks the same chain(s) on a timer; atkChainIdx is 0 for the single-target attack
 -- and 1..6 while sweeping, so both share one tick function.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local function full_start(self, i) return self["DLC2MQBossTentacleChainStart00" .. i] end
 
@@ -19,9 +20,9 @@ local function tick_attack(self)
 		self.atkNext = full_start(self, self.atkChainIdx)
 	end
 	-- the targeted attack activates links as the controller; the sweep lets each link activate itself
-	self.atkNext:Activate(self.atkChainIdx == 0 and self or self.atkNext)
+	world.ObjectReference.Activate(self.atkNext, self.atkChainIdx == 0 and self or self.atkNext)
 	self.atkT = self.atkT + self.attackTimer
-	self.atkNext = self.atkNext:GetLinkedRef()
+	self.atkNext = world.ObjectReference.GetLinkedRef(self.atkNext)
 end
 
 return function(C)

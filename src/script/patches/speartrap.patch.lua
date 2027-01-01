@@ -4,6 +4,7 @@
 -- shot. The trap's states belong to TrapBase (they take activations during a run), so the run
 -- lives at class level; a detach mid-shot ends the run, and the attach fires again as before.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Fire = rt.sequence("Idle", "Windup", "Shooting")
@@ -17,23 +18,23 @@ return function(C)
 		self.firing = F.Idle
 		if not self.isLoaded then return end
 		self.isFiring = false
-		if self.hitBase then self.hitBase:GotoState("CannotHit") end
+		if self.hitBase then rt.call(self.hitBase, "GotoState", "CannotHit") end
 		self:GotoState("Reset")
 	end
 
 	local function shoot(self)
 		if self.finishedPlaying or not self.isLoaded then return finish(self) end
 		self.firing = F.Shooting
-		self:RegisterForAnimationEvent(self, self.fireEvent)
-		self:PlayAnimation(self.fireAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.fireEvent)
+		world.ObjectReference.PlayAnimation(self, self.fireAnim)
 	end
 
 	function C:fireTrap()
 		if self.firing ~= F.Idle then return end
 		self.isFiring = true
 		self:ResolveLeveledDamage()
-		if self.hitBase then self.hitBase:GotoState("CanHit") end
-		if self.WindupSound then self.WindupSound:Play(self) end
+		if self.hitBase then rt.call(self.hitBase, "GotoState", "CanHit") end
+		if self.WindupSound then world.Sound.Play(self.WindupSound, self) end
 		self.firing = F.Windup
 		self.windup = self.initialDelay
 		self:OnTick()

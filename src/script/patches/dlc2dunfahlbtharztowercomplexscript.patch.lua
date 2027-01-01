@@ -6,6 +6,7 @@
 -- already dropped by the state. `mb` carries the one wait; `Floor1`/`Floor2` are read back after
 -- it since nothing else changes them meanwhile.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local MB = rt.sequence("Idle", "Waiting")
 
@@ -19,21 +20,21 @@ return function(C)
 			self.dlc2dunfahlbtharzcomplextowermarkere, self.dlc2dunfahlbtharzcomplextowermarkerw
 		if self.Floor1 then
 			if self.Floor2 then
-				N:Disable(false) S:Enable(false) E:Enable(false) W:Disable(false)
+				world.ObjectReference.Disable(N, false) world.ObjectReference.Enable(S, false) world.ObjectReference.Enable(E, false) world.ObjectReference.Disable(W, false)
 			else
-				N:Enable(false) S:Disable(false) E:Disable(false) W:Enable(false)
+				world.ObjectReference.Enable(N, false) world.ObjectReference.Disable(S, false) world.ObjectReference.Disable(E, false) world.ObjectReference.Enable(W, false)
 			end
 		else
 			if self.Floor2 then
-				N:Enable(false) S:Disable(false) E:Enable(false) W:Disable(false)
+				world.ObjectReference.Enable(N, false) world.ObjectReference.Disable(S, false) world.ObjectReference.Enable(E, false) world.ObjectReference.Disable(W, false)
 			else
-				N:Disable(false) S:Enable(false) E:Disable(false) W:Enable(false)
+				world.ObjectReference.Disable(N, false) world.ObjectReference.Enable(S, false) world.ObjectReference.Disable(E, false) world.ObjectReference.Enable(W, false)
 			end
 		end
 	end
 	local function stop_and_wait(self)
 		markers_and_stop(self)
-		rt.static("Sound", "StopInstance", self.soundinstanceid)
+		world.Sound.StopInstance(self.soundinstanceid)
 		self.mb = MB.Idle
 		self:GotoState("waiting")
 	end
@@ -44,23 +45,23 @@ return function(C)
 		self:doEffects()
 		if floorNumber == 1 then
 			self.Floor1 = not self.Floor1
-			if self:GetLinkedRef(self.linkcustom04) then self:EnableLinkChain(self.linkcustom04) end
+			if world.ObjectReference.GetLinkedRef(self, self.linkcustom04) then self:EnableLinkChain(self.linkcustom04) end
 			if self.Floor1 then
-				if self:GetLinkedRef(self.linkcustom01) then self:EnableLinkChain(self.linkcustom01) end
-				if self:GetLinkedRef() then self:GetLinkedRef():PlayAnimation("Forward") end
+				if world.ObjectReference.GetLinkedRef(self, self.linkcustom01) then self:EnableLinkChain(self.linkcustom01) end
+				if world.ObjectReference.GetLinkedRef(self) then world.ObjectReference.PlayAnimation(world.ObjectReference.GetLinkedRef(self), "Forward") end
 			else
-				if self:GetLinkedRef(self.linkcustom02) then self:EnableLinkChain(self.linkcustom02) end
-				if self:GetLinkedRef() then self:GetLinkedRef():PlayAnimation("Backward") end
+				if world.ObjectReference.GetLinkedRef(self, self.linkcustom02) then self:EnableLinkChain(self.linkcustom02) end
+				if world.ObjectReference.GetLinkedRef(self) then world.ObjectReference.PlayAnimation(world.ObjectReference.GetLinkedRef(self), "Backward") end
 			end
 			self.mb, self.mbT = MB.Waiting, self.waittimer
 			return
 		end
 		if self.Floor2 then
 			self.Floor2 = false
-			if self:GetLinkedRef(self.traplink) then self:GetLinkedRef(self.traplink):PlayAnimation("Backward") end
+			if world.ObjectReference.GetLinkedRef(self, self.traplink) then world.ObjectReference.PlayAnimation(world.ObjectReference.GetLinkedRef(self, self.traplink), "Backward") end
 		else
 			self.Floor2 = true
-			if self:GetLinkedRef(self.traplink) then self:GetLinkedRef(self.traplink):PlayAnimation("Forward") end
+			if world.ObjectReference.GetLinkedRef(self, self.traplink) then world.ObjectReference.PlayAnimation(world.ObjectReference.GetLinkedRef(self, self.traplink), "Forward") end
 		end
 		stop_and_wait(self)
 	end
@@ -77,14 +78,14 @@ return function(C)
 	function Busy:OnTick()
 		if self.mb ~= MB.Waiting or self.mbT > 0 then return end
 		if self.objrotatingstonepillarrelease then
-			self.objrotatingstonepillarrelease:Play(self:GetLinkedRef(self.linkcustom03))
+			world.Sound.Play(self.objrotatingstonepillarrelease, world.ObjectReference.GetLinkedRef(self, self.linkcustom03))
 		end
 		if self.Floor1 then
-			if self:GetLinkedRef(self.linkcustom02) then self:DisableLinkChain(self.linkcustom02, false) end
+			if world.ObjectReference.GetLinkedRef(self, self.linkcustom02) then self:DisableLinkChain(self.linkcustom02, false) end
 		else
-			if self:GetLinkedRef(self.linkcustom01) then self:DisableLinkChain(self.linkcustom01, false) end
+			if world.ObjectReference.GetLinkedRef(self, self.linkcustom01) then self:DisableLinkChain(self.linkcustom01, false) end
 		end
-		if self:GetLinkedRef(self.linkcustom04) then self:DisableLinkChain(self.linkcustom04, false) end
+		if world.ObjectReference.GetLinkedRef(self, self.linkcustom04) then self:DisableLinkChain(self.linkcustom04, false) end
 		stop_and_wait(self)
 	end
 end

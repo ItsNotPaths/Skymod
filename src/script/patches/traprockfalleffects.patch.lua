@@ -2,6 +2,7 @@
 -- The canned dust played anim01 and waited for animEndEvent with nothing after the wait; the state
 -- stays DoNothing either way. Now it only plays.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Waiting = rt.state(C, "waiting")
@@ -9,11 +10,11 @@ return function(C)
 	function Waiting:OnActivate(triggerRef)
 		self:GotoState("DoNothing")
 		self.objSelf = rt.cast(self, "ObjectReference")
-		self.rockfallSound:Play(self.objSelf)
-		rt.static("Game", "ShakeCamera", nil, 1.0)
-		rt.static("Game", "ShakeController", self.ControllerShakeL, self.ControllerShakeR, self.ControllerShakeDuration)
+		world.Sound.Play(self.rockfallSound, self.objSelf)
+		world.Game.ShakeCamera(nil, 1.0)
+		world.Game.ShakeController(self.ControllerShakeL, self.ControllerShakeR, self.ControllerShakeDuration)
 		if self.cannedHallwayDust then
-			self:PlayAnimation(self.anim01)
+			world.ObjectReference.PlayAnimation(self, self.anim01)
 		else
 			self:placeAllThings()
 		end

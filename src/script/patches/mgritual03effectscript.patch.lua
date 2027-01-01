@@ -5,6 +5,7 @@
 -- is now a pending value settled once the summon's timer clears (busy calls are dropped, not run
 -- twice, so a dropped call also drops its flag write).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.summonT = rt.timer_off()
@@ -12,19 +13,19 @@ return function(C)
 
 	function C:DremoraSummon()
 		if self.summonT ~= nil then return end -- a second call while one runs is dropped
-		self.MGRitualSummonMarker:PlaceAtMe(self.SummonTargetFXActivator, 1)
+		world.ObjectReference.PlaceAtMe(self.MGRitualSummonMarker, self.SummonTargetFXActivator, 1)
 		self.summonT = 0.33
 	end
 
 	function C:OnTick()
 		if self.summonT == nil or self.summonT > 0 then return end
 		self.summonT = nil
-		local dremora = self.MGRitualSummonMarker:PlaceAtMe(self.MGRDremoraSummon, 1)
-		self.DremoraAlias:ForceRefTo(dremora)
+		local dremora = world.ObjectReference.PlaceAtMe(self.MGRitualSummonMarker, self.MGRDremoraSummon, 1)
+		world.ReferenceAlias.ForceRefTo(self.DremoraAlias, dremora)
 		local quest = rt.cast(self.MGRitual03, "mgritual03questscript")
 		if quest.DremoraFlag >= 6 then
-			local actor = self.DremoraAlias:GetActorReference()
-			if actor then actor:SetGhost() end
+			local actor = world.ReferenceAlias.GetReference(self.DremoraAlias)
+			if actor then world.Actor.SetGhost(actor) end
 		end
 		if self.pendingFlag ~= 0 then
 			quest.DremoraFlag = self.pendingFlag

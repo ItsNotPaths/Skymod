@@ -7,6 +7,7 @@
 -- BoatRideFadeOut event, fade out, 2 s of FinishBoatRide, then up to 3 s for the boat to load.
 -- Now `sail` is the step, `sail_t` its clock, and the player's event ends the ride.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Sail = rt.sequence("Idle", "Talking", "FadingOut", "RideFadingIn", "Riding", "RideEnding",
@@ -19,45 +20,45 @@ return function(C)
 	C.__vars.TickRate = rt.float(0.1)
 	local split_tick = C.__fn.ontick
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 	local function go(self, step, t)
 		self.sail = step
 		self.sail_t = t or 0.0
 	end
 
-	function C:FadeOut() self.FadeToBlack:Apply() end
-	function C:FadeIn() self.HoldBlack:PopTo(self.FadeFromBlack) end
+	function C:FadeOut() world.ImageSpaceModifier.Apply(self.FadeToBlack) end
+	function C:FadeIn() world.ImageSpaceModifier.PopTo(self.HoldBlack, self.FadeFromBlack) end
 
 	function C:SetSail(akSpeaker, iCostFlag)
 		if self.sail ~= S.Idle then return end
 		self.speaker, self.cost = akSpeaker, iCostFlag or 1
-		rt.static("Game", "DisablePlayerControls", true, true, true, true, true, true, true, true)
-		player():StopCombatAlarm()
+		world.Game.DisablePlayerControls(true, true, true, true, true, true, true, true)
+		world.Actor.StopCombatAlarm(player())
 		go(self, S.Talking)
 		self:OnTick()
 	end
 
 	function C:FirstTimeTravel()
 		self.RidingTheBoat = true
-		rt.static("Game", "ForceFirstPerson")
-		self.DLC2RRASGjalundAlias:TryToMoveTo(self.GjalundOutOfSightMarker)
-		for i = 1, rt.alen(self.DisableList) do self.DisableList[i]:DisableNoWait() end
-		self.BoatNavmeshCutter:Enable()
-		rt.static("Game", "FastTravel", self.BoatRideTarget)
+		world.Game.ForceFirstPerson()
+		rt.call(self.DLC2RRASGjalundAlias, "TryToMoveTo", self.GjalundOutOfSightMarker)
+		for i = 1, rt.alen(self.DisableList) do world.ObjectReference.DisableNoWait(self.DisableList[i]) end
+		world.ObjectReference.Enable(self.BoatNavmeshCutter)
+		world.Game.FastTravel(self.BoatRideTarget)
 		self:StowFollowers()
-		player():PlayIdle(self.BoatRideAnim)
-		self.ArrivalMusic:Add()
+		world.Actor.PlayIdle(player(), self.BoatRideAnim)
+		world.MusicType.Add(self.ArrivalMusic)
 		self:FadeIn()
 		go(self, S.RideFadingIn, 3.0)
 	end
 
 	local function pay(self)
 		local price = (self.cost == 1 and self.DLC2CostToSail) or (self.cost == 2 and self.DLC2CostToSailx2)
-		if price then player():RemoveItem(self.pGold001, price:GetValueInt()) end
+		if price then world.ObjectReference.RemoveItem(player(), self.pGold001, rt.call(price, "GetValueInt")) end
 	end
 
 	local function arrive(self)
-		rt.static("Game", "EnablePlayerControls")
+		world.Game.EnablePlayerControls()
 		self:FadeIn()
 		go(self, S.FadingIn, 3.0)
 	end
@@ -66,41 +67,41 @@ return function(C)
 		local s = self.sail
 		if s == S.Idle or self.sail_t > 0 then return end
 		if s == S.Talking then
-			if self.speaker:IsInDialogueWithPlayer() then return end
+			if world.ObjectReference.IsInDialogueWithPlayer(self.speaker) then return end
 			self:FadeOut()
 			go(self, S.FadingOut, 2.1)
 		elseif s == S.FadingOut then
-			self.FadeToBlack:PopTo(self.HoldBlack)
+			world.ImageSpaceModifier.PopTo(self.FadeToBlack, self.HoldBlack)
 			pay(self)
-			if player():GetWorldSpace() == self.DLC2SolstheimWorld then
-				rt.static("Game", "FastTravel", self.pDLC2RRWindhelmLandingMarker)
+			if world.ObjectReference.GetWorldSpace(player()) == self.DLC2SolstheimWorld then
+				world.Game.FastTravel(self.pDLC2RRWindhelmLandingMarker)
 				arrive(self)
 			elseif self.FirstTimeToSolstheim then
 				self.FirstTimeToSolstheim = false
 				self:FirstTimeTravel()
 			else
-				rt.static("Game", "FastTravel", self.pDLC2RRSolstheimLandingMarker)
+				world.Game.FastTravel(self.pDLC2RRSolstheimLandingMarker)
 				arrive(self)
 			end
 		elseif s == S.RideFadingIn then
-			self.FadeFromBlack:Remove()
+			world.ImageSpaceModifier.Remove(self.FadeFromBlack)
 			go(self, S.Riding, 7.0)
 		elseif s == S.Riding then
 			self.GjalundShouldTalk = true
-			self:RegisterForAnimationEvent(player(), "BoatRideFadeOut")
+			world.Form.RegisterForAnimationEvent(self, player(), "BoatRideFadeOut")
 			go(self, S.RideEnding)
 		elseif s == S.RideFadingOut then
-			self.FadeToBlack:PopTo(self.HoldBlack)
-			player():PlayIdle(self.IdleStop)
+			world.ImageSpaceModifier.PopTo(self.FadeToBlack, self.HoldBlack)
+			world.Actor.PlayIdle(player(), self.IdleStop)
 			self:FinishBoatRide()
 			go(self, S.Disembarking, 2.0)
 		elseif s == S.Disembarking then
 			self.RidingTheBoat = false
 			go(self, S.BoatLoading, 3.0)
 		elseif s == S.FadingIn then
-			self.FadeFromBlack:Remove()
+			world.ImageSpaceModifier.Remove(self.FadeFromBlack)
 			go(self, S.Idle)
-			rt.static("Game", "RequestAutoSave")
+			world.Game.RequestAutoSave()
 		end
 	end
 
@@ -113,7 +114,7 @@ return function(C)
 	function C:OnTick()
 		split_tick(self)
 		-- the boat wait ends when it loads or after 3 s, so it is checked before the clock guard
-		if self.sail == S.BoatLoading and (self.RavenRockBoat:Is3DLoaded() or self.sail_t <= 0) then arrive(self) end
+		if self.sail == S.BoatLoading and (world.ObjectReference.Is3DLoaded(self.RavenRockBoat) or self.sail_t <= 0) then arrive(self) end
 		sail_tick(self)
 	end
 end

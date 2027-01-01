@@ -8,11 +8,12 @@
 -- after another; DoubleCheckActors (later attaches) re-settles whichever are still alive. Both are
 -- synthetic states (this script has none of its own) used only to gate the tick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local SLOTS = 10
 local function suffix(i) return string.format("%02d", i) end
 local function creatureAt(self, i) return rt.cast(self["CreatureToSpawn" .. suffix(i)], "actor") end
-local function linkAt(self, i) return self:GetLinkedRef(self["LinkCustom" .. suffix(i)]) end
+local function linkAt(self, i) return world.ObjectReference.GetLinkedRef(self, self["LinkCustom" .. suffix(i)]) end
 
 return function(C)
 	-- SpawnActor / TryToSpawnActors / ReleaseToHavok / OnActivate (unit 26)
@@ -27,11 +28,11 @@ return function(C)
 	local function afterSpawns(self)
 		self:GotoState("")
 		self.spawn = Spawn.Idle
-		self:BlockActivation(false) -- ReleaseToHavok's tail
+		world.ObjectReference.BlockActivation(self, false) -- ReleaseToHavok's tail
 		if self.activator then      -- OnActivate's tail
-			self:Enable()
-			self:BlockActivation(false)
-			self.activator:AddItem(self)
+			world.ObjectReference.Enable(self)
+			world.ObjectReference.BlockActivation(self, false)
+			world.ObjectReference.AddItem(self.activator, self)
 			self.activator = nil
 		end
 	end
@@ -41,8 +42,8 @@ return function(C)
 			if linkAt(self, i) then
 				self.spawnSlot = i
 				local c = creatureAt(self, i)
-				c:EnableNoWait()
-				c:SetAlpha(0)
+				world.ObjectReference.EnableNoWait(c)
+				world.Actor.SetAlpha(c, 0)
 				self.spawn = Spawn.Appearing
 				self.spawnWait = 0.25
 				return
@@ -56,16 +57,16 @@ return function(C)
 		local i = self.spawnSlot
 		if self.spawn == Spawn.Appearing then
 			local akLink, c = linkAt(self, i), creatureAt(self, i)
-			c:EnableAI(true)
-			c:MoveTo(akLink)
-			if akLink then akLink:DamageObject(1000) end
-			if self.DLC1BFIceFormFXS then self.DLC1BFIceFormFXS:Play(c) end
-			c:SetActorValue("Aggression", 2)
-			c:StartCombat(rt.static("Game", "GetPlayer"))
-			c:SetGhost(false)
-			c:SetAlpha(1)
+			world.Actor.EnableAI(c, true)
+			world.ObjectReference.MoveTo(c, akLink)
+			if akLink then world.ObjectReference.DamageObject(akLink, 1000) end
+			if self.DLC1BFIceFormFXS then world.EffectShader.Play(self.DLC1BFIceFormFXS, c) end
+			world.Actor.SetActorValue(c, "Aggression", 2)
+			world.Actor.StartCombat(c, world.Game.GetPlayer())
+			world.Actor.SetGhost(c, false)
+			world.Actor.SetAlpha(c, 1)
 			self.spawn = Spawn.Settling
-			self.spawnWait = self.spawnWait + rt.static("Utility", "RandomFloat", 0.0, 1.0)
+			self.spawnWait = self.spawnWait + world.Utility.RandomFloat(0.0, 1.0)
 		else
 			spawnFrom(self, i + 1)
 		end
@@ -78,11 +79,11 @@ return function(C)
 	end
 
 	function C:ReleaseToHavok()
-		if self:GetLinkedRef() then self:GetLinkedRef():Disable() end
+		if world.ObjectReference.GetLinkedRef(self) then world.ObjectReference.Disable(world.ObjectReference.GetLinkedRef(self)) end
 		self.beensimmed = true
-		if self:Is3DLoaded() then
-			self:SetMotionType(self.Motion_Dynamic, true)
-			self:ApplyHavokImpulse(0.0, 0.0, 1.0, 5.0)
+		if world.ObjectReference.Is3DLoaded(self) then
+			world.ObjectReference.SetMotionType(self, self.Motion_Dynamic, true)
+			world.ObjectReference.ApplyHavokImpulse(self, 0.0, 0.0, 1.0, 5.0)
 		end
 		self:TryToSpawnActors() -- the rest runs in afterSpawns
 	end
@@ -90,15 +91,15 @@ return function(C)
 	function C:OnActivate(triggerRef)
 		-- also drops a second activation while spawning, or while a double-check pass is still running
 		if self.beensimmed or self.checkStage.name ~= "Idle" then return end
-		self:Disable()
-		if self:GetLinkedRef() then
+		world.ObjectReference.Disable(self)
+		if world.ObjectReference.GetLinkedRef(self) then
 			self.activator = triggerRef
 			self:ReleaseToHavok()
 			return
 		end
-		self:Enable()
-		self:BlockActivation(false)
-		triggerRef:AddItem(self)
+		world.ObjectReference.Enable(self)
+		world.ObjectReference.BlockActivation(self, false)
+		world.ObjectReference.AddItem(triggerRef, self)
 	end
 
 	-- DoubleCheckActors / TryToDoubleCheckActors (unit 25)
@@ -111,10 +112,10 @@ return function(C)
 	local function checkFrom(self, from)
 		for i = from, SLOTS do
 			local c = creatureAt(self, i)
-			if c ~= nil and not c:IsDead() then
+			if c ~= nil and not world.Actor.IsDead(c) then
 				self.checkSlot = i
-				c:SetActorValue("Aggression", 0)
-				c:EnableAI(true)
+				world.Actor.SetActorValue(c, "Aggression", 0)
+				world.Actor.EnableAI(c, true)
 				self.checkStage = Check.WaitEnable
 				self.checkT = 0.15
 				return
@@ -129,16 +130,16 @@ return function(C)
 		local i = self.checkSlot
 		local c = creatureAt(self, i)
 		if self.checkStage == Check.WaitEnable then
-			c:SetAlpha(0)
-			c:MoveTo(linkAt(self, i))
+			world.Actor.SetAlpha(c, 0)
+			world.ObjectReference.MoveTo(c, linkAt(self, i))
 			self.checkStage = Check.WaitAlpha
 			self.checkT = 0.15
 			return
 		end
 		if self.checkStage == Check.WaitAlpha then
-			c:EnableAI(false)
-			if self.DLC1BFIceFormFXS then self.DLC1BFIceFormFXS:Stop(c) end
-			c:SetActorValue("Aggression", 0)
+			world.Actor.EnableAI(c, false)
+			if self.DLC1BFIceFormFXS then world.EffectShader.Stop(self.DLC1BFIceFormFXS, c) end
+			world.Actor.SetActorValue(c, "Aggression", 0)
 			checkFrom(self, i + 1)
 		end
 	end

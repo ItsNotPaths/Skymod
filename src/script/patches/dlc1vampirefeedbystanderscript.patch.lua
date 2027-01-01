@@ -6,6 +6,7 @@
 -- CheckBystandersSendAlarmAndStopQuest starts the scan and waits for the fact instead of the call
 -- returning.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Scan = rt.sequence("Idle", "Checking", "Done")
 local Alarm = rt.sequence("Idle", "AwaitingScan")
@@ -31,9 +32,9 @@ return function(C)
 
 	local function tick_scan(self)
 		if self.scanT > 0 then return end
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		if self.scanWaiting then
-			if player:IsDetectedBy(self.scanActor) then
+			if world.Actor.IsDetectedBy(player, self.scanActor) then
 				self.scan, self.scanCares = Scan.Done, true
 				return
 			end
@@ -45,22 +46,22 @@ return function(C)
 			return
 		end
 		local bystander = rt.aget(self.bystanderaliasarray, self.scanIdx)
-		local actor = bystander and bystander:GetActorReference()
+		local actor = bystander and world.ReferenceAlias.GetReference(bystander)
 		if not actor then
 			self.scan, self.scanCares = Scan.Done, false
 			return
 		end
 		self.scanActor = actor
-		player:IsDetectedBy(actor) -- the discarded priming check
+		world.Actor.IsDetectedBy(player, actor) -- the discarded priming check
 		self.scanT, self.scanWaiting = 0.25, true
 	end
 
 	function C:CheckBystandersSendAlarmAndStopQuest()
 		if self.alarm ~= Alarm.Idle then return end -- a run happens once
-		local now = rt.static("Utility", "GetCurrentGameTime")
-		local duration = now - self.dlc1vampirefeedstarttime:GetValue()
-		self.durationRT = (duration / (24 * 60 * 60)) * self.timescale:GetValue()
-		self.victimRef = self.victim:GetActorReference()
+		local now = world.Utility.GetCurrentGameTime()
+		local duration = now - world.GlobalVariable.GetValue(self.dlc1vampirefeedstarttime)
+		self.durationRT = (duration / (24 * 60 * 60)) * world.GlobalVariable.GetValue(self.timescale)
+		self.victimRef = world.ReferenceAlias.GetReference(self.victim)
 		self:CheckBystanders()
 		self.alarm = Alarm.AwaitingScan
 	end
@@ -69,10 +70,10 @@ return function(C)
 		if self.scan == Scan.Checking then tick_scan(self) end
 		if self.alarm == Alarm.AwaitingScan and self.scan == Scan.Done then
 			if self.scanCares and self.durationRT <= 30 then
-				local faction = self.victimRef and self.victimRef:GetCrimeFaction()
-				if faction then faction:SendAssaultAlarm() end
+				local faction = self.victimRef and world.Actor.GetCrimeFaction(self.victimRef)
+				if faction then world.Faction.SendAssaultAlarm(faction) end
 			end
-			self:Stop()
+			world.Quest.Stop(self)
 			self.alarm, self.scan = Alarm.Idle, Scan.Idle
 		end
 	end

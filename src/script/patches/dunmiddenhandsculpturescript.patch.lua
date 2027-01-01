@@ -6,6 +6,7 @@
 -- state steps those; the skulls are fields. Activating with the ring item asked which name it was;
 -- the event now asks, and OnTick reads the pick, frees the matching finger, and checks the hand.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 -- button index -> the finger it names, and the questscript flag it frees
 local NAMES = {
@@ -42,25 +43,25 @@ return function(C)
 
 	local function checkSolved(self)
 		local q = self.questscript
-		if q.BalwenFreed and q.TreoyFreed and q.KatarinaFreed and q.PithiFreed then self:solved() end
+		if rt.get(q, "BalwenFreed") and rt.get(q, "TreoyFreed") and rt.get(q, "KatarinaFreed") and rt.get(q, "PithiFreed") then self:solved() end
 	end
 
 	function C:OnActivate(actronaut)
 		if self.asking then return end -- a call while it waits is dropped
-		if rt.static("Game", "GetPlayer"):GetItemCount(self.myRingItem) < 1 then return checkSolved(self) end
+		if world.ObjectReference.GetItemCount(world.Game.GetPlayer(), self.myRingItem) < 1 then return checkSolved(self) end
 		self.asking = true
-		if self.dunMiddenNamesMenuMSG then self.dunMiddenNamesMenuMSG:Show() end
+		if self.dunMiddenNamesMenuMSG then world.Message.Show(self.dunMiddenNamesMenuMSG) end
 	end
 
 	function C:OnTick()
 		if not self.asking then return end
 		local menu = self.dunMiddenNamesMenuMSG
-		local i = menu and menu:Answer() or 4
-		if i < 0 then return menu:Show() end
+		local i = menu and world.Message.Answer(menu) or 4
+		if i < 0 then return world.Message.Show(menu) end
 		self.asking = false
 		local pick = i ~= 4 and NAMES[i]
 		if pick and self.fingerNumber == pick.finger then
-			self.questscript[pick.flag] = true
+			rt.set(self.questscript, pick.flag, true)
 			self:solveMe()
 		end
 		checkSolved(self)
@@ -68,55 +69,55 @@ return function(C)
 
 	function C:solved()
 		if self.step ~= S.Idle then return end
-		if self.myRing then self.myRing:Disable() end
-		if self.otherRingA then self.otherRingA:Disable() end
-		if self.otherRingB then self.otherRingB:Disable() end
-		if self.otherRingC then self.otherRingC:Disable() end
-		if self.relic then self.relic:PlayAnimation("close") end
+		if self.myRing then world.ObjectReference.Disable(self.myRing) end
+		if self.otherRingA then world.ObjectReference.Disable(self.otherRingA) end
+		if self.otherRingB then world.ObjectReference.Disable(self.otherRingB) end
+		if self.otherRingC then world.ObjectReference.Disable(self.otherRingC) end
+		if self.relic then world.ObjectReference.PlayAnimation(self.relic, "close") end
 		self.step = S.Closing
 		self:GotoState("Solving")
 	end
 
 	function Solving:OnTick()
 		if self.step == S.Closing then
-			if self.relic and self.relic:IsAnimRunning("close") then return end
-			local portal = self.palmMarker and self.palmMarker:PlaceAtMe(self.summonTargetFXActivator)
-			if portal then portal:SetScale(0.2) end
+			if self.relic and world.ObjectReference.IsAnimRunning(self.relic, "close") then return end
+			local portal = self.palmMarker and world.ObjectReference.PlaceAtMe(self.palmMarker, self.summonTargetFXActivator)
+			if portal then world.ObjectReference.SetScale(portal, 0.2) end
 			self.step = S.Portal
 			self.t = 0.33
 		elseif self.t > 0 then
 			return
 		elseif self.step == S.Portal then
 			local palm = self.palmMarker
-			for i = 1, 4 do self["skull" .. i] = palm and palm:PlaceAtMe(self.BoneHumanSkullStatic) end
+			for i = 1, 4 do self["skull" .. i] = palm and world.ObjectReference.PlaceAtMe(palm, self.BoneHumanSkullStatic) end
 			local a = self.skull1
 			each_skull(self, function(skull, spec)
-				if self.GhostFXShader then self.GhostFXShader:Play(skull) end
-				if a then skull:TranslateTo(a.x + spec.x, a.y + spec.y, a.z, self:fr(), self:fr(), spec.circle, 15.0) end
+				if self.GhostFXShader then world.EffectShader.Play(self.GhostFXShader, skull) end
+				if a then world.ObjectReference.TranslateTo(skull, world.ObjectReference.GetPositionX(a) + spec.x, world.ObjectReference.GetPositionY(a) + spec.y, world.ObjectReference.GetPositionZ(a), self:fr(), self:fr(), spec.circle, 15.0) end
 			end)
 			self.step = S.Circling
 			self.t = self.t + 3.25
 		elseif self.step == S.Circling then
 			local a = self.skull1
 			each_skull(self, function(skull, spec)
-				if a then skull:TranslateTo(a.x, a.y, a.z + 96.0, self:fr(), self:fr(), spec.rise, 25.0) end
+				if a then world.ObjectReference.TranslateTo(skull, world.ObjectReference.GetPositionX(a), world.ObjectReference.GetPositionY(a), world.ObjectReference.GetPositionZ(a) + 96.0, self:fr(), self:fr(), spec.rise, 25.0) end
 			end)
 			self.step = S.Rising
 			self.t = self.t + 2.0
 		elseif self.step == S.Rising then
 			local m = self.summonMarker
-			if m then each_skull(self, function(skull) skull:TranslateTo(m.x, m.y, m.z, 0, 0, 0, 750.0) end) end
+			if m then each_skull(self, function(skull) world.ObjectReference.TranslateTo(skull, world.ObjectReference.GetPositionX(m), world.ObjectReference.GetPositionY(m), world.ObjectReference.GetPositionZ(m), 0, 0, 0, 750.0) end) end
 			self.step = S.Flying
 			self.t = self.t + 0.5
 		elseif self.step == S.Flying then
-			each_skull(self, function(skull) skull:Disable() end)
-			if self.summonMarker then self.summonMarker:PlaceAtMe(self.summonTargetFXActivator) end
+			each_skull(self, function(skull) world.ObjectReference.Disable(skull) end)
+			if self.summonMarker then world.ObjectReference.PlaceAtMe(self.summonMarker, self.summonTargetFXActivator) end
 			self.step = S.Summoned
 			self.t = self.t + 0.33
 		elseif self.step == S.Summoned then
 			self.step = S.Idle
 			self:GotoState("")
-			if self.dunMidden01QST then self.dunMidden01QST:SetStage(75) end
+			if self.dunMidden01QST then world.Quest.SetCurrentStageID(self.dunMidden01QST, 75) end
 		end
 	end
 end

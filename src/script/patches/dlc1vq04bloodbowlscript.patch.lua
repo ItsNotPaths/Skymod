@@ -3,6 +3,7 @@
 -- waiting for the bowl's Trigger0N animation. Now OnTick in Busy polls that animation;
 -- `placing` is the ingredient going in (1..3), 0 when none.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local INGREDIENTS = {
 	{ "BoneMealPlaced", "DLC1VQ04IngredBoneMeal" },
@@ -17,14 +18,14 @@ return function(C)
 
 	-- the next ingredient after `from` that the player can put in; false when none is left
 	local function place_next(self, from)
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		for n = from + 1, 3 do
 			local placed, item = INGREDIENTS[n][1], INGREDIENTS[n][2]
-			if not self[placed] and player:GetItemCount(self[item]) > 0 then
+			if not self[placed] and world.ObjectReference.GetItemCount(player, self[item]) > 0 then
 				self[placed] = true
-				player:RemoveItem(self[item], 1)
+				world.ObjectReference.RemoveItem(player, self[item], 1)
 				self.placing = n
-				self.DLC1VQ04BloodBowlFurniture:PlayAnimation("Trigger0" .. n)
+				world.ObjectReference.PlayAnimation(self.DLC1VQ04BloodBowlFurniture, "Trigger0" .. n)
 				return true
 			end
 		end
@@ -34,8 +35,8 @@ return function(C)
 	local function finish(self)
 		self.placing = 0
 		if self.BoneMealPlaced and self.VoidSaltsPlaced and self.SoulGemsPlaced then
-			self.DLC1VQ04:SetStage(self.Stage)
-			self:Disable()
+			world.Quest.SetCurrentStageID(self.DLC1VQ04, self.Stage)
+			world.ObjectReference.Disable(self)
 		end
 		self:GotoState("waiting")
 	end
@@ -46,7 +47,7 @@ return function(C)
 
 	function Busy:OnTick()
 		local n = self.placing
-		if n == 0 or self.DLC1VQ04BloodBowlFurniture:IsAnimRunning("Trigger0" .. n) then return end
+		if n == 0 or world.ObjectReference.IsAnimRunning(self.DLC1VQ04BloodBowlFurniture, "Trigger0" .. n) then return end
 		if not place_next(self, n) then finish(self) end
 	end
 end

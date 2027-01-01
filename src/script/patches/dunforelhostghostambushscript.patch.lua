@@ -4,6 +4,7 @@
 -- calls the parent's (already patched for GhostFlash) tick first, since it never resolves once a
 -- state here defines its own.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.settle_t = rt.timer_off()
@@ -11,8 +12,8 @@ return function(C)
 	local Waiting = rt.state(C, "waiting")
 
 	function Waiting:OnLoad()
-		self:addSpell(self.pghostabilitynew, true)
-		self:addSpell(self.pghostresistsability, true)
+		world.Actor.AddSpell(self, self.pghostabilitynew, true)
+		world.Actor.AddSpell(self, self.pghostresistsability, true)
 		local flash = 0
 		if self.bflicker then
 			self:GhostFlash(1)
@@ -25,8 +26,8 @@ return function(C)
 		parent_tick(self)
 		if self.settle_t == nil or self.settle_t > 0 then return end
 		self.settle_t = nil
-		self:SetAlpha(0, false)
-		self.pghostfxshader:Stop(self)
-		self:setAV("Aggression", 0)
+		world.Actor.SetAlpha(self, 0, false)
+		world.EffectShader.Stop(self.pghostfxshader, self)
+		world.Actor.SetActorValue(self, "Aggression", 0)
 	end
 end

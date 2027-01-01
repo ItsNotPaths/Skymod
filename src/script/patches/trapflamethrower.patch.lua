@@ -3,6 +3,7 @@
 -- if `loop`) clear finishedFiring to go again. It stops once not loaded, or after one pass when
 -- `loop` is false. Now a sequence of two clocked stages, re-armed by a fresh call once idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local FireTrap = rt.sequence("Idle", "Spinup", "Check", "Waiting")
 
@@ -29,7 +30,7 @@ end
 local function finish_fire(self)
     self.concentrationCastLoop = false
     local aa = self.aaSpellToCast
-    if aa == 2 or aa == 5 or aa == 7 then self:InterruptCast() end
+    if aa == 2 or aa == 5 or aa == 7 then world.ObjectReference.InterruptCast(self) end
     if self.isLoaded then
         self.isFiring = false
         self:GotoState("Reset")

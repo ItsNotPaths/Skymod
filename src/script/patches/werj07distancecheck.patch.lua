@@ -5,8 +5,9 @@
 -- one added line, GotoState(""), so the new polling state actually stops on unload; breakloop
 -- alone no longer does, since nothing rereads it as a loop condition.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(self, msg) rt.static("Debug", "Trace", "werj07 " .. tostring(self.form) .. ": " .. msg) end
+local function trace(self, msg) world.Debug.Trace("werj07 " .. tostring(self.form) .. ": " .. msg) end
 
 return function(C)
 	C.__vars.nextCheck = rt.timer(0.0)
@@ -15,7 +16,7 @@ return function(C)
 	function C:OnUnload()
 		self.breakloop = true
 		if self:GetState() == "Switching" then -- Papyrus always started the scene before honouring breakLoop
-			self.ScenetoStart:Start()
+			world.Scene.Start(self.ScenetoStart)
 			trace(self, "unloaded mid-switch, ScenetoStart started")
 		end
 		self:GotoState("")
@@ -33,17 +34,17 @@ return function(C)
 	local Polling = rt.state(C, "Polling")
 	function Polling:OnTick()
 		if self.nextCheck > 0 then return end
-		if self.myQuest:GetStage() >= self.myStage then
+		if world.Quest.GetCurrentStageID(self.myQuest) >= self.myStage then
 			self:GotoState("")
 			trace(self, "stage reached, loop ends")
 			return
 		end
-		local ref = self:GetReference()
-		local d = ref and ref:GetDistance(rt.static("Game", "GetPlayer")) or 0.0
+		local ref = world.ReferenceAlias.GetReference(self)
+		local d = ref and world.ObjectReference.GetDistance(ref, world.Game.GetPlayer()) or 0.0
 		if d <= self.distanceCheck then
 			self.nextCheck = self.nextCheck + 0.1
 			self:GotoState("Switching")
-			self.ScenetoEnd:Stop()
+			world.Scene.Stop(self.ScenetoEnd)
 			trace(self, "near (" .. tostring(d) .. "), ScenetoEnd stopped")
 		else
 			self.nextCheck = self.nextCheck + 2.0
@@ -56,7 +57,7 @@ return function(C)
 		if self.nextCheck > 0 then return end
 		self.nextCheck = self.nextCheck + 2.0
 		self:GotoState("Polling")
-		self.ScenetoStart:Start()
+		world.Scene.Start(self.ScenetoStart)
 		trace(self, "ScenetoStart started")
 	end
 end

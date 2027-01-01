@@ -2,6 +2,7 @@
 -- Fragment_8 reopened and cycled the radiant quests after CompleteStoryQuest returned. That call
 -- now returns at once, so the reopen waits in state "Completing" until C00's `endingStory` is nil.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -12,12 +13,12 @@ return function(C)
 	function C:Fragment_8()
 		if self:GetState() == "Completing" then return end
 		local c00 = central(self)
-		self.C01:SetStage(200)
-		rt.static("Game", "GetPlayer"):ModFactionRank(c00.CompanionsFaction, 1)
-		c00:UnShutup(self.Alias_Questgiver:GetActorReference())
-		self.Alias_Kodlak:TryToEvaluatePackage()
+		world.Quest.SetCurrentStageID(self.C01, 200)
+		world.Actor.ModFactionRank(world.Game.GetPlayer(), c00.CompanionsFaction, 1)
+		rt.call(c00, "UnShutup", world.ReferenceAlias.GetReference(self.Alias_Questgiver))
+		rt.call(self.Alias_Kodlak, "TryToEvaluatePackage")
 		self:GotoState("Completing")
-		c00:CompleteStoryQuest(rt.cast(self, "C02QuestScript"))
+		rt.call(c00, "CompleteStoryQuest", rt.cast(self, "C02QuestScript"))
 		self:OnTick()
 	end
 
@@ -25,7 +26,7 @@ return function(C)
 		local c00 = central(self)
 		if c00.endingStory then return end
 		self:GotoState("")
-		c00:ReOpenAllRadiantQuests()
-		c00:CycleRadiantQuests()
+		rt.call(c00, "ReOpenAllRadiantQuests")
+		rt.call(c00, "CycleRadiantQuests")
 	end
 end

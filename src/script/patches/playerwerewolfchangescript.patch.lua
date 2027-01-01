@@ -3,6 +3,7 @@
 -- the S6 split keeps in "actuallyshiftbackifnecessary.t". The run is now `back`; callers wait
 -- while it is not Idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Back = rt.sequence("Idle", "Synced", "Settling")
@@ -21,7 +22,7 @@ return function(C)
 	function C:OnTick()
 		split_tick(self)
 		if self.back == B.Synced then
-			if rt.static("Game", "GetPlayer"):GetAnimationVariableBool("bIsSynced") then return end
+			if world.ObjectReference.GetAnimationVariableBool(world.Game.GetPlayer(), "bIsSynced") then return end
 			self.back = B.Settling
 			self.__shiftingBack = false
 			self:ActuallyShiftBackIfNecessary()

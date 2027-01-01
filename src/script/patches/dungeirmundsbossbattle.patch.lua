@@ -6,6 +6,7 @@
 -- now a stage plus one timer. lastDuplicationTime (GetCurrentRealTime, a frozen stub) becomes a
 -- stopwatch reset when Duplicate finishes. UpdateLoop's while-poll becomes OnTick at TickRate.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -18,72 +19,72 @@ return function(C)
 	local S = C.Stage
 	local split_tick = C.__fn.ontick -- OnDeath's own wait, from the S6 split
 
-	local function dead(actor) return actor and actor:IsDead() end
+	local function dead(actor) return actor and world.Actor.IsDead(actor) end
 
 	local function swap(self, aName, bName, near)
 		local a, b = self[aName], self[bName]
-		if near and a:GetDistance(near) < b:GetDistance(near) then
+		if near and world.ObjectReference.GetDistance(a, near) < world.ObjectReference.GetDistance(b, near) then
 			self[aName], self[bName] = b, a
 		end
 	end
 
 	local steps = {}
 	steps[S.Banish] = function(self)
-		local actor = self:GetActorRef()
-		self.dupDead = not actor or actor:IsDead()
+		local actor = world.ReferenceAlias.GetReference(self)
+		self.dupDead = not actor or world.Actor.IsDead(actor)
 		if self.dupDead then return S.Finish end -- Place/Summon below no-op when dead; matches EndIf skip
-		actor:SetAV("Variable06", 1.0)
-		actor:EvaluatePackage()
-		actor:SetGhost(true)
-		actor:PlaceAtMe(self.BanishFX)
-		actor:Disable(true)
+		world.Actor.SetActorValue(actor, "Variable06", 1.0)
+		world.Actor.EvaluatePackage(actor)
+		world.Actor.SetGhost(actor, true)
+		world.ObjectReference.PlaceAtMe(actor, self.BanishFX)
+		world.ObjectReference.Disable(actor, true)
 		self.t = self.t + 2.0
 		return S.Place
 	end
 	steps[S.Place] = function(self)
-		self.Duplicate1Actor = self.Duplicate1SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
-		self.Duplicate1Alias:ForceRefTo(self.Duplicate1Actor)
-		if self.Duplicate1Actor then self.Duplicate1Actor:Disable() end
-		self.Duplicate2Actor = self.Duplicate2SetupPoint:PlaceActorAtMe(self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
-		self.Duplicate2Alias:ForceRefTo(self.Duplicate2Actor)
-		if self.Duplicate2Actor then self.Duplicate2Actor:Disable() end
+		self.Duplicate1Actor = world.ObjectReference.PlaceActorAtMe(self.Duplicate1SetupPoint, self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
+		world.ReferenceAlias.ForceRefTo(self.Duplicate1Alias, self.Duplicate1Actor)
+		if self.Duplicate1Actor then world.ObjectReference.Disable(self.Duplicate1Actor) end
+		self.Duplicate2Actor = world.ObjectReference.PlaceActorAtMe(self.Duplicate2SetupPoint, self.DuplicateActorBase, self.DuplicateLevelMod, self.DuplicateEncZone)
+		world.ReferenceAlias.ForceRefTo(self.Duplicate2Alias, self.Duplicate2Actor)
+		if self.Duplicate2Actor then world.ObjectReference.Disable(self.Duplicate2Actor) end
 
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		swap(self, "Position1", "Position4", player)
 		swap(self, "Position2", "Position4", player)
 		swap(self, "Position3", "Position4", player)
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		swap(self, "Position1", "Position3", actor)
 		swap(self, "Position2", "Position3", actor)
 
-		if rt.static("Utility", "RandomInt", 1, 2) == 1 then
-			if actor then actor:MoveTo(self.Position1) end
-			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position2) end
+		if world.Utility.RandomInt(1, 2) == 1 then
+			if actor then world.ObjectReference.MoveTo(actor, self.Position1) end
+			if self.Duplicate1Actor then world.ObjectReference.MoveTo(self.Duplicate1Actor, self.Position2) end
 		else
-			if actor then actor:MoveTo(self.Position2) end
-			if self.Duplicate1Actor then self.Duplicate1Actor:MoveTo(self.Position1) end
+			if actor then world.ObjectReference.MoveTo(actor, self.Position2) end
+			if self.Duplicate1Actor then world.ObjectReference.MoveTo(self.Duplicate1Actor, self.Position1) end
 		end
-		if self.Duplicate2Actor then self.Duplicate2Actor:MoveTo(self.Position3) end
+		if self.Duplicate2Actor then world.ObjectReference.MoveTo(self.Duplicate2Actor, self.Position3) end
 		self.t = self.t + 0.1
 		return S.Summon
 	end
 	steps[S.Summon] = function(self)
-		local ref = self.SummonFXManager:GetReference()
-		if ref then ref:Activate(rt.static("Game", "GetPlayer")) end
-		local actor = self:GetActorRef()
-		if actor then actor:PlaceAtMe(self.SummonFX) end
+		local ref = world.ReferenceAlias.GetReference(self.SummonFXManager)
+		if ref then world.ObjectReference.Activate(ref, world.Game.GetPlayer()) end
+		local actor = world.ReferenceAlias.GetReference(self)
+		if actor then world.ObjectReference.PlaceAtMe(actor, self.SummonFX) end
 		self.t = self.t + 0.5
 		return S.Finish
 	end
 	steps[S.Finish] = function(self)
 		if not self.dupDead then
-			local actor = self:GetActorRef()
+			local actor = world.ReferenceAlias.GetReference(self)
 			if actor then
-				actor:SetGhost(false)
-				actor:SetAV("Variable06", 0.0)
-				actor:Enable(true)
-				actor:EvaluatePackage()
-				actor:StartCombat(rt.static("Game", "GetPlayer"))
+				world.Actor.SetGhost(actor, false)
+				world.Actor.SetActorValue(actor, "Variable06", 0.0)
+				world.ObjectReference.Enable(actor, true)
+				world.Actor.EvaluatePackage(actor)
+				world.Actor.StartCombat(actor, world.Game.GetPlayer())
 			end
 		end
 		self.sinceDup = 0.0
@@ -93,20 +94,20 @@ return function(C)
 
 	function C:Duplicate()
 		if self.dupStage ~= S.Idle then return end -- duplicationOngoing lock
-		if self.dunGeirmundsQST:GetStage() >= 10 then return end
+		if world.Quest.GetCurrentStageID(self.dunGeirmundsQST) >= 10 then return end
 		self.dupStage = S.Banish
 		self.t = 0.0
 	end
 
 	function C:AssessDuplicates()
-		local actor = self:GetActorRef()
-		if not actor or actor:GetAV("Health") <= 0 or self.BlockHitTesting then return end
+		local actor = world.ReferenceAlias.GetReference(self)
+		if not actor or world.Actor.GetActorValue(actor, "Health") <= 0 or self.BlockHitTesting then return end
 		self.BlockHitTesting = true
-		if self.threshold == 0 and actor:GetActorValuePercentage("Health") <= 0.75 then
+		if self.threshold == 0 and world.Actor.GetActorValuePercentage(actor, "Health") <= 0.75 then
 			self.threshold = 1
 			self.DuplicationUsesLastThreshold = self.DuplicationUses
 			if self.DuplicationUses == 1 then self:Duplicate() end
-		elseif self.threshold == 1 and actor:GetActorValuePercentage("Health") <= 0.5 then
+		elseif self.threshold == 1 and world.Actor.GetActorValuePercentage(actor, "Health") <= 0.5 then
 			self.threshold = 2
 			if self.DuplicationUses == self.DuplicationUsesLastThreshold then
 				self:Duplicate()
@@ -114,7 +115,7 @@ return function(C)
 				self.DuplicationUsesLastThreshold = self.DuplicationUses
 				if self.DuplicationUses == 2 then self:Duplicate() end
 			end
-		elseif self.threshold == 2 and actor:GetActorValuePercentage("Health") <= 0.25 then
+		elseif self.threshold == 2 and world.Actor.GetActorValuePercentage(actor, "Health") <= 0.25 then
 			self.threshold = 3
 			if self.DuplicationUses == self.DuplicationUsesLastThreshold then
 				self:Duplicate()
@@ -127,9 +128,9 @@ return function(C)
 	end
 
 	function C:OnGetUp(akFurniture)
-		local actor = self:GetActorRef()
-		if actor then actor:SetAV("Variable07", 1.0) end
-		if self.dunGeirmundsQST:GetStage() >= 10 then return end
+		local actor = world.ReferenceAlias.GetReference(self)
+		if actor then world.Actor.SetActorValue(actor, "Variable07", 1.0) end
+		if world.Quest.GetCurrentStageID(self.dunGeirmundsQST) >= 10 then return end
 		self:Duplicate()
 		if not self.InUpdateLoop then self:UpdateLoop() end
 	end
@@ -146,8 +147,8 @@ return function(C)
 			self.dupStage = steps[self.dupStage](self)
 		end
 		if self.InUpdateLoop and self.pollT <= 0 then
-			local going = not dead(self:GetActorRef()) and self.dunGeirmundsQST:GetStage() < 10
-				and rt.static("Game", "GetPlayer"):GetCurrentLocation() == self.GeirmundsHallLocation
+			local going = not dead(world.ReferenceAlias.GetReference(self)) and world.Quest.GetCurrentStageID(self.dunGeirmundsQST) < 10
+				and world.ObjectReference.GetCurrentLocation(world.Game.GetPlayer()) == self.GeirmundsHallLocation
 			if not going then
 				self.InUpdateLoop = false
 			else

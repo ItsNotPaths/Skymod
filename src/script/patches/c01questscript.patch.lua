@@ -4,6 +4,7 @@
 -- itself guards re-entry with __transformtracked). The flat wait becomes a timer OnTick reads;
 -- whichever comes first, the event or the timer, wins, and the second call is a no-op.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.5)
@@ -12,12 +13,12 @@ return function(C)
 
 	function C:ObserverDoTransform()
 		self.transformFallback = 10.0
-		local obs = self.Observer:GetActorReference()
+		local obs = world.ReferenceAlias.GetReference(self.Observer)
 		if not obs then return end
-		self.__observerOriginalRace = obs:GetActorBase():GetRace()
-		obs:GetActorBase():SetInvulnerable(true)
-		self.WerewolfChangeFX:Cast(obs)
-		self:RegisterForAnimationEvent(obs, "SetRace")
+		self.__observerOriginalRace = world.ActorBase.GetRace(world.Actor.GetActorBase(obs))
+		world.ActorBase.SetInvulnerable(world.Actor.GetActorBase(obs), true)
+		world.Spell.Cast(self.WerewolfChangeFX, obs)
+		world.Form.RegisterForAnimationEvent(self, obs, "SetRace")
 	end
 
 	function C:OnTick()

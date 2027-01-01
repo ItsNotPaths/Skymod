@@ -6,6 +6,7 @@
 -- `delay` (skipped once, the first time ever) plus an optional 0-0.5 s random gap between each.
 -- `busy` (already a fact) still guards the spawn run; `loopT` carries the outer 1 s cadence.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local function tick_battle(self)
 	while self.busy do
@@ -18,14 +19,14 @@ local function tick_battle(self)
 			and self.currentenemylink < self.totalenemies then
 			local w = 0.0
 			if self.initialenemyactivated then w = self.delay else self.initialenemyactivated = true end
-			if self.usesmallrandomdelay then w = w + rt.static("Utility", "RandomFloat", 0.0, 0.5) end
+			if self.usesmallrandomdelay then w = w + world.Utility.RandomFloat(0.0, 0.5) end
 			self.spawnT, self.pendingActivate = w, true
 			if self.spawnT > 0 then return end
 		else
 			self.busy = false
 			local stillAlive = self:CountActiveEnemies(self.battlemanager, self.currentenemylink) ~= 0
 			self.isactive = stillAlive
-			if not stillAlive then self.refactivateoncomplete:Activate(self, false) end
+			if not stillAlive then world.ObjectReference.Activate(self.refactivateoncomplete, self, false) end
 			self.loopT = 1.0
 		end
 	end

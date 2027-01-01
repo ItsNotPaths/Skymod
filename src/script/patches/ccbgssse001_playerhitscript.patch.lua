@@ -9,7 +9,7 @@ return function(C)
 
 	function Waiting:OnHit(akAggressor, akSource, akProjectile, abPowerAttack, abSneakAttack, abBashAttack, abHitBlocked)
 		self:GotoState("Hit")
-		self.fishingsystem:OnPlayerHit()
+		rt.call(self.fishingsystem, "OnPlayerHit")
 		self:GotoState("Waiting")
 	end
 end

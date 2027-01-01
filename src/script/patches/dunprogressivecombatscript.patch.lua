@@ -5,6 +5,7 @@
 -- ran a burst of ActivateNextEnemy calls, each preceded by delay + (if set) a small random wait.
 -- Now one OnTick: the 1s outer cadence and the burst are two timers, both drained by the same tick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.05)
@@ -53,14 +54,14 @@ return function(C)
 					self.initialenemyactivated = true
 				end
 				if self.usesmallrandomdelay then
-					self.burstT = self.burstT + rt.static("Utility", "RandomFloat", 0.0, 0.5)
+					self.burstT = self.burstT + world.Utility.RandomFloat(0.0, 0.5)
 				end
 				self:ActivateNextEnemy()
 			else
 				self.busy = false
 				self.isactive = self:CountActiveEnemies(self.battlemanager, self.currentenemylink) ~= 0
 				if not self.isactive then
-					if self.refactivateoncomplete then self.refactivateoncomplete:Activate(self, false) end
+					if self.refactivateoncomplete then world.ObjectReference.Activate(self.refactivateoncomplete, self, false) end
 				end
 			end
 		end

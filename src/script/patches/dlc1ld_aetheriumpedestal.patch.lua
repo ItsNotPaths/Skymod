@@ -5,6 +5,7 @@
 -- animation up to animState, each after the last. Now OnTick polls the crest's animation;
 -- `crest_anim` is the one playing for an activation, `replay` the next one to replay.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local REPLAY = { { 2, "crest01" }, { 3, "crest02" }, { 4, "crest03" }, { 5, "crest04" }, { 6, "take" }, { 6, "open" } }
 
@@ -15,27 +16,27 @@ return function(C)
 	C.__vars.TickRate = rt.float(0.1)
 	local Ready, Animating = rt.state(C, "Ready"), rt.state(C, "Animating")
 
-	local function player() return rt.static("Game", "GetPlayer") end
-	local function crest(self) return self.CrestPedestal:GetReference() end
+	local function player() return world.Game.GetPlayer() end
+	local function crest(self) return world.ReferenceAlias.GetReference(self.CrestPedestal) end
 
 	local function crest_playing(self, anim)
 		local ref = crest(self)
-		return ref and ref:IsAnimRunning(anim)
+		return ref and world.ObjectReference.IsAnimRunning(ref, anim)
 	end
 
 	local function play(self, anim)
 		self.crest_anim = anim
 		local ref = crest(self)
-		if ref then ref:PlayAnimation(anim) end
+		if ref then world.ObjectReference.PlayAnimation(ref, anim) end
 	end
 
 	-- the next shard the player can place, as the four ifs of one activation pass
 	local function next_shard(self)
 		local n = self.animState
 		if n < 1 or n > 4 then return false end
-		local shard = self["Shard" .. n]:GetReference()
-		if player():GetItemCount(shard) < 1 then return false end
-		player():RemoveItem(shard, 1)
+		local shard = world.ReferenceAlias.GetReference(self["Shard" .. n])
+		if world.ObjectReference.GetItemCount(player(), shard) < 1 then return false end
+		world.ObjectReference.RemoveItem(player(), shard, 1)
 		play(self, "crest0" .. n)
 		self.hasPerformedAction = true
 		return true
@@ -52,18 +53,18 @@ return function(C)
 		self.hasPerformedAction = false
 		if self.animState < 5 then
 			if next_shard(self) then return end
-			self.DLC1LD_PedestalFailMessage:Show()
+			world.Message.Show(self.DLC1LD_PedestalFailMessage)
 			return done(self)
 		end
-		local katria = self.Katria:GetActorRef()
-		if self.animState == 5 and not player():IsInCombat() and not (katria and katria:IsInCombat()) then
+		local katria = world.ReferenceAlias.GetReference(self.Katria)
+		if self.animState == 5 and not world.Actor.IsInCombat(player()) and not (katria and world.Actor.IsInCombat(katria)) then
 			self:TryToDisable()
-			self.DLC1LD:SetStage(179)
+			world.Quest.SetCurrentStageID(self.DLC1LD, 179)
 			play(self, "take")
 			self.hasPerformedAction = true
 			return
 		end
-		self.DLC1LD_PedestalFailCombatMessage:Show()
+		world.Message.Show(self.DLC1LD_PedestalFailCombatMessage)
 		done(self)
 	end
 
@@ -71,18 +72,18 @@ return function(C)
 		local anim = self.crest_anim
 		if anim == "" or crest_playing(self, anim) then return end
 		if anim == "take" then
-			self.DLC1LD:SetStage(180)
+			world.Quest.SetCurrentStageID(self.DLC1LD, 180)
 			self.animState = 6
 			return done(self)
 		end
 		self.animState = self.animState + 1
-		if self.animState == 5 then self.DLC1LD:SetStage(175) end
+		if self.animState == 5 then world.Quest.SetCurrentStageID(self.DLC1LD, 175) end
 		if self.animState < 5 and next_shard(self) then return end
 		done(self)
 	end
 
 	function C:ReferenceAttach()
-		if not crest(self) or not self.DLC1LD:IsRunning() then return end
+		if not crest(self) or not world.Quest.IsRunning(self.DLC1LD) then return end
 		self.replay = 0
 		self.replay_sw = 0.0
 		self:OnTick()
@@ -95,7 +96,7 @@ return function(C)
 				self.replay = -1
 				return
 			end
-			if crest(self) and self.DLC1LD:IsRunning() and not crest(self):Is3DLoaded() then return end
+			if crest(self) and world.Quest.IsRunning(self.DLC1LD) and not world.ObjectReference.Is3DLoaded(crest(self)) then return end
 		elseif crest_playing(self, REPLAY[self.replay][2]) then
 			return
 		end
@@ -104,7 +105,7 @@ return function(C)
 			local step = REPLAY[self.replay]
 			if self.animState >= step[1] then
 				local ref = crest(self)
-				if ref then ref:PlayAnimation(step[2]) end
+				if ref then world.ObjectReference.PlayAnimation(ref, step[2]) end
 				return
 			end
 		end

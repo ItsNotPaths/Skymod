@@ -3,6 +3,7 @@
 -- back to normal. TryToRespawn now starts the wait on this alias and returns; this stays "respawning"
 -- (so a second OnDeath is dropped by the state's own no-op override) until OnTick sees the wait end.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.respawn_t = rt.timer_off()
@@ -11,9 +12,9 @@ return function(C)
 
 	function Normal:OnDeath(akKiller)
 		if not self.brespawningon then return end
-		local myQuest = rt.cast(self:GetOwningQuest(), "defaultquestrespawnscript")
+		local myQuest = rt.cast(world.Alias.GetOwningQuest(self), "defaultquestrespawnscript")
 		self:GotoState("respawning")
-		myQuest:TryToRespawn(self)
+		rt.call(myQuest, "TryToRespawn", self)
 		if self.respawn_t == nil then
 			self:GotoState("normal")
 		end
@@ -25,7 +26,7 @@ return function(C)
 		local myQuest = self.respawn_quest
 		self.respawn_quest = nil
 		if self.brespawningon then
-			if myQuest then myQuest:Respawn(self) end
+			if myQuest then rt.call(myQuest, "Respawn", self) end
 		end
 		self:GotoState("normal")
 	end

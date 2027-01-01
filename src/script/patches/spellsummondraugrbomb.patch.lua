@@ -3,6 +3,7 @@
 -- disabled, waited 0.5s, deleted. A stage plus one timer now does the same steps in OnTick.
 -- OnHit already ticks (S6 split, a separate one-shot); call it first so hits still resolve.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Boom = rt.sequence("Idle", "Checking", "Disabling", "Deleting", "Done")
@@ -21,10 +22,10 @@ return function(C)
 		split_tick(self)
 		if self.boom == S.Idle or self.boom == S.Done or self.boomT > 0 then return end
 		if self.boom == S.Checking then
-			if self.doOnce and self:Is3DLoaded() then
+			if self.doOnce and world.ObjectReference.Is3DLoaded(self) then
 				self.boom = S.Disabling
 				self.boomT = 0.1
-				self:PlaceAtMe(self.FireballExplosion)
+				world.ObjectReference.PlaceAtMe(self, self.FireballExplosion)
 				self.doOnce = false
 			else
 				self.boom = S.Done -- condition failed once loaded: nothing more happens, as in Papyrus
@@ -32,10 +33,10 @@ return function(C)
 		elseif self.boom == S.Disabling then
 			self.boom = S.Deleting
 			self.boomT = 0.5
-			self:Disable()
+			world.ObjectReference.Disable(self)
 		else
 			self.boom = S.Done
-			self:Delete()
+			world.ObjectReference.Delete(self)
 		end
 	end
 end

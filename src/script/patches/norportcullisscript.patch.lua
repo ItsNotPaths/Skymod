@@ -3,14 +3,15 @@
 -- The portcullis went busy, moved and waited for "opening" or "closing". The event now sets isOpen
 -- and the rest state.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Up, Down, Busy = rt.state(C, "upPosition"), rt.state(C, "downPosition"), rt.state(C, "busy")
 
 	local function move(self, anim, done)
 		self:GotoState("busy")
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Up:OnActivate(triggerRef) move(self, "open", "opening") end

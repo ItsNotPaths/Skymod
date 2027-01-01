@@ -11,6 +11,7 @@
 -- is owed and settled when the run ends. The subclasses' NeedUpdateGameTime is called again as
 -- each pause ends (PauseNeedTick).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Updating = rt.sequence("Idle", "Settling", "Counting", "Applying")
@@ -38,9 +39,9 @@ return function(C)
 
 	local function end_update(self)
 		self.updating = U.Idle
-		if self.updateScheduled and self:IsRunning() then
-			self:RegisterForSingleUpdateGameTime(self.NeedUpdateGameTimeInterval:GetValue())
-			if self.firstUpdate then self:UpdateAttributePenalty(self.NeedValue:GetValue()) end -- StartNeed's
+		if self.updateScheduled and world.Quest.IsRunning(self) then
+			world.Form.RegisterForSingleUpdateGameTime(self, world.GlobalVariable.GetValue(self.NeedUpdateGameTimeInterval))
+			if self.firstUpdate then self:UpdateAttributePenalty(world.GlobalVariable.GetValue(self.NeedValue), "", "") end -- StartNeed's
 			self.firstUpdate = false
 		end
 		self.locked = false
@@ -77,8 +78,8 @@ return function(C)
 	local function enter_oblivion(self)
 		self.effectOwed = false
 		self:RemoveAllNeedSpells()
-		self:ClearAttributePenalty()
-		self.PenaltyPercentGlobal:SetValue(0)
+		self:ClearAttributePenalty("")
+		world.GlobalVariable.SetValue(self.PenaltyPercentGlobal, 0)
 		self.oldStage = -1
 	end
 
@@ -94,7 +95,7 @@ return function(C)
 			self.locked = true
 			self.disease = D.Clearing
 			self.diseaseT = 1.0 -- the perk that scales the penalty spell applies late
-			self:ClearAttributePenalty()
+			self:ClearAttributePenalty("")
 			return
 		end
 		if self.updateOwed then
@@ -104,7 +105,7 @@ return function(C)
 	end
 
 	function C:OnUpdateGameTime()
-		if not self:IsRunning() then return end
+		if not world.Quest.IsRunning(self) then return end
 		if self.locked then
 			self.updateOwed = true
 			return
@@ -113,7 +114,7 @@ return function(C)
 	end
 
 	function C:StartNeed()
-		if not self:IsRunning() then self:Start() end
+		if not world.Quest.IsRunning(self) then world.Quest.Start(self) end
 		self:SetNeedStageValues()
 		-- its run registers the next update and, being the first, applies the penalty
 		if self.NeedUpdateGameTimeInterval then self:OnUpdateGameTime() end
@@ -158,12 +159,12 @@ return function(C)
 		if self.disease == D.Clearing then
 			self.disease = D.Dispelling
 			self.diseaseT = self.diseaseT + 0.5 -- its magnitude must be off the player first
-			self.diseaseEffect:Dispel()
+			world.ActiveMagicEffect.Dispel(self.diseaseEffect)
 			return
 		end
 		self.disease = D.Idle
-		self.diseaseTarget:AddSpell(self.diseaseSpell, false)
-		self:UpdateAttributePenalty(self.NeedValue:GetValue())
+		world.Actor.AddSpell(self.diseaseTarget, self.diseaseSpell, false)
+		self:UpdateAttributePenalty(world.GlobalVariable.GetValue(self.NeedValue), "", "")
 		self.locked = false
 		if next_disease(self) then self.disease = D.Owed end
 		settle(self)
@@ -187,27 +188,27 @@ return function(C)
 	local function effect_tick(self)
 		if not self.effectOwed or self.effectT > 0 then return end
 		self.effectOwed = false
-		if not self:IsRunning() then return end -- stopped meanwhile: StopNeed took the need spells
-		self.PlayerRef:AddSpell(self.effectSpell, false)
-		if self.effectMessage then self.effectMessage:Show() end
+		if not world.Quest.IsRunning(self) then return end -- stopped meanwhile: StopNeed took the need spells
+		world.Actor.AddSpell(self.PlayerRef, self.effectSpell, false)
+		if self.effectMessage then world.Message.Show(self.effectMessage) end
 	end
 
 	local function clamp(x, lo, hi) return rt.static("Survival_GlobalFunctions", "ClampFloatTo", x, lo, hi) end
 
 	function C:GetAmountToIncrementBy(ticks, rateReductionMultiplier)
-		if ticks > 1 and rt.static("Game", "QueryStat", "Days Jailed") > self.Survival_PlayerLastKnownDaysJailed:GetValueInt() then
+		if ticks > 1 and world.Game.QueryStat("Days Jailed") > rt.call(self.Survival_PlayerLastKnownDaysJailed, "GetValueInt") then
 			return 0.0 -- just out of jail
 		end
 		local amount = self:GetNeedRatePerTick() * ticks
 		if self.detectedSleepEvent then
 			self.detectedSleepEvent = false
-			amount = amount * self.Survival_NeedSleepReducedMetabolismMult:GetValue()
+			amount = amount * world.GlobalVariable.GetValue(self.Survival_NeedSleepReducedMetabolismMult)
 		end
 		amount = amount * (1.0 - rateReductionMultiplier)
 		if ticks <= 1 then return amount end
 
 		-- waited or slept: stop 25 past the next threshold crossed
-		local current = self.NeedValue:GetValue()
+		local current = world.GlobalVariable.GetValue(self.NeedValue)
 		local new = current + amount
 		local function crosses(stage) return current < stage and new >= stage end
 		local function capped(stage) return clamp(stage + 25.0 - current, 0.0, stage + 25.0) end

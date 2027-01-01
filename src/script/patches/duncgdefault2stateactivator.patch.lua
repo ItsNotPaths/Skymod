@@ -7,6 +7,7 @@
 -- move, its event finishes it, and a request during a move is kept in `want_open` and settled
 -- when the move ends. A doOnce activation goes to done once its move ends.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "DefaultOpen", "DefaultClose", "Opening", "Closing")
@@ -18,7 +19,7 @@ return function(C)
 
 	local function collision(self, open)
 		if open == not self.zInvertCollision then
-			self:DisableLinkChain(self.TwoStateCollisionKeyword)
+			self:DisableLinkChain(self.TwoStateCollisionKeyword, false)
 		else
 			self:EnableLinkChain(self.TwoStateCollisionKeyword)
 		end
@@ -28,12 +29,12 @@ return function(C)
 		if self.run ~= R.Idle then return end
 		if self.isOpen then
 			self.run = R.DefaultOpen
-			self:RegisterForAnimationEvent(self, self.openEvent)
-			self:PlayAnimation(self.startOpenAnim)
+			world.Form.RegisterForAnimationEvent(self, self, self.openEvent)
+			world.ObjectReference.PlayAnimation(self, self.startOpenAnim)
 		else
 			self.run = R.DefaultClose
-			self:RegisterForAnimationEvent(self, self.closeEvent)
-			self:PlayAnimation(self.closeAnim)
+			world.Form.RegisterForAnimationEvent(self, self, self.closeEvent)
+			world.ObjectReference.PlayAnimation(self, self.closeAnim)
 		end
 	end
 
@@ -63,13 +64,13 @@ return function(C)
 		end
 		self:GotoState("busy")
 		local anim = abOpen and self.openAnim or self.closeAnim
-		if self.bAllowInterrupt or not self:Is3DLoaded() then
-			self:PlayAnimation(anim)
+		if self.bAllowInterrupt or not world.ObjectReference.Is3DLoaded(self) then
+			world.ObjectReference.PlayAnimation(self, anim)
 			return finish(self, abOpen)
 		end
 		self.run = abOpen and R.Opening or R.Closing
-		self:RegisterForAnimationEvent(self, abOpen and self.openEvent or self.closeEvent)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, abOpen and self.openEvent or self.closeEvent)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Waiting:OnActivate(triggerRef)
@@ -94,7 +95,7 @@ return function(C)
 			self.myState = 1
 			self.run = R.Idle
 		elseif r == R.Opening and asEventName == self.openEvent then
-			self.myOtherBridge:Enable()
+			world.ObjectReference.Enable(self.myOtherBridge)
 			finish(self, true)
 		elseif r == R.Closing and asEventName == self.closeEvent then
 			finish(self, false)

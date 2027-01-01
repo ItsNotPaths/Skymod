@@ -2,9 +2,10 @@
 -- OnLoad: normalize desiredAngle (the original recursed through OnLoad), start the rotation, and
 -- stop it after |angle| / 15 s (integer division, as in Papyrus).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local function trace(self, msg)
-	rt.static("Debug", "Trace", "NorRotatingDoorSetup " .. tostring(self.form) .. ": " .. msg)
+	world.Debug.Trace("NorRotatingDoorSetup " .. tostring(self.form) .. ": " .. msg)
 end
 
 return function(C)
@@ -27,9 +28,9 @@ return function(C)
 		end
 		local angle = self.desiredAngle
 		if angle > 0 then
-			self:PlayAnimation("rotateLeft")
+			world.ObjectReference.PlayAnimation(self, "rotateLeft")
 		else
-			self:PlayAnimation("rotateRight")
+			world.ObjectReference.PlayAnimation(self, "rotateRight")
 			angle = -angle
 		end
 		self.rotateLeft = rt.cast(rt.idiv(angle, 15), "float")
@@ -40,7 +41,7 @@ return function(C)
 	function Rotating:OnTick()
 		if self.rotateLeft > 0 then return end
 		self:GotoState("")
-		self:PlayAnimation("Stop")
+		world.ObjectReference.PlayAnimation(self, "Stop")
 		trace(self, "stopped")
 	end
 end

@@ -7,6 +7,7 @@
 -- waited for the need's run to end. Now the `needs` run steps through them, waiting on each one's
 -- `locked`, and finishes the switch (mode globals, cleanup, update timer) after the last.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Needs = rt.sequence("Idle", "Hunger", "Exhaustion", "Cold")
@@ -17,10 +18,10 @@ return function(C)
 	local Switching = rt.state(C, "Switching")
 
 	local function finish_start(self)
-		self.Survival_ModeEnabled:SetValueInt(1)
-		self.Survival_ModeEnabledShared:SetValueInt(1)
-		rt.static("Debug", "Trace", "Survival Mode is running.")
-		self.Updates:RunUpdates()
+		rt.call(self.Survival_ModeEnabled, "SetValueInt", 1)
+		rt.call(self.Survival_ModeEnabledShared, "SetValueInt", 1)
+		world.Debug.Trace("Survival Mode is running.")
+		rt.call(self.Updates, "RunUpdates")
 	end
 
 	local function finish_stop(self)
@@ -30,9 +31,9 @@ return function(C)
 		self:RemoveSurvivalAfflictions()
 		self:RemoveSurvivalSpells()
 		self:StoreHeatSourceTriggerVolumes()
-		self.Survival_ModeEnabled:SetValueInt(0)
-		self.Survival_ModeEnabledShared:SetValueInt(0)
-		rt.static("Debug", "Trace", "Survival Mode is stopped.")
+		rt.call(self.Survival_ModeEnabled, "SetValueInt", 0)
+		rt.call(self.Survival_ModeEnabledShared, "SetValueInt", 0)
+		world.Debug.Trace("Survival Mode is stopped.")
 	end
 
 	local function finish(self)
@@ -49,10 +50,10 @@ return function(C)
 		while self.needs ~= N.Idle do
 			local need = self[self.needs.name]
 			if need.locked then return end
-			if not self.needsOn then need:StopNeed() end
+			if not self.needsOn then rt.call(need, "StopNeed") end
 			if self.needs == N.Cold then return finish(self) end
 			self.needs = self.needs + 1
-			if self.needsOn then self[self.needs.name]:StartNeed() end
+			if self.needsOn then rt.call(self[self.needs.name], "StartNeed") end
 		end
 	end
 
@@ -61,7 +62,7 @@ return function(C)
 		self.needsOn = on
 		self.needs = N.Hunger
 		self:GotoState("Switching")
-		if on then self.Hunger:StartNeed() end
+		if on then rt.call(self.Hunger, "StartNeed") end
 		step(self)
 	end
 
@@ -71,10 +72,10 @@ return function(C)
 
 	function C:StartSurvivalMode()
 		if self.needs ~= N.Idle then return end
-		self.Survival_PlayerHasBeenPrompted:SetValueInt(1)
-		self.PlayerInfo:StartUpdating()
-		self.HeatCheck:StartUpdating()
-		self.DialogueDetect:StartUpdating()
+		rt.call(self.Survival_PlayerHasBeenPrompted, "SetValueInt", 1)
+		rt.call(self.PlayerInfo, "StartUpdating")
+		rt.call(self.HeatCheck, "StartUpdating")
+		rt.call(self.DialogueDetect, "StartUpdating")
 		self:AddSurvivalPerks()
 		self:PopulateSurvivalItems()
 		self.switching = true
@@ -83,8 +84,8 @@ return function(C)
 
 	function C:StopSurvivalMode()
 		if self.needs ~= N.Idle then return end
-		self.PlayerInfo:StopUpdating()
-		self.HeatCheck:StopUpdating()
+		rt.call(self.PlayerInfo, "StopUpdating")
+		rt.call(self.HeatCheck, "StopUpdating")
 		self.switching = true
 		self:StopSurvivalNeeds()
 	end

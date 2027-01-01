@@ -3,6 +3,7 @@
 -- and set its flag. All four flags set plays the pulldown animation and unlocks the cairn door.
 -- OnTick in waiting reads the pick; `player` is carried from OnActivate.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local RELICS = {
 	[0] = { item = "ReliqLH", flag = "lh" },
@@ -17,26 +18,26 @@ return function(C)
 	local Waiting = rt.state(C, "waiting")
 
 	function Waiting:OnActivate(actronaut)
-		self.player = rt.static("Game", "GetPlayer")
+		self.player = world.Game.GetPlayer()
 		if actronaut ~= self.player then return end
 		self.asking = true
-		self.AltarMsg:Show()
+		world.Message.Show(self.AltarMsg)
 	end
 
 	function Waiting:OnTick()
 		if not self.asking then return end
-		local input = self.AltarMsg:Answer()
-		if input < 0 then return self.AltarMsg:Show() end
+		local input = world.Message.Answer(self.AltarMsg)
+		if input < 0 then return world.Message.Show(self.AltarMsg) end
 		self.asking = false
 		local r = RELICS[input]
 		if r then
-			self.player:RemoveItem(self[r.item], 1, false)
+			world.ObjectReference.RemoveItem(self.player, self[r.item], 1, false)
 			self[r.flag] = true
 		end
 		if self.lh and self.rh and self.lf and self.rf then
-			self:PlayAnimation("pulldown")
-			rt.static("Game", "ShakeController", 0.1, 0.1, 0.75)
-			self.CairnDoor:Lock(false, false)
+			world.ObjectReference.PlayAnimation(self, "pulldown")
+			world.Game.ShakeController(0.1, 0.1, 0.75)
+			world.ObjectReference.Lock(self.CairnDoor, false, false)
 		end
 	end
 end

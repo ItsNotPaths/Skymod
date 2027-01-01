@@ -5,6 +5,7 @@
 -- RotatePillarToState turned the pillar and waited for Turned0N; the caller then set the new
 -- position. The event now sets it: Turned01 ends at position 2, 02 at 3, 03 at 1.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Busy = rt.state(C, "busy")
@@ -13,14 +14,14 @@ return function(C)
 		self:GotoState("busy")
 		local lever = self.myLinkedRef
 		if self.solveState == stateNumber then
-			lever.numPillarsSolved = lever.numPillarsSolved + 1
+			rt.set(lever, "numPillarsSolved", rt.get(lever, "numPillarsSolved") + 1)
 			self.pillarSolved = true
 		elseif self.pillarSolved then
-			lever.numPillarsSolved = lever.numPillarsSolved - 1
+			rt.set(lever, "numPillarsSolved", rt.get(lever, "numPillarsSolved") - 1)
 			self.pillarSolved = false
 		end
-		self:RegisterForAnimationEvent(self, "Turned0" .. animEventNumber)
-		self:PlayAnimation("Trigger0" .. animEventNumber)
+		world.Form.RegisterForAnimationEvent(self, self, "Turned0" .. animEventNumber)
+		world.ObjectReference.PlayAnimation(self, "Trigger0" .. animEventNumber)
 	end
 
 	for i, to in ipairs({ 2, 3, 1 }) do

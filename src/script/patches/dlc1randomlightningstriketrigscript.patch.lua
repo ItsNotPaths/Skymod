@@ -5,6 +5,7 @@
 -- pre-strike sound and wait PreStrikeDelay, strike a random point of the linked chain, and
 -- interrupt a concentrated spell after a short wait. The loop is now OnTick in the running state.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1) -- divides the default waits
@@ -14,15 +15,15 @@ return function(C)
 	local Running = rt.state(C, "Running")
 
 	local function attached(ref)
-		local cell = ref and ref:GetParentCell()
-		return cell and cell:IsAttached()
+		local cell = ref and world.ObjectReference.GetParentCell(ref)
+		return cell and world.Cell.IsAttached(cell)
 	end
 
 	-- The top of HandleLightning's loop: ShouldCastLightning is read only here.
 	local function next_cycle(self)
 		self.step = C.Step.Waiting
 		if not self.ShouldCastLightning then return self:GotoState("") end
-		self.waitT = self.waitT + rt.static("Utility", "RandomFloat", self.WaitForCastMin, self.WaitForCastMax)
+		self.waitT = self.waitT + world.Utility.RandomFloat(self.WaitForCastMin, self.WaitForCastMax)
 	end
 
 	-- The end of CastLightingBolts.
@@ -34,13 +35,13 @@ return function(C)
 
 	local function strike(self)
 		if not attached(self) then return end_cast(self) end
-		self.CurrentCastPoint = rt.static("Utility", "RandomInt", 1, self.MaxLightningPoints)
-		local point = self:GetNthLinkedRef(self.CurrentCastPoint)
-		if not (attached(point) and point:Is3DLoaded()) then return end_cast(self) end
-		self.LightningSpell:Cast(self, point)
+		self.CurrentCastPoint = world.Utility.RandomInt(1, self.MaxLightningPoints)
+		local point = world.ObjectReference.GetNthLinkedRef(self, self.CurrentCastPoint)
+		if not (attached(point) and world.ObjectReference.Is3DLoaded(point)) then return end_cast(self) end
+		world.Spell.Cast(self.LightningSpell, self, point)
 		if not self.forceQuiet then
-			self.CloseSoundinstanceID = self.CloseImpactSound:Play(point)
-			self.FarSoundinstanceID = self.CloseImpactSound:Play(point)
+			self.CloseSoundinstanceID = world.Sound.Play(self.CloseImpactSound, point)
+			self.FarSoundinstanceID = world.Sound.Play(self.CloseImpactSound, point)
 		end
 		if not self.IsConcentratedSpell then return end_cast(self) end
 		self.step = C.Step.Casting
@@ -48,8 +49,8 @@ return function(C)
 	end
 
 	function C:OnCellAttach()
-		local first = self:GetLinkedRef()
-		self.MaxLightningPoints = first and first:CountLinkedRefChain(nil, 100) or 0
+		local first = world.ObjectReference.GetLinkedRef(self)
+		self.MaxLightningPoints = first and rt.call(first, "CountLinkedRefChain", nil, 100) or 0
 		self.ShouldCastLightning = true
 		if self:GetState() == "Running" then return end -- a run happens once
 		self.waitT = 0.0
@@ -62,13 +63,13 @@ return function(C)
 		if self.step == C.Step.Waiting then
 			if not attached(self) then return next_cycle(self) end
 			if not self.PreStrikeSound then return strike(self) end
-			self.PreStrikeSoundInstanceID = self.PreStrikeSound:Play(self)
+			self.PreStrikeSoundInstanceID = world.Sound.Play(self.PreStrikeSound, self)
 			self.step = C.Step.PreStrike
 			self.waitT = self.waitT + self.PreStrikeDelay
 		elseif self.step == C.Step.PreStrike then
 			strike(self)
 		else
-			self:InterruptCast()
+			world.ObjectReference.InterruptCast(self)
 			end_cast(self)
 		end
 	end

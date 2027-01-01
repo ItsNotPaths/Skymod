@@ -4,12 +4,13 @@
 -- reads the answer and runs the same tail: give/take the book, tell MyController, and return to
 -- "Waiting".
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.asking = rt.bool(false)
 	local Waiting, Busy = rt.state(C, "waiting"), rt.state(C, "busy")
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	local function message(self)
 		local n = self.BookNumberPlaced
@@ -25,32 +26,32 @@ return function(C)
 		if akActivator ~= player() then return end
 		self:GotoState("busy")
 		self.asking = true
-		message(self):Show()
+		world.Message.Show(message(self))
 	end
 
 	function Busy:OnTick()
 		if not self.asking then return end
 		local msg = message(self)
-		local choice = msg:Answer()
-		if choice < 0 then return msg:Show() end
+		local choice = world.Message.Answer(msg)
+		if choice < 0 then return world.Message.Show(msg) end
 		self.asking = false
 		if self.BookNumberPlaced == 0 then
 			self.BookNumberPlaced = choice
 		elseif choice == 1 then
-			if self.QuestScript then self.QuestScript:GiveBookToPlayer(self.BookNumberPlaced) end
+			if self.QuestScript then rt.call(self.QuestScript, "GiveBookToPlayer", self.BookNumberPlaced) end
 			self.BookNumberPlaced = 0
 		end
 		if self.BookNumberPlaced ~= 0 then
-			local ref = self:GetLinkedRef()
-			if ref then ref:Enable(false) end
-			if self.QuestScript then self.QuestScript:TakeBookFromPlayer(self.BookNumberPlaced) end
+			local ref = world.ObjectReference.GetLinkedRef(self)
+			if ref then world.ObjectReference.Enable(ref, false) end
+			if self.QuestScript then rt.call(self.QuestScript, "TakeBookFromPlayer", self.BookNumberPlaced) end
 		end
 		if self.BookNumberPlaced == self.CorrectBookNumber then
-			if self.MyController then self.MyController:BookPlaced(self.CorrectBookNumber) end
+			if self.MyController then rt.call(self.MyController, "BookPlaced", self.CorrectBookNumber) end
 		elseif self.BookNumberPlaced == 0 then
-			if self.MyController then self.MyController:BookRemoved(self.CorrectBookNumber) end
-			local ref = self:GetLinkedRef()
-			if ref then ref:Disable(false) end
+			if self.MyController then rt.call(self.MyController, "BookRemoved", self.CorrectBookNumber) end
+			local ref = world.ObjectReference.GetLinkedRef(self)
+			if ref then world.ObjectReference.Disable(ref, false) end
 		end
 		self:GotoState("Waiting")
 	end

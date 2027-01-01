@@ -4,6 +4,7 @@
 -- right; a wrong one waited 1 s and pulled the lever back (wait for FullPulledUp). The snake
 -- lever waited 0.5 s before opening the door. Now the busy state steps it, `step` says where.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Pushing", "KillWait", "Pulling", "SnakeWait")
@@ -24,39 +25,39 @@ return function(C)
 	end
 
 	function Up:OnActivate(triggerRef)
-		if triggerRef ~= rt.static("Game", "GetPlayer") or self.correct then return end
+		if triggerRef ~= world.Game.GetPlayer() or self.correct then return end
 		self:GotoState("busy")
 		self.step = S.Pushing
-		self:RegisterForAnimationEvent(self, "FullPushedUp")
-		self:PlayAnimation("FullPush")
+		world.Form.RegisterForAnimationEvent(self, self, "FullPushedUp")
+		world.ObjectReference.PlayAnimation(self, "FullPush")
 	end
 
 	local function judge(self)
 		done(self)
 		if self.leverEagleA then
-			if self.flameEagleA:IsDisabled() and self.flameFox:IsDisabled() and self.flameWhale:IsDisabled() and self.flameSnake:IsDisabled() then
-				self.flameEagleA:Enable()
+			if world.ObjectReference.IsDisabled(self.flameEagleA) and world.ObjectReference.IsDisabled(self.flameFox) and world.ObjectReference.IsDisabled(self.flameWhale) and world.ObjectReference.IsDisabled(self.flameSnake) then
+				world.ObjectReference.Enable(self.flameEagleA)
 				self.correct = true
 			else
 				self:killSwitch()
 			end
 		elseif self.leverFox then
-			if self.flameSnake:IsDisabled() and self.flameFox:IsDisabled() then
-				self.flameFox:Enable()
+			if world.ObjectReference.IsDisabled(self.flameSnake) and world.ObjectReference.IsDisabled(self.flameFox) then
+				world.ObjectReference.Enable(self.flameFox)
 				self.correct = true
 			else
 				self:killSwitch()
 			end
 		elseif self.leverWhale then
-			if not self.flameEagleA:IsDisabled() then
-				self.flameWhale:Enable()
+			if not world.ObjectReference.IsDisabled(self.flameEagleA) then
+				world.ObjectReference.Enable(self.flameWhale)
 				self.correct = true
 			else
 				self:killSwitch()
 			end
 		elseif self.leverSnake then
-			if not self.flameFox:IsDisabled() then
-				self.flameSnake:Enable()
+			if not world.ObjectReference.IsDisabled(self.flameFox) then
+				world.ObjectReference.Enable(self.flameSnake)
 				self.step = S.SnakeWait
 				self.t = 0.5
 			else
@@ -79,12 +80,12 @@ return function(C)
 		if self.t > 0 then return end
 		if self.step == S.KillWait then
 			self.step = S.Pulling
-			self:RegisterForAnimationEvent(self, "FullPulledUp")
-			self:PlayAnimation("FullPull")
+			world.Form.RegisterForAnimationEvent(self, self, "FullPulledUp")
+			world.ObjectReference.PlayAnimation(self, "FullPull")
 		elseif self.step == S.SnakeWait then
 			done(self)
-			if self.lQuest then self.lQuest:SetStage(30) end
-			self.puzzDoor:Activate(self.openMarker)
+			if self.lQuest then world.Quest.SetCurrentStageID(self.lQuest, 30) end
+			world.ObjectReference.Activate(self.puzzDoor, self.openMarker)
 		end
 	end
 end

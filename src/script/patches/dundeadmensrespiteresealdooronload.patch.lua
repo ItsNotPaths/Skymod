@@ -15,6 +15,6 @@ return function(C)
 	function C:OnTick()
 		if not self.rsPending or self.rsT > 0 then return end
 		self.rsPending = false
-		rt.cast(self.SealedDoorRef, "dundeadmensrespitesealeddoor"):SetupSealedDoor()
+		rt.call(rt.cast(self.SealedDoorRef, "dundeadmensrespitesealeddoor"), "SetupSealedDoor")
 	end
 end

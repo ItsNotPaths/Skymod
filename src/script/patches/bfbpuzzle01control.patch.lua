@@ -5,6 +5,7 @@
 -- the lever and waited for its end event. Now a timer holds the dart delay and the event sets the
 -- position; `to_state` is the position the lever is moving to.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.to_state = rt.string("")
@@ -21,8 +22,8 @@ return function(C)
 			return self:GotoState(to)
 		end
 		local m = MOVE[self.to_state]
-		self:RegisterForAnimationEvent(self, m[2])
-		self:PlayAnimation(m[1])
+		world.Form.RegisterForAnimationEvent(self, self, m[2])
+		world.ObjectReference.PlayAnimation(self, m[1])
 	end
 
 	-- returns true when the dart delay started; the rest waits for it
@@ -32,8 +33,8 @@ return function(C)
 			return true
 		end
 		self.puzzleSolved = true
-		self.refActOnSuccess01:Activate(self.puzzleDoorActivator)
-		local openState = self.refActOnSuccess01:GetOpenState()
+		world.ObjectReference.Activate(self.refActOnSuccess01, self.puzzleDoorActivator)
+		local openState = world.ObjectReference.GetOpenState(self.refActOnSuccess01)
 		self.doorOpened = openState == 1 or openState == 2
 		return false
 	end
@@ -41,7 +42,7 @@ return function(C)
 	local function pull(self, triggerRef, to)
 		self:GotoState("busy")
 		self.to_state = to
-		self.animate = rt.cast(triggerRef, "Actor") == rt.static("Game", "GetPlayer")
+		self.animate = rt.cast(triggerRef, "Actor") == world.Game.GetPlayer()
 		if not self:doorOrDarts() then settle(self) end
 	end
 
@@ -52,7 +53,7 @@ return function(C)
 		if self.darts == nil or self.darts > 0 then return end
 		self.darts = nil
 		self.puzzleSolved = false
-		for i = 1, 4 do self["refActOnFailure0" .. i]:Activate(self) end
+		for i = 1, 4 do world.ObjectReference.Activate(self["refActOnFailure0" .. i], self) end
 		settle(self)
 	end
 

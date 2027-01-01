@@ -5,6 +5,7 @@
 -- chain, and waited waitTime before the next state. Now the event does the switch and a timer
 -- ends the wait; `switching_on` says which way. Busy's 1 s wait after its message held nothing.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.switching_on = rt.bool(false)
@@ -18,45 +19,45 @@ return function(C)
 
 	local function start(self, on)
 		self.switching_on = on
-		self:RegisterForAnimationEvent(self, self.doneEvent)
-		self:PlayAnimation(on and self.onAnim or self.offAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.doneEvent)
+		world.ObjectReference.PlayAnimation(self, on and self.onAnim or self.offAnim)
 	end
 
 	function Off:OnActivate(akActivator)
 		self:GotoState("busy")
-		if akActivator:GetItemCount(self.requiredItem) >= 1 or self.noItemRequired then
-			if not self.doesNotRemoveItem then akActivator:RemoveItem(self.requiredItem, 1, self.silenceContainerMessage) end
+		if world.ObjectReference.GetItemCount(akActivator, self.requiredItem) >= 1 or self.noItemRequired then
+			if not self.doesNotRemoveItem then world.ObjectReference.RemoveItem(akActivator, self.requiredItem, 1, self.silenceContainerMessage) end
 			return start(self, true)
 		end
-		if akActivator == rt.static("Game", "GetPlayer") and self.itemNeededMessage then self.itemNeededMessage:Show() end
+		if akActivator == world.Game.GetPlayer() and self.itemNeededMessage then world.Message.Show(self.itemNeededMessage) end
 		rest(self, true)
 	end
 
 	function On:OnActivate(akActivator)
 		self:GotoState("busy")
 		if self.itemIsNotRemovable then return self:GotoState("on") end
-		if not self.doesNotRemoveItem then akActivator:AddItem(self.requiredItem, 1, self.silenceContainerMessage) end
+		if not self.doesNotRemoveItem then world.ObjectReference.AddItem(akActivator, self.requiredItem, 1, self.silenceContainerMessage) end
 		start(self, false)
 	end
 
 	function Busy:OnActivate(akActivator)
-		if self.busyMessage then self.busyMessage:Show() end
+		if self.busyMessage then world.Message.Show(self.busyMessage) end
 	end
 
 	local function opens(r)
-		return r and (rt.cast(r, "default2stateActivator") or rt.cast(r:GetBaseObject(), "Door"))
+		return r and (rt.cast(r, "default2stateActivator") or rt.cast(world.ObjectReference.GetBaseObject(r), "Door"))
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= self.doneEvent or self.settle ~= nil then return end
 		local on = self.switching_on
-		self:Activate(self, true)
+		world.ObjectReference.Activate(self, self, true)
 		self.isOn = on
-		if on and self.itemIsNotRemovable then self:SetDestroyed(true) end
-		local link = self:GetLinkedRef()
+		if on and self.itemIsNotRemovable then world.ObjectReference.SetDestroyed(self, true) end
+		local link = world.ObjectReference.GetLinkedRef(self)
 		while opens(link) do
-			link:SetOpen(on)
-			link = link:GetLinkedRef()
+			rt.call(link, "SetOpen", on)
+			link = world.ObjectReference.GetLinkedRef(link)
 		end
 		self.settle = self.waitTime
 	end

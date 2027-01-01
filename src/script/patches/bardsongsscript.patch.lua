@@ -3,6 +3,7 @@
 -- after the song began before clearing StopSong. Both are now stages of one run; a second call
 -- while one is under way is dropped (this bard's earlier call keeps its settings).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local S = rt.sequence("Idle", "Dialogue", "Final")
 
@@ -30,7 +31,7 @@ return function(C)
             self.Playing = 0
             return abort(self)
         end
-        if Bard == self.Lurbuk and self.Lurbuk:GetCurrentPackage() == self.MorthalLurbukSleep1x5 then
+        if Bard == self.Lurbuk and world.Actor.GetCurrentPackage(self.Lurbuk) == self.MorthalLurbukSleep1x5 then
             self.Playing = 0
             return abort(self)
         end
@@ -39,12 +40,12 @@ return function(C)
         self.Playing = 1
 
         local singer = rt.cast(Bard, "actor")
-        if singer and singer:IsInFaction(self.CurrentFollowerFaction) then
+        if singer and world.Actor.IsInFaction(singer, self.CurrentFollowerFaction) then
             self.Playing = 0
             return abort(self)
         end
-        self.BardSongs_Bard:ForceRefTo(Bard)
-        self.BardSongsInstrumental_Bard:ForceRefTo(Bard)
+        world.ReferenceAlias.ForceRefTo(self.BardSongs_Bard, Bard)
+        world.ReferenceAlias.ForceRefTo(self.BardSongsInstrumental_Bard, Bard)
 
         self:RegisterLocationOwner(Bard)
 
@@ -57,29 +58,29 @@ return function(C)
             self.SavedPlayContinuous = PlayContinuous
         end
 
-        if singer and singer:GetActorBase() == self.TalsgarTheWanderer then
+        if singer and world.Actor.GetActorBase(singer) == self.TalsgarTheWanderer then
             self.SavedPlayContinuous = false
         end
 
-        if Bard == self.Sven and self.MQ106:GetStage() > 20 and self.MQ106:GetStage() < 50 then
+        if Bard == self.Sven and world.Quest.GetCurrentStageID(self.MQ106) > 20 and world.Quest.GetCurrentStageID(self.MQ106) < 50 then
             SongToPlay = song_for(self, self.LastSongPlayed, 6, 7)
         end
-        if Bard == self.Sven and self.MQ203:IsRunning() then
+        if Bard == self.Sven and world.Quest.IsRunning(self.MQ203) then
             SongToPlay = song_for(self, self.LastSongPlayed, 6, 7)
         end
 
-        if Instrument == "Instrumental" then SongToPlay = rt.static("Utility", "RandomInt", 4, 9) end
+        if Instrument == "Instrumental" then SongToPlay = world.Utility.RandomInt(4, 9) end
         if Instrument == "Flute" then SongToPlay = song_for(self, self.LastSongPlayed, 11, 12) end
         if Instrument == "Lute" then SongToPlay = song_for(self, self.LastSongPlayed, 6, 7) end
         if Instrument == "Drum" then SongToPlay = song_for(self, self.LastSongPlayed, 8, 9) end
 
         if SongToPlay == 0 then SongToPlay = self:GetRandomSong(Bard) end
 
-        if singer and singer:IsInFaction(self.CurrentFollowerFaction) then
+        if singer and world.Actor.IsInFaction(singer, self.CurrentFollowerFaction) then
             self.Playing = 0
             return abort(self)
         end
-        if not Bard:Is3DLoaded() then
+        if not world.ObjectReference.Is3DLoaded(Bard) then
             self.Playing = 0
             return abort(self)
         end
@@ -93,7 +94,7 @@ return function(C)
         if self.psStage ~= S.Idle then return end -- a run happens once
         self.psBard, self.psInstrument = Bard, Instrument
         self.psContinuous, self.psSong, self.psChangeSettings = PlayContinuous, SongToPlay, ChangeSettings
-        if not Bard:IsInDialogueWithPlayer() then return run_body(self) end
+        if not world.ObjectReference.IsInDialogueWithPlayer(Bard) then return run_body(self) end
         if ChangeSettings == false and (self.StopSong == true or self.SavedPlayContinuous == false) then
             return -- the in-loop check: returns without touching Playing
         end
@@ -107,7 +108,7 @@ return function(C)
             if self.psClock < 1.0 then return end
             self.psClock = self.psClock - 1.0
             local Bard = self.psBard
-            if not Bard:IsInDialogueWithPlayer() then return run_body(self) end
+            if not world.ObjectReference.IsInDialogueWithPlayer(Bard) then return run_body(self) end
             if self.psChangeSettings == false and (self.StopSong == true or self.SavedPlayContinuous == false) then
                 return abort(self)
             end

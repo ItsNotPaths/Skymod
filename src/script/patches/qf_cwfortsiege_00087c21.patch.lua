@@ -7,6 +7,7 @@
 -- stopped the quest after WinHoldOffScreenIfNotDoingCapitalBattles. Each now waits on that fact.
 -- Fragment_4: no change, only a log line followed StartCWCitizensFlee.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Shutdown = rt.sequence("Idle", "AwaitPlayerGone", "AwaitGarrisons")
@@ -37,30 +38,30 @@ return function(C)
 	end
 
 	local function register_reinforcements(self)
-		local q, m, fort = kmy(self), mission(self), self.Alias_Fort:GetLocation()
-		q:RegisterAliasesWithCWReinforcementScript(fort)
-		q:RegisterSpawnAttackerAliasesWithCWReinforcementScript(self.Alias_RespawnAttackerPhase1A, self.Alias_RespawnAttackerPhase1B,
+		local q, m, fort = kmy(self), mission(self), world.LocationAlias.GetLocation(self.Alias_Fort)
+		rt.call(q, "RegisterAliasesWithCWReinforcementScript", fort)
+		rt.call(q, "RegisterSpawnAttackerAliasesWithCWReinforcementScript", self.Alias_RespawnAttackerPhase1A, self.Alias_RespawnAttackerPhase1B,
 			self.Alias_RespawnAttackerPhase1C, self.Alias_RespawnAttackerPhase1D, self.Alias_RespawnAttackerPhase1FailSafe)
-		q:RegisterSpawnDefenderAliasesWithCWReinforcementScript(self.Alias_RespawnDefenderPhase1A, self.Alias_RespawnDefenderPhase1B,
+		rt.call(q, "RegisterSpawnDefenderAliasesWithCWReinforcementScript", self.Alias_RespawnDefenderPhase1A, self.Alias_RespawnDefenderPhase1B,
 			self.Alias_RespawnDefenderPhase1C, self.Alias_RespawnDefenderPhase1D, self.Alias_RespawnDefenderPhase1FailSafe)
 		if m.SpecialNonFortSiege == 0 and m.SpecialCapitalResolutionFortSiege == 0 then
-			local attacking = q.CWs:IsPlayerAttacking(fort)
-			q:SetPoolAttackerOnCWReinforcementScript(20, 1.0, 1.0, attacking)
-			q:SetPoolDefenderOnCWReinforcementScript(20, 1.0, 1.0, not attacking)
+			local attacking = rt.call(q.CWs, "IsPlayerAttacking", fort)
+			rt.call(q, "SetPoolAttackerOnCWReinforcementScript", 20, 1.0, 1.0, attacking)
+			rt.call(q, "SetPoolDefenderOnCWReinforcementScript", 20, 1.0, 1.0, not attacking)
 		else
-			q:SetInfinitePoolsOnCWReinforcementScript()
+			rt.call(q, "SetInfinitePoolsOnCWReinforcementScript")
 		end
-		q:DisableAllAliases()
-		q:RegisterInteriorSpawnerAliases(aliases(self, "Alias_InteriorSpawner", 16))
-		q:RegisterInteriorDefenderAliases(aliases(self, "Alias_InteriorDefender", 16))
-		q:CreateInteriorDefenders(fort)
-		q:DisableInteriorDefenders()
+		rt.call(q, "DisableAllAliases")
+		rt.call(q, "RegisterInteriorSpawnerAliases", aliases(self, "Alias_InteriorSpawner", 16))
+		rt.call(q, "RegisterInteriorDefenderAliases", aliases(self, "Alias_InteriorDefender", 16))
+		rt.call(q, "CreateInteriorDefenders", fort)
+		rt.call(q, "DisableInteriorDefenders")
 		if m.SpecialNonFortSiege == 1 then -- the final attack inside Solitude or Windhelm: accept at once
-			q.CWs:StartCWCitizensFlee(fort)
-			self:SetStage(10)
-			self.Alias_CWFortSiegeClutterToggle:TryToEnable()
-			self.Alias_CWFortSiegeClutterEnableForever:TryToEnable()
-			self.Alias_CWFortSiegeClutterDisableForever:TryToDisable()
+			rt.call(q.CWs, "StartCWCitizensFlee", fort)
+			world.Quest.SetCurrentStageID(self, 10)
+			rt.call(self.Alias_CWFortSiegeClutterToggle, "TryToEnable")
+			rt.call(self.Alias_CWFortSiegeClutterEnableForever, "TryToEnable")
+			rt.call(self.Alias_CWFortSiegeClutterDisableForever, "TryToDisable")
 		end
 	end
 
@@ -68,21 +69,21 @@ return function(C)
 		if self.aliasesOwed then return end
 		local q, m = kmy(self), mission(self)
 		if m.SpecialNonFortSiege == 0 and m.SpecialCapitalResolutionFortSiege == 0 then
-			m:FlagFieldCOWithPotentialMissionFactions(99, false, 0)
-			m:ResetCommonMissionProperties()
+			rt.call(m, "FlagFieldCOWithPotentialMissionFactions", 99, false, 0)
+			rt.call(m, "ResetCommonMissionProperties")
 		elseif m.SpecialCapitalResolutionFortSiege == 1 then
-			m:ResetCommonMissionProperties()
+			rt.call(m, "ResetCommonMissionProperties")
 		end
-		q:RegisterImperialAttackerAliases(aliases(self, "Alias_AttackerImperial", 10))
-		q:RegisterSonsAttackerAliases(aliases(self, "Alias_AttackerSons", 10))
-		q:RegisterImperialDefenderAliases(aliases(self, "Alias_DefenderImperial", 10))
-		q:RegisterSonsDefenderAliases(aliases(self, "Alias_DefenderSons", 10))
-		q:RegisterAttackerAliases(aliases(self, "Alias_Attacker", 10))
-		q:RegisterDefenderAliases(aliases(self, "Alias_Defender", 10))
-		q:RegisterGenericAliases(aliases(self, "Alias_BarricadeNormal", 16, 30))
+		rt.call(q, "RegisterImperialAttackerAliases", aliases(self, "Alias_AttackerImperial", 10))
+		rt.call(q, "RegisterSonsAttackerAliases", aliases(self, "Alias_AttackerSons", 10))
+		rt.call(q, "RegisterImperialDefenderAliases", aliases(self, "Alias_DefenderImperial", 10))
+		rt.call(q, "RegisterSonsDefenderAliases", aliases(self, "Alias_DefenderSons", 10))
+		rt.call(q, "RegisterAttackerAliases", aliases(self, "Alias_Attacker", 10))
+		rt.call(q, "RegisterDefenderAliases", aliases(self, "Alias_Defender", 10))
+		rt.call(q, "RegisterGenericAliases", aliases(self, "Alias_BarricadeNormal", 16, 30))
 		self.aliasesOwed = true
 		self:GotoState("Waiting")
-		q:SetUpAliases(self.Alias_Fort:GetLocation())
+		rt.call(q, "SetUpAliases", world.LocationAlias.GetLocation(self.Alias_Fort))
 		self:OnTick()
 	end
 
@@ -96,11 +97,11 @@ return function(C)
 		if self.shutdown ~= D.Idle then return end
 		local q, m = kmy(self), mission(self)
 		if m.SpecialNonFortSiege == 0 and m.SpecialCapitalResolutionFortSiege == 0 then
-			m:ProcessFieldCOFactionsOnQuestShutDown()
+			rt.call(m, "ProcessFieldCOFactionsOnQuestShutDown")
 		end
-		q.CWBattlePhase:SetValue(0)
-		q.CWs.CWThreatCombatBarksS:RegisterBattlePhaseChanged()
-		self.Alias_MapMarker:TryToEnable()
+		world.GlobalVariable.SetValue(q.CWBattlePhase, 0)
+		rt.call(rt.get(q.CWs, "CWThreatCombatBarksS"), "RegisterBattlePhaseChanged")
+		rt.call(self.Alias_MapMarker, "TryToEnable")
 		self.shutdown = D.AwaitPlayerGone
 		self:GotoState("Waiting")
 		self:OnTick()
@@ -109,45 +110,45 @@ return function(C)
 	-- Shutdown once the player left the fort, up to the owner change.
 	local function hand_over(self)
 		local q, m, cws = kmy(self), mission(self), kmy(self).CWs
-		local door = self.Alias_JarlsHouseDoor:GetReference()
-		if door then door:BlockActivation(false) end
-		cws:UnregisterEventHappening(self.Alias_Fort:GetLocation())
-		local enemies = cws:GetPlayerAllegianceEnemyFaction(true)
-		self.Alias_Jarl:TryToRemoveFromFaction(enemies)
-		self.Alias_Housecarl:TryToRemoveFromFaction(enemies)
-		rt.cast(self.Alias_Jarl, "DefaultAliasModAggression"):ResetAggression()
-		rt.cast(self.Alias_HouseCarl, "DefaultAliasModAggression"):ResetAggression()
-		q:DisableAllAliases()
-		q:DisableInteriorDefenders()
-		q:DisableBarricades()
+		local door = world.ReferenceAlias.GetReference(self.Alias_JarlsHouseDoor)
+		if door then world.ObjectReference.BlockActivation(door, false) end
+		rt.call(cws, "UnregisterEventHappening", world.LocationAlias.GetLocation(self.Alias_Fort))
+		local enemies = rt.call(cws, "GetPlayerAllegianceEnemyFaction", true)
+		rt.call(self.Alias_Jarl, "TryToRemoveFromFaction", enemies)
+		rt.call(self.Alias_Housecarl, "TryToRemoveFromFaction", enemies)
+		rt.call(rt.cast(self.Alias_Jarl, "DefaultAliasModAggression"), "ResetAggression")
+		rt.call(rt.cast(self.Alias_HouseCarl, "DefaultAliasModAggression"), "ResetAggression")
+		rt.call(q, "DisableAllAliases")
+		rt.call(q, "DisableInteriorDefenders")
+		rt.call(q, "DisableBarricades")
 		self.shutdown = D.AwaitGarrisons
 		if m.SpecialNonFortSiege == 1 or m.SpecialCapitalResolutionFortSiege == 1 then
-			cws:StopCWCitizensFlee()
-			self.Alias_CWFortSiegeClutterToggle:TryToDisable()
+			rt.call(cws, "StopCWCitizensFlee")
+			rt.call(self.Alias_CWFortSiegeClutterToggle, "TryToDisable")
 			if m.SpecialCapitalResolutionFortSiege == 1 then
-				cws:WinHoldAndSetOwner(self.Alias_Hold:GetLocation(), true, false) -- assumes the attackers won
+				rt.call(cws, "WinHoldAndSetOwner", world.LocationAlias.GetLocation(self.Alias_Hold), true, false) -- assumes the attackers won
 			end
 		else
-			q:SetNewOwnerOfFort(1000, 2000)
+			rt.call(q, "SetNewOwnerOfFort", 1000, 2000)
 		end
 	end
 
 	-- The rest of the shutdown, once the owner change is done.
 	local function clean_up(self)
-		local allies = kmy(self).CWs.CWSurrenderTemporaryAllies
-		rt.static("Game", "GetPlayer"):RemoveFromFaction(allies)
-		self.Alias_Jarl:TryToRemoveFromFaction(allies)
-		self.Alias_HouseCarl:TryToRemoveFromFaction(allies)
+		local allies = rt.get(kmy(self).CWs, "CWSurrenderTemporaryAllies")
+		world.Actor.RemoveFromFaction(world.Game.GetPlayer(), allies)
+		rt.call(self.Alias_Jarl, "TryToRemoveFromFaction", allies)
+		rt.call(self.Alias_HouseCarl, "TryToRemoveFromFaction", allies)
 		each(self, "Alias_Attacker", 10, "TryToRemoveFromFaction", allies)
 		each(self, "Alias_Defender", 10, "TryToRemoveFromFaction", allies)
 		each(self, "Alias_BarricadeNormal", 16, "TryToDisable") -- the final sieges keep them off too
-		mission(self):ToggleOnComplexWIInteractions(self.Alias_Fort)
-		kmy(self):DeleteWhenAbleInteriorDefenders() -- last
+		rt.call(mission(self), "ToggleOnComplexWIInteractions", self.Alias_Fort)
+		rt.call(kmy(self), "DeleteWhenAbleInteriorDefenders") -- last
 	end
 
 	local function shutdown_tick(self)
 		if self.shutdown == D.AwaitPlayerGone then
-			if rt.static("Game", "GetPlayer"):IsInLocation(self.Alias_Fort:GetLocation()) then return end
+			if rt.call(world.Game.GetPlayer(), "IsInLocation", world.LocationAlias.GetLocation(self.Alias_Fort)) then return end
 			hand_over(self)
 		end
 		if self.shutdown == D.AwaitGarrisons and not resetting(self) then
@@ -162,11 +163,11 @@ return function(C)
 		self.stopOwed = true
 		self:GotoState("Waiting")
 		if m.SpecialNonFortSiege == 0 and m.SpecialCapitalResolutionFortSiege == 0 then
-			m:FlagFieldCOWithMissionResultFaction(99, false)
-			local hold = self.Alias_Hold:GetLocation()
-			cws:registerMissionSuccess(hold, true)
-			cws:AddCivilWarAchievment(2, self.Alias_Fort:GetLocation())
-			cws:WinHoldOffScreenIfNotDoingCapitalBattles(hold, true, false)
+			rt.call(m, "FlagFieldCOWithMissionResultFaction", 99, false)
+			local hold = world.LocationAlias.GetLocation(self.Alias_Hold)
+			rt.call(cws, "registerMissionSuccess", hold, true)
+			rt.call(cws, "AddCivilWarAchievment", 2, world.LocationAlias.GetLocation(self.Alias_Fort))
+			rt.call(cws, "WinHoldOffScreenIfNotDoingCapitalBattles", hold, true, false)
 		end
 		self:OnTick()
 	end
@@ -174,7 +175,7 @@ return function(C)
 	local function stop_tick(self)
 		if not self.stopOwed or resetting(self) then return end
 		self.stopOwed = false
-		self:Stop()
+		world.Quest.Stop(self)
 	end
 
 	function Waiting:OnTick()

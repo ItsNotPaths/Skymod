@@ -3,6 +3,7 @@
 -- off, then disabled it and processed the list. The class already ticks (S6 split, for
 -- enabledoortocourtyard's timer); we call that first, then carry our own wait as a stage field.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Cleanup = rt.sequence("Idle", "Settle", "Drain")
 
@@ -27,11 +28,11 @@ return function(C)
 		if self.cleanup == Cleanup.Settle then
 			if self.cleanupT > 0 then return end
 			self.cleanup = Cleanup.Drain
-			tracker(self):SetActive(false)
+			rt.call(tracker(self), "SetActive", false)
 		end
 		if tracker(self).bisactive then return end
 		self.cleanup = Cleanup.Idle
-		self.dlc1vq08bossroomcleanupref:Disable()
+		world.ObjectReference.Disable(self.dlc1vq08bossroomcleanupref)
 		self:FinishTutorialRoomCleanup()
 	end
 end

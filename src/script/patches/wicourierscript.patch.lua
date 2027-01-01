@@ -3,12 +3,11 @@
 -- item out of his bag and counted one item fewer. The engine's courier API does that removal:
 -- at once, or when the dialogue ends (mydocs/s5/todo.md P13).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
-	local remove_ref = rt.native("Courier", "RemoveRef", true)
-
 	function C:removeRefFromContainer(objectRefToRemove, GiveToPlayer)
-		remove_ref(self.pCourier, self.pCourierContainer, objectRefToRemove, GiveToPlayer or false, self.pWICourierItemCount)
-		rt.cast(self.pCourier, "Actor"):EvaluatePackage()
+		world.Courier.RemoveRef(self.pCourier, self.pCourierContainer, objectRefToRemove, GiveToPlayer or false, self.pWICourierItemCount)
+		world.Actor.EvaluatePackage(rt.cast(self.pCourier, "Actor"))
 	end
 end

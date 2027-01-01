@@ -6,6 +6,7 @@
 -- (script-api.md section 2), fireT the per-child delay, fireSetup a one-shot guard so the angle
 -- setup and translate run once per child, not every tick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.05)
@@ -20,7 +21,7 @@ return function(C)
 	local Active = rt.state(C, "Firing")
 
 	local function phase_matches(self)
-		local p = self.CWBattlePhase:GetValue()
+		local p = world.GlobalVariable.GetValue(self.CWBattlePhase)
 		if p == 1 then return self.FireInPhase1
 		elseif p == 2 then return self.FireInPhase2
 		elseif p == 3 then return self.FireInPhase3
@@ -33,7 +34,7 @@ return function(C)
 	function C:StartFiring()
 		if self.firing then return end -- a run happens once
 		self.firing = true
-		self.cycleCountDown = rt.static("Utility", "RandomFloat", self.WaitTimeMin, self.WaitTimeMax)
+		self.cycleCountDown = world.Utility.RandomFloat(self.WaitTimeMin, self.WaitTimeMax)
 		self.cycleT = self.cycleCountDown
 		self.step = C.Step.Cycling
 		self:GotoState("Firing")
@@ -48,24 +49,24 @@ return function(C)
 
 	local function setup_child(self, child)
 		self.fireSetup = true
-		if child:GetParentCell() == nil or not child:Is3DLoaded() then
+		if world.ObjectReference.GetParentCell(child) == nil or not world.ObjectReference.Is3DLoaded(child) then
 			self.fireValid = false
 			self.fireT = 0.0
 			return
 		end
 		self.fireValid = true
-		local ax, ay, az = child:GetAngleX(), child:GetAngleY(), child:GetAngleZ()
+		local ax, ay, az = world.ObjectReference.GetAngleX(child), world.ObjectReference.GetAngleY(child), world.ObjectReference.GetAngleZ(child)
 		if self.AimDevianceVertical ~= 0 then
-			local dev = rt.static("Utility", "RandomFloat", -self.AimDevianceVertical, self.AimDevianceVertical)
+			local dev = world.Utility.RandomFloat(-self.AimDevianceVertical, self.AimDevianceVertical)
 			ax = self.initialAngleX + dev
 		end
 		if self.AimDevianceHorizontal ~= 0 then
-			local dev = rt.static("Utility", "RandomFloat", -self.AimDevianceHorizontal, self.AimDevianceHorizontal)
+			local dev = world.Utility.RandomFloat(-self.AimDevianceHorizontal, self.AimDevianceHorizontal)
 			az = self.initialAngleZ + dev
 		end
-		child:TranslateTo(child.X, child.Y, child.Z, ax, ay, az, 9999999)
+		world.ObjectReference.TranslateTo(child, world.ObjectReference.GetPositionX(child), world.ObjectReference.GetPositionY(child), world.ObjectReference.GetPositionZ(child), ax, ay, az, 9999999)
 		if self.TimeToFireDeviance ~= 0 then
-			self.fireT = rt.static("Utility", "RandomFloat", 0, self.TimeToFireDeviance)
+			self.fireT = world.Utility.RandomFloat(0, self.TimeToFireDeviance)
 		else
 			self.fireT = 0.0
 		end
@@ -81,11 +82,11 @@ return function(C)
 		end
 		local countRefs = self:countLinkedRefChain(nil, 100) - 1
 		while self.fireIdx <= countRefs do
-			local child = self:GetNthLinkedRef(self.fireIdx)
+			local child = world.ObjectReference.GetNthLinkedRef(self, self.fireIdx)
 			if child and not self.fireSetup then setup_child(self, child) end
 			if self.fireT > 0 then return end -- only a real per-child wait stops the pass
 			if child and self.fireValid then
-				self.WeaponToFire:fire(child, self.AmmoToFire)
+				world.Weapon.Fire(self.WeaponToFire, child, self.AmmoToFire)
 			end
 			self.fireIdx = self.fireIdx + 1
 			self.fireSetup = false

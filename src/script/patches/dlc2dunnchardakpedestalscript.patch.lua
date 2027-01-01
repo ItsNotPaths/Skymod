@@ -17,6 +17,7 @@
 -- was the boiler's, which the run waits for. `asked_by` is the aqueduct controller that asked for
 -- the insertion; it is told when the cube is in, as Papyrus did after InsertCubePlayer returned.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "ExtrudeAct", "ExtrudeActing", "ExtrudeGive", "ExtrudeReturn", "Objective", "Acting", "Effects", "Returning", "Resetting")
@@ -33,7 +34,7 @@ return function(C)
 	local Empty, Filled, Busy = rt.state(C, "Empty"), rt.state(C, "Filled"), rt.state(C, "Busy")
 
 	local function tracking(self) return rt.cast(self.DLC2dunNchardakTracking, "DLC2dunNchardakTrackingScript") end
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 	local function boiler_busy(self)
 		local b = self.Act_Boiler and rt.cast(self.Act_Boiler, "DLC2dunNchardakBoilerFX")
 		return b and b.boiler.name ~= "Idle"
@@ -45,7 +46,7 @@ return function(C)
 		if who then
 			self.asked_by = nil
 			local ref = rt.cast(who, "DLC2dunNchardakAqueductController")
-			if ref then ref:ActivationComplete() end
+			if ref then rt.call(ref, "ActivationComplete") end
 		end
 	end
 
@@ -57,14 +58,14 @@ return function(C)
 
 	local function extrude(self, by_player)
 		self.by_player = by_player
-		if by_player then tracking(self):TakeACube(false) end
+		if by_player then rt.call(tracking(self), "TakeACube", false) end
 		self.extrude_undo = self.nextEventIsBackward
 		if self.extrude_undo then
-			self:PlayAnimation("Backward")
+			world.ObjectReference.PlayAnimation(self, "Backward")
 			self.nextEventIsBackward = false
 			if by_player then self:UndoActionInstant() end
 		else
-			self:PlayAnimation("Forward")
+			world.ObjectReference.PlayAnimation(self, "Forward")
 			self.nextEventIsBackward = true
 			if by_player then self:DoActionInstant() end
 		end
@@ -75,11 +76,11 @@ return function(C)
 	local function hold(self, by_player, removing)
 		self.by_player, self.removing = by_player, removing
 		if removing then
-			self:PlayAnimation("Backward")
+			world.ObjectReference.PlayAnimation(self, "Backward")
 			self:UndoActionInstant()
 		else
-			if by_player then tracking(self):TakeACube(true) end
-			self:PlayAnimation("Forward")
+			if by_player then rt.call(tracking(self), "TakeACube", true) end
+			world.ObjectReference.PlayAnimation(self, "Forward")
 			self:DoActionInstant()
 		end
 		self.run = R.Objective
@@ -90,7 +91,7 @@ return function(C)
 		self:GotoState("Busy")
 		if not self.shouldExtrude then return hold(self, true, false) end
 		if self.nextEventIsBackward and self.ifExtrudeUseOnlyOnce then
-			self.FailureMessageAlreadyOpen:Show() -- stays Busy, as in Papyrus
+			world.Message.Show(self.FailureMessageAlreadyOpen) -- stays Busy, as in Papyrus
 			return answer(self)
 		end
 		extrude(self, true)
@@ -117,7 +118,7 @@ return function(C)
 	function C:ResetExtrudePedestal()
 		if not self.nextEventIsBackward then return end
 		self:GotoState("Busy")
-		self:PlayAnimation("Backward")
+		world.ObjectReference.PlayAnimation(self, "Backward")
 		self.nextEventIsBackward = false
 		self.run = R.Resetting
 		self.run_t = 1.5 + self.AdditionalReturnDelay
@@ -126,10 +127,10 @@ return function(C)
 	function C:PlayFX()
 		local n = self.RumbleShakeIntensity
 		if n ~= 1 and n ~= 2 then return end
-		if self.AMBRumbleShakeGreybeards then self.AMBRumbleShakeGreybeards:Play(self) end
+		if self.AMBRumbleShakeGreybeards then world.Sound.Play(self.AMBRumbleShakeGreybeards, self) end
 		if n == 1 then
-			rt.static("Game", "ShakeCamera", self, 0.15, 1)
-			player():RampRumble(0.15, 1, 1600)
+			world.Game.ShakeCamera(self, 0.15, 1)
+			rt.call(player(), "RampRumble", 0.15, 1, 1600)
 			self.fx, self.fx_t = F.Rumble, 1.0
 		else
 			self.fx, self.fx_t = F.Pause, 0.25
@@ -139,8 +140,8 @@ return function(C)
 	local function fx_tick(self)
 		if self.fx == F.Idle or self.fx_t > 0 then return end
 		if self.fx == F.Pause then
-			player():RampRumble(0.15, 1.5, 1600)
-			rt.static("Game", "ShakeCamera", self, 0.15, 1.5)
+			rt.call(player(), "RampRumble", 0.15, 1.5, 1600)
+			world.Game.ShakeCamera(self, 0.15, 1.5)
 			self.fx = F.Shaking
 			self.fx_t = self.fx_t + 3.0
 			return
@@ -160,15 +161,15 @@ return function(C)
 			self.run = R.ExtrudeGive
 			self.run_t = 0.75
 		elseif self.run == R.ExtrudeGive then
-			if self.by_player then tracking(self):GiveACube(false) end
+			if self.by_player then rt.call(tracking(self), "GiveACube", false) end
 			self.run = R.ExtrudeReturn
 			self.run_t = self.run_t + self.AdditionalReturnDelay
 		elseif self.run == R.ExtrudeReturn or self.run == R.Resetting then
 			settle(self, "Empty")
 		elseif self.run == R.Objective then
-			tracking(self):HandleCubeObjectiveEvent(self, self.isBoilerPedestal, self.isBoilerWaterPedestal, not self.removing, not self.by_player)
+			rt.call(tracking(self), "HandleCubeObjectiveEvent", self, self.isBoilerPedestal, self.isBoilerWaterPedestal, not self.removing, not self.by_player)
 			if self.removing then
-				if self.by_player then tracking(self):GiveACube(true) end
+				if self.by_player then rt.call(tracking(self), "GiveACube", true) end
 				self:UndoAction(1)
 			else
 				self:DoAction(1)
@@ -200,12 +201,12 @@ return function(C)
 		if self.SuppressActivation then
 			-- aqueduct bridges: only the puzzle controller activates them
 			if rt.cast(akActivator, "Actor") then return end
-			if p:GetItemCount(self.DLC2dunNchardakCube) <= 0 then return self.FailureMessageNoCube:Show() end
+			if world.ObjectReference.GetItemCount(p, self.DLC2dunNchardakCube) <= 0 then return world.Message.Show(self.FailureMessageNoCube) end
 			self.asked_by = akActivator
 			return self:InsertCubePlayer()
 		end
 		if akActivator ~= p then return end
-		if akActivator:GetItemCount(self.DLC2dunNchardakCube) <= 0 then return self.FailureMessageNoCube:Show() end
+		if world.ObjectReference.GetItemCount(akActivator, self.DLC2dunNchardakCube) <= 0 then return world.Message.Show(self.FailureMessageNoCube) end
 		self:InsertCubePlayer()
 	end
 
@@ -217,14 +218,14 @@ return function(C)
 		if not self.initialized then
 			self.initialized = true
 			if self.StartsFilled then
-				self:RegisterForAnimationEvent(self, "Left")
-				self:PlayAnimation("Forward")
+				world.Form.RegisterForAnimationEvent(self, self, "Left")
+				world.ObjectReference.PlayAnimation(self, "Forward")
 			end
 		elseif not self.shouldExtrude then
 			if self:GetState() == "Empty" then
-				self:PlayAnimation("Backward")
+				world.ObjectReference.PlayAnimation(self, "Backward")
 			elseif self:GetState() == "Filled" then
-				self:PlayAnimation("Forward")
+				world.ObjectReference.PlayAnimation(self, "Forward")
 			end
 		end
 	end

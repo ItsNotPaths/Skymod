@@ -6,6 +6,7 @@
 -- be dropped; the old loop notices ShouldRumble false at its next wait and stops. Now one stage
 -- field plus a timer, both driven from the "Rumbling" state's OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local S = rt.sequence("Wind1", "Wind2", "LoopWait", "LoopPulse")
@@ -16,24 +17,24 @@ return function(C)
 	local Rumbling = rt.state(C, "Rumbling")
 
 	local function pulse(self, volume, camShake, knockAmt)
-		if not (self:Is3DLoaded() and self.shouldrumble) then return false end
-		local player = rt.static("Game", "GetPlayer")
-		local id = self.ambrumbleshake:Play(self)
-		rt.static("Sound", "SetInstanceVolume", id, volume)
-		rt.static("Game", "ShakeCamera", player, camShake, 1.5)
-		rt.static("Game", "ShakeController", camShake, camShake, 1.5)
-		player:KnockAreaEffect(knockAmt, 16)
+		if not (world.ObjectReference.Is3DLoaded(self) and self.shouldrumble) then return false end
+		local player = world.Game.GetPlayer()
+		local id = world.Sound.Play(self.ambrumbleshake, self)
+		world.Sound.SetInstanceVolume(id, volume)
+		world.Game.ShakeCamera(player, camShake, 1.5)
+		world.Game.ShakeController(camShake, camShake, 1.5)
+		world.ObjectReference.KnockAreaEffect(player, knockAmt, 16)
 		self:PlaceDustExplosions()
 		return true
 	end
 
 	function C:ForceRumbleAndResetTimer()
-		local player = rt.static("Game", "GetPlayer")
-		local id = self.ambrumbleshake:Play(self)
-		rt.static("Sound", "SetInstanceVolume", id, 0.7)
-		rt.static("Game", "ShakeCamera", player, 0.5, 1.5)
-		rt.static("Game", "ShakeController", 0.5, 0.5, 1.5)
-		player:KnockAreaEffect(0.3, 16)
+		local player = world.Game.GetPlayer()
+		local id = world.Sound.Play(self.ambrumbleshake, self)
+		world.Sound.SetInstanceVolume(id, 0.7)
+		world.Game.ShakeCamera(player, 0.5, 1.5)
+		world.Game.ShakeController(0.5, 0.5, 1.5)
+		world.ObjectReference.KnockAreaEffect(player, 0.3, 16)
 		self:PlaceDustExplosions()
 		self.rumbleStage = S.Wind1
 		self.rumbleT = 1.0
@@ -43,16 +44,16 @@ return function(C)
 	function C:HandleRumble()
 		if self:GetState() == "Rumbling" and self.rumbleStage >= S.LoopWait then return end -- already looping
 		self.rumbleStage = S.LoopWait
-		self.rumbleT = rt.static("Utility", "RandomFloat", self.waitforrumblemin, self.waitforrumblemax)
+		self.rumbleT = world.Utility.RandomFloat(self.waitforrumblemin, self.waitforrumblemax)
 		self:GotoState("Rumbling")
 	end
 
 	function Rumbling:OnTick()
 		if self.rumbleT > 0 then return end
 		if self.rumbleStage == S.Wind1 then
-			local player = rt.static("Game", "GetPlayer")
-			rt.static("Game", "ShakeCamera", player, 0.3, 3)
-			rt.static("Game", "ShakeController", 0.3, 0.3, 3)
+			local player = world.Game.GetPlayer()
+			world.Game.ShakeCamera(player, 0.3, 3)
+			world.Game.ShakeController(0.3, 0.3, 3)
 			self.rumbleStage = S.Wind2
 			self.rumbleT = self.waitforrumblemax
 			return
@@ -60,11 +61,11 @@ return function(C)
 		if self.rumbleStage == S.Wind2 then
 			self.shouldrumble = true
 			self.rumbleStage = S.LoopWait
-			self.rumbleT = rt.static("Utility", "RandomFloat", self.waitforrumblemin, self.waitforrumblemax)
+			self.rumbleT = world.Utility.RandomFloat(self.waitforrumblemin, self.waitforrumblemax)
 			return
 		end
 		if self.rumbleStage == S.LoopWait then
-			if self.dlc1arkgnthamzrumbleglobal:GetValue() == 0 then self.shouldrumble = false end
+			if world.GlobalVariable.GetValue(self.dlc1arkgnthamzrumbleglobal) == 0 then self.shouldrumble = false end
 			if not self.shouldrumble then
 				self:GotoState("")
 				return
@@ -72,7 +73,7 @@ return function(C)
 			local fired
 			if not self.checkdistance then
 				fired = pulse(self, 0.5, 0.3, 0.1)
-			elseif rt.static("Game", "GetPlayer"):GetDistance(self) < self.distancefromtrigger then
+			elseif world.ObjectReference.GetDistance(world.Game.GetPlayer(), self) < self.distancefromtrigger then
 				fired = pulse(self, 0.3, 0.2, 0.1)
 			end
 			if fired then
@@ -80,16 +81,16 @@ return function(C)
 				self.rumbleT = 1.0
 			else
 				self.rumbleStage = S.LoopWait
-				self.rumbleT = rt.static("Utility", "RandomFloat", self.waitforrumblemin, self.waitforrumblemax)
+				self.rumbleT = world.Utility.RandomFloat(self.waitforrumblemin, self.waitforrumblemax)
 			end
 			return
 		end
 		if self.rumbleStage == S.LoopPulse then
-			local player = rt.static("Game", "GetPlayer")
-			rt.static("Game", "ShakeCamera", player, 0.1, 3)
-			rt.static("Game", "ShakeController", 0.1, 0.1, 3)
+			local player = world.Game.GetPlayer()
+			world.Game.ShakeCamera(player, 0.1, 3)
+			world.Game.ShakeController(0.1, 0.1, 3)
 			self.rumbleStage = S.LoopWait
-			self.rumbleT = rt.static("Utility", "RandomFloat", self.waitforrumblemin, self.waitforrumblemax)
+			self.rumbleT = world.Utility.RandomFloat(self.waitforrumblemin, self.waitforrumblemax)
 		end
 	end
 end

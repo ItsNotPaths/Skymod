@@ -2,6 +2,7 @@
 -- OnActivate freed each present prisoner in turn, waiting 0.25 s between the faction removal and
 -- the package re-evaluation. A step index plus a timer now walk the same list.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local PRISONERS = { "Prisoner01", "Prisoner02", "Prisoner03", "Prisoner04",
 	"Prisoner05", "Prisoner06", "PrisonerLink" }
@@ -19,14 +20,14 @@ return function(C)
 				self.pdIdx = self.pdIdx + 1
 			elseif not self.pdRemoved then
 				local ref = rt.cast(p, "Actor")
-				if ref then ref:RemoveFromFaction(self.dunPrisonerFaction) end
+				if ref then world.Actor.RemoveFromFaction(ref, self.dunPrisonerFaction) end
 				self.pdRemoved = true
 				self.pdT = self.pdT + 0.25
 				return
 			else
 				if self.pdT > 0 then return end
 				local ref = rt.cast(p, "Actor")
-				if ref then ref:EvaluatePackage() end
+				if ref then world.Actor.EvaluatePackage(ref) end
 				self.pdRemoved = false
 				self.pdIdx = self.pdIdx + 1
 			end

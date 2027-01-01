@@ -1,6 +1,7 @@
 -- pex: waiting.onactivate c64ddf3b
 -- The bar went busy, played Pull and waited for Reset. The event now returns it to waiting.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Waiting, Busy = rt.state(C, "Waiting"), rt.state(C, "busy")
@@ -8,8 +9,8 @@ return function(C)
 	function Waiting:OnActivate(triggerRef)
 		self:GotoState("busy")
 		self:doorOrDarts()
-		self:RegisterForAnimationEvent(self, "Reset")
-		self:PlayAnimation("Pull")
+		world.Form.RegisterForAnimationEvent(self, self, "Reset")
+		world.ObjectReference.PlayAnimation(self, "Pull")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)

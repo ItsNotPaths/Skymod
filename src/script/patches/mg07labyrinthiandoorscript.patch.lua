@@ -3,6 +3,7 @@
 -- hid itself and opened the real door for the player. Now the event starts a timer and OnTick in
 -- inactive finishes; `opener` is who inserted the stone.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.opener = rt.form("ObjectReference")
@@ -11,15 +12,15 @@ return function(C)
 	local Waiting, Inactive = rt.state(C, "waiting"), rt.state(C, "inactive")
 
 	function Waiting:OnActivate(actronaut)
-		local player = rt.static("Game", "GetPlayer")
-		if actronaut ~= player or not self.MG07:GetStageDone(10) or player:GetItemCount(self.MG07Keystone) < 1 then
-			return self.dunLabyrinthianDenialMSG:Show()
+		local player = world.Game.GetPlayer()
+		if actronaut ~= player or not world.Quest.IsStageDone(self.MG07, 10) or world.ObjectReference.GetItemCount(player, self.MG07Keystone) < 1 then
+			return world.Message.Show(self.dunLabyrinthianDenialMSG)
 		end
 		self:GotoState("inactive")
-		player:RemoveItem(self.MG07Keystone, player:GetItemCount(self.MG07Keystone))
+		world.ObjectReference.RemoveItem(player, self.MG07Keystone, world.ObjectReference.GetItemCount(player, self.MG07Keystone))
 		self.opener = actronaut
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation("Insert")
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, "Insert")
 	end
 
 	function Inactive:OnAnimationEvent(akSource, asEventName)
@@ -30,8 +31,8 @@ return function(C)
 	function Inactive:OnTick()
 		if self.open_t == nil or self.open_t > 0 then return end
 		self.open_t = nil
-		self:Disable()
-		self.myDoor:Activate(self.opener)
+		world.ObjectReference.Disable(self)
+		world.ObjectReference.Activate(self.myDoor, self.opener)
 		self.opener = nil
 	end
 end

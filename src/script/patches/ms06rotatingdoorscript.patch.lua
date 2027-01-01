@@ -5,6 +5,7 @@
 -- RIGHTpos) after the lever's end event. Now `off_t` is that wait; the class OnTick runs the
 -- split ticks, then ends it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.off_t = rt.timer_off()
@@ -13,12 +14,12 @@ return function(C)
 
 	local function move(self, anim, done)
 		self:GotoState("busyState")
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Off:OnActivate(triggerRef)
-		self.myDoor = self:GetLinkedRef() -- the original's load-order hack
+		self.myDoor = world.ObjectReference.GetLinkedRef(self) -- the original's load-order hack
 		if self.leftNEXT then move(self, "pushDown", "pushed") else move(self, "pullDown", "pulled") end
 	end
 	function Left:OnActivate(triggerRef) move(self, "pushUp", "unPushed") end

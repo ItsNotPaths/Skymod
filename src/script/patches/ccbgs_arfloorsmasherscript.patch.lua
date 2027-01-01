@@ -2,6 +2,7 @@
 -- The smasher rose, held fDelayReturn, fell and rested fDelayReset, all inside one trigger event.
 -- Now each rise and fall ends on its TransitionComplete event and each hold is a timer.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Rising", "Up", "Falling", "Down")
@@ -16,10 +17,10 @@ return function(C)
 		if self.bPlayerOnly and akActionRef ~= self.PlayerREF then return end
 		self:GotoState("Busy")
 		self.victim = akActionRef
-		self.ccBGS_TRP_TRPARFloorSmasherUp01SD:Play(akActionRef)
+		world.Sound.Play(self.ccBGS_TRP_TRPARFloorSmasherUp01SD, akActionRef)
 		self.step = S.Rising
-		self:RegisterForAnimationEvent(self, "TransitionComplete")
-		self:PlayAnimation("Stage2")
+		world.Form.RegisterForAnimationEvent(self, self, "TransitionComplete")
+		world.ObjectReference.PlayAnimation(self, "Stage2")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
@@ -37,8 +38,8 @@ return function(C)
 		if self.t > 0 then return end
 		if self.step == S.Up then
 			self.step = S.Falling
-			self.ccBGS_TRP_TRPARFloorSmasherDown01SD:Play(self.victim)
-			self:PlayAnimation("Stage1")
+			world.Sound.Play(self.ccBGS_TRP_TRPARFloorSmasherDown01SD, self.victim)
+			world.ObjectReference.PlayAnimation(self, "Stage1")
 		elseif self.step == S.Down then
 			self.step = S.Idle
 			self:GotoState("Waiting")

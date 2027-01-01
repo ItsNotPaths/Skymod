@@ -3,6 +3,7 @@
 -- waited for TransitionComplete, then reset if the trigger was empty. Now a timer steps the
 -- activation and the event ends the press.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Activating", "Settling", "Pressing")
@@ -13,9 +14,9 @@ return function(C)
 	local Active, DoNothing = rt.state(C, "Active"), rt.state(C, "DoNothing")
 
 	local function press(self)
-		self.TriggerSound:Play(self)
-		self:RegisterForAnimationEvent(self, "TransitionComplete")
-		self.step = self:PlayAnimation("Stage2") and S.Pressing or S.Idle
+		world.Sound.Play(self.TriggerSound, self)
+		world.Form.RegisterForAnimationEvent(self, self, "TransitionComplete")
+		self.step = world.ObjectReference.PlayAnimation(self, "Stage2") and S.Pressing or S.Idle
 	end
 
 	function Active:OnBeginState()
@@ -25,7 +26,7 @@ return function(C)
 			self.step = S.Activating
 			self.t = 0.1
 		else
-			self:Activate(self)
+			world.ObjectReference.Activate(self, self)
 			press(self)
 		end
 	end
@@ -33,7 +34,7 @@ return function(C)
 	function DoNothing:OnTick()
 		if self.t > 0 then return end
 		if self.step == S.Activating then
-			self:Activate(self)
+			world.ObjectReference.Activate(self, self)
 			self.step = S.Settling
 			self.t = self.t + 0.1
 		elseif self.step == S.Settling then
@@ -46,7 +47,7 @@ return function(C)
 		self.step = S.Idle
 		if self.ObjectsInTrigger == 0 then
 			self:GotoState("Inactive")
-			self:PlayAnimation("Stage1")
+			world.ObjectReference.PlayAnimation(self, "Stage1")
 		end
 	end
 end

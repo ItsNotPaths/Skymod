@@ -6,6 +6,7 @@
 -- when solved, lit the flame and drained the player. Now the event finishes the turn; `going_to`
 -- is the state it ends in, `side` the marker side, `turner` who turned it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.going_to = rt.string("")
@@ -16,33 +17,33 @@ return function(C)
 	local function marker(self, side) return side == "outer" and self.xmarkerOuter or self.xmarkerInner end
 
 	local function tail(self)
-		if not self.solved then rt.static("Sound", "StopInstance", self.flameSoundInstanceID) end
+		if not self.solved then world.Sound.StopInstance(self.flameSoundInstanceID) end
 	end
 
 	local function turn(self, triggerRef, anim, going_to, side)
 		self.isAnimating = true
 		self.going_to, self.side, self.turner = going_to, side, triggerRef
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Mid:OnActivate(triggerRef)
-		if self.mainScript:GetState() == "Solution" and not self.isAnimating then
-			local inner, outer = triggerRef:GetDistance(self.xmarkerInner), triggerRef:GetDistance(self.xmarkerOuter)
+		if rt.call(self.mainScript, "GetState") == "Solution" and not self.isAnimating then
+			local inner, outer = world.ObjectReference.GetDistance(triggerRef, self.xmarkerInner), world.ObjectReference.GetDistance(triggerRef, self.xmarkerOuter)
 			if inner < outer then return turn(self, triggerRef, "outer", "outer", "outer") end
 			if outer < inner then return turn(self, triggerRef, "inner", "inner", "inner") end
 		elseif not self.isAnimating then
-			self.wontBudge:Show()
+			world.Message.Show(self.wontBudge)
 		end
 		tail(self)
 	end
 
 	local function to_mid(self, triggerRef, side)
-		if self.mainScript:GetState() == "Solution" and not self.locked and not self.isAnimating then
+		if rt.call(self.mainScript, "GetState") == "Solution" and not self.locked and not self.isAnimating then
 			self:GotoState("mid")
 			return turn(self, triggerRef, "mid", "", side)
 		elseif not self.isAnimating then
-			self.wontBudge:Show()
+			world.Message.Show(self.wontBudge)
 		end
 		tail(self)
 	end
@@ -57,14 +58,14 @@ return function(C)
 		self.going_to = ""
 		if to ~= "" then self:GotoState(to) end
 		if self.solved then
-			self:PlayAnimation("flameon")
+			world.ObjectReference.PlayAnimation(self, "flameon")
 			if to ~= "" then -- lit from the middle: the flame and the drain on the player
-				self.FXSeranaTombDrainLife2D:Play(rt.static("Game", "GetPlayer"))
-				self.flameSoundInstanceID = self.QSTSeranaTombBrazierFireLPM:Play(marker(self, side))
+				world.Sound.Play(self.FXSeranaTombDrainLife2D, world.Game.GetPlayer())
+				self.flameSoundInstanceID = world.Sound.Play(self.QSTSeranaTombBrazierFireLPM, marker(self, side))
 			end
-			trig:RampRumble(0.1, 1, 64)
-			self.TargVFX:Play(trig, 2.0, marker(self, side))
-			self.CastShader:Play(self, 2.0)
+			rt.call(trig, "RampRumble", 0.1, 1, 64)
+			world.VisualEffect.Play(self.TargVFX, trig, 2.0, marker(self, side))
+			world.EffectShader.Play(self.CastShader, self, 2.0)
 		end
 		tail(self)
 	end

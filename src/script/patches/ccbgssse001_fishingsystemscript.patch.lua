@@ -12,6 +12,7 @@
 -- of its own run, stepped by OnTick. A caller waits for its callee's run to be Idle, and the lock
 -- (handlingInputOrUpdate) is released when the run its holder waits for (`handling`) ends.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Camera = rt.sequence("Idle", "Drawing", "FadingOut", "Sheathing", "LoadingRod", "FadingIn")
@@ -41,17 +42,16 @@ return function(C)
 	rt.params(C, "CatchFail", { { "abFastExit" }, { "abReduceFishPopulation", false } })
 	local split_tick = C.__fn.ontick
 
-	local function game(fn, ...) return rt.static("Game", fn, ...) end
-	local function marker(self) return self.currentFishingSupplies:GetFishingMarker() end
-	local function catch_type(self) return self.nextCatchData:getCatchType() end
+	local function marker(self) return rt.call(self.currentFishingSupplies, "GetFishingMarker") end
+	local function catch_type(self) return rt.call(self.nextCatchData, "getCatchType") end
 	local function is_fish(self) return self:IsFishCatchType(catch_type(self)) end
 
 	-- SetupCameraAndPosition
 
 	function C:SetupCameraAndPosition(abContinueFishing)
 		if self.camera ~= CA.Idle then return end
-		self.startedInFirstPerson = self.PlayerRef:GetAnimationVariableBool("IsFirstPerson")
-		self.startedWithTorch = self.PlayerRef:GetEquippedItemType(0) == 11 -- left hand, torch
+		self.startedInFirstPerson = world.ObjectReference.GetAnimationVariableBool(self.PlayerRef, "IsFirstPerson")
+		self.startedWithTorch = world.Actor.GetEquippedItemType(self.PlayerRef, 0) == 11 -- left hand, torch
 		self.continueFishing = abContinueFishing
 		self.camera = CA.Drawing
 		self.camera_t = 0.0
@@ -60,17 +60,16 @@ return function(C)
 
 	local function player_unmoved(self)
 		local p, m = self.PlayerRef, marker(self)
-		local floor = function(x) return rt.static("Math", "Floor", x) end
-		return p:GetAngleX() == 0.0 and p:GetAngleZ() == m:GetAngleZ()
-			and floor(p:GetPositionX()) == floor(m:GetPositionX())
-			and floor(p:GetPositionY()) == floor(m:GetPositionY())
+		local floor = function(x) return world.Math.Floor(x) end
+		return world.ObjectReference.GetAngleX(p) == 0.0 and world.ObjectReference.GetAngleZ(p) == world.ObjectReference.GetAngleZ(m)
+			and floor(world.ObjectReference.GetPositionX(p)) == floor(world.ObjectReference.GetPositionX(m))
+			and floor(world.ObjectReference.GetPositionY(p)) == floor(world.ObjectReference.GetPositionY(m))
 			and self.startedInFirstPerson and not self.hasWeaponDrawn
 	end
 
 	local function drawn(self)
-		self.hasWeaponDrawn = self.PlayerRef:IsWeaponDrawn()
-		game("DisablePlayerControls", { abMovement = true, abFighting = true, abCamSwitch = true, abLooking = true,
-			abSneaking = true, abMenu = true, abActivate = false, abJournalTabs = true })
+		self.hasWeaponDrawn = world.Actor.IsWeaponDrawn(self.PlayerRef)
+		world.Game.DisablePlayerControls(true, true, true, true, true, true, false, true)
 		self.resetView = not (self.continueFishing and player_unmoved(self))
 		if not self.resetView then
 			self.camera = CA.LoadingRod
@@ -79,20 +78,20 @@ return function(C)
 		end
 		self.camera = CA.FadingOut
 		self.camera_t = self.DURATION_FADETOBLACKCROSSFADE - 0.1
-		self.ccBGSSSE001_FadeToBlackImod:ApplyCrossFade(self.DURATION_FADETOBLACKCROSSFADE)
+		world.ImageSpaceModifier.ApplyCrossFade(self.ccBGSSSE001_FadeToBlackImod, self.DURATION_FADETOBLACKCROSSFADE)
 	end
 
 	local function sheathed(self)
 		self.camera = CA.LoadingRod
 		self.camera_t = self.camera_t + self.DURATION_RODLOADTIME
-		if self.startedWithTorch then self.PlayerRef:UnequipItem{ akItem = self.Torch01, abSilent = true } end
-		if not self.startedInFirstPerson then game("ForceFirstPerson") end
+		if self.startedWithTorch then world.Actor.UnequipItem(self.PlayerRef, self.Torch01, false, true) end
+		if not self.startedInFirstPerson then world.Game.ForceFirstPerson() end
 		self:MovePlayerToFishingMarker()
 	end
 
 	local function blacked_out(self)
-		self.ccBGSSSE001_FadeToBlackImod:PopTo(self.ccBGSSSE001_FadeToBlackHoldImod)
-		self.ccBGSSSE001_FishingFollowerIdleQuest:Start()
+		world.ImageSpaceModifier.PopTo(self.ccBGSSSE001_FadeToBlackImod, self.ccBGSSSE001_FadeToBlackHoldImod)
+		world.Quest.Start(self.ccBGSSSE001_FishingFollowerIdleQuest)
 		if not self.hasWeaponDrawn then return sheathed(self) end
 		self.camera = CA.Sheathing
 		self.camera_t = self.camera_t + self.DURATION_SHEATHEWEAPON
@@ -106,13 +105,13 @@ return function(C)
 		else
 			self.camera = CA.Idle
 		end
-		self.fishingRodActivator:TranslateToRef(m, 2000.0, 2000.0)
-		self.MoveDetectRef:IgnoreTriggerEvents()
-		self.ccBGSSSE001_NavBlockerRef:MoveTo{ akTarget = m, abMatchRotation = true }
-		self.ReelLineRef:MoveTo{ akTarget = m, abMatchRotation = true }
-		self.MoveDetectRef:MoveTo{ akTarget = m, abMatchRotation = true }
-		self.MoveDetectRef:IgnoreTriggerEvents(false)
-		if self.resetView then self.ccBGSSSE001_FadeToBlackHoldImod:PopTo(self.ccBGSSSE001_FadeToBlackBackImod) end
+		rt.call(self.fishingRodActivator, "TranslateToRef", m, 2000.0, 2000.0)
+		rt.call(self.MoveDetectRef, "IgnoreTriggerEvents", true)
+		world.ObjectReference.MoveTo(self.ccBGSSSE001_NavBlockerRef, m, 0.0, 0.0, 0.0, true)
+		world.ObjectReference.MoveTo(self.ReelLineRef, m, 0.0, 0.0, 0.0, true)
+		world.ObjectReference.MoveTo(self.MoveDetectRef, m, 0.0, 0.0, 0.0, true)
+		rt.call(self.MoveDetectRef, "IgnoreTriggerEvents", false)
+		if self.resetView then world.ImageSpaceModifier.PopTo(self.ccBGSSSE001_FadeToBlackHoldImod, self.ccBGSSSE001_FadeToBlackBackImod) end
 	end
 
 	local function camera_tick(self)
@@ -134,8 +133,8 @@ return function(C)
 
 	function C:Fish(abContinueFishing)
 		if self.cast ~= CS.Idle then return end
-		self.currentFishingSupplies:UpdateFish()
-		self.DialogueQuest:StartUpdating()
+		rt.call(self.currentFishingSupplies, "UpdateFish")
+		rt.call(self.DialogueQuest, "StartUpdating")
 		self.fishingRodActivator = self:PlaceFishingRodActivator(self.currentFishingRodType)
 		self:FishingDebug("Placing fishing rod activator " .. tostring(self.fishingRodActivator))
 		self.cast = CS.Positioning
@@ -169,8 +168,8 @@ return function(C)
 		if self.hook ~= HK.Idle then return end
 		self.hook = HK.Beat
 		self.hook_t = self.DURATION_HOOKED_ANIM_WAIT
-		self.fishingRodActivator:SetAnimationVariableFloat(self.LINETUG_ANIMVAR, tug)
-		self.fishingRodActivator:PlayAnimation(self.NIBBLE_ANIM)
+		world.ObjectReference.SetAnimationVariableFloat(self.fishingRodActivator, self.LINETUG_ANIMVAR, tug)
+		world.ObjectReference.PlayAnimation(self.fishingRodActivator, self.NIBBLE_ANIM)
 	end
 
 	function C:PlayHookedFishAnimation() start_hook(self, self.LINETUG_TYPE_TUGFISH) end
@@ -183,10 +182,10 @@ return function(C)
 				self.RUMBLE_STRENGTH_HOOKED_LEFTCONSTANT, self.RUMBLE_STRENGTH_HOOKED_RIGHTCONSTANT
 		end
 		local ct = catch_type(self)
-		if ct == self.ccBGSSSE001_CatchTypeSmallFish:GetValueInt() then
+		if ct == rt.call(self.ccBGSSSE001_CatchTypeSmallFish, "GetValueInt") then
 			return self.RUMBLE_STRENGTH_HOOKEDSMALLFISH_LEFT, self.RUMBLE_STRENGTH_HOOKEDSMALLFISH_RIGHT,
 				self.RUMBLE_STRENGTH_HOOKED_LEFTCONSTANT, self.RUMBLE_STRENGTH_HOOKED_RIGHTCONSTANT
-		elseif ct == self.ccBGSSSE001_CatchTypeLargeFish:GetValueInt() then
+		elseif ct == rt.call(self.ccBGSSSE001_CatchTypeLargeFish, "GetValueInt") then
 			return self.RUMBLE_STRENGTH_HOOKEDLARGEFISH_LEFT, self.RUMBLE_STRENGTH_HOOKEDLARGEFISH_RIGHT,
 				self.RUMBLE_STRENGTH_HOOKEDLARGEFISH_LEFTCONSTANT, self.RUMBLE_STRENGTH_HOOKEDLARGEFISH_RIGHTCONSTANT
 		end
@@ -196,18 +195,18 @@ return function(C)
 		if self.hook == HK.Idle or self.hook_t > 0 then return end
 		local left, right, left_const, right_const = rumble(self)
 		if self.hook == HK.Beat then
-			self.fishingRodActivator:PlayAnimation(is_fish(self) and self.LINETUG_FISH_ANIM or self.LINETUG_OBJECT_ANIM)
+			world.ObjectReference.PlayAnimation(self.fishingRodActivator, is_fish(self) and self.LINETUG_FISH_ANIM or self.LINETUG_OBJECT_ANIM)
 			if not left then
 				self.hook = HK.Idle
 				return
 			end
 			self.hook = HK.Rumbling
 			self.hook_t = self.hook_t + self.RUMBLE_DURATION_HOOKED - 0.1
-			game("ShakeController", left, right, self.RUMBLE_DURATION_HOOKED)
+			world.Game.ShakeController(left, right, self.RUMBLE_DURATION_HOOKED)
 			return
 		end
 		self.hook = HK.Idle
-		game("ShakeController", left_const, right_const, self.RUMBLE_DURATION_HOOKEDCONSTANT)
+		world.Game.ShakeController(left_const, right_const, self.RUMBLE_DURATION_HOOKEDCONSTANT)
 	end
 
 	-- CatchFail, CatchSuccess, ShowFanfareScreenAndAddCaughtItem
@@ -231,36 +230,36 @@ return function(C)
 		self:FishingDebug("Catch success!")
 		self.resolve = RS.Catching
 		self.resolve_t = self.DURATION_CATCH
-		self:UnregisterForUpdate()
-		self.ccBGSSSE001_CatchSuccessSM:Play(self.PlayerRef)
+		world.Form.UnregisterForUpdate(self)
+		world.Sound.Play(self.ccBGSSSE001_CatchSuccessSM, self.PlayerRef)
 		self:PlayCatchSuccessAnimation()
 	end
 
 	local function landed(self)
 		local data, supplies = self.nextCatchData, self.currentFishingSupplies
 		self.resolve = RS.Showing
-		self.ccBGSSSE001_ITMFishUpSM:Play(self.PlayerRef)
-		if self.lastCatchWasRare then self.ccBGSSSE001_RareCatchSM:Play(self.PlayerRef) end
-		if data.isOneTimeCatch then self.ccBGSSSE001_OneTimeCaughtList:AddForm(data) end
+		world.Sound.Play(self.ccBGSSSE001_ITMFishUpSM, self.PlayerRef)
+		if self.lastCatchWasRare then world.Sound.Play(self.ccBGSSSE001_RareCatchSM, self.PlayerRef) end
+		if rt.get(data, "isOneTimeCatch") then world.FormList.AddForm(self.ccBGSSSE001_OneTimeCaughtList, data) end
 		if is_fish(self) then
 			self:TryToStartQuestAfterFirstCatch()
-			supplies:UpdateFishCatchSuccess()
-			supplies:ReduceFishPopulation(1)
+			rt.call(supplies, "UpdateFishCatchSuccess")
+			rt.call(supplies, "ReduceFishPopulation", 1)
 		end
-		self:ShowFanfareScreenAndAddCaughtItem(data:getCaughtObject())
+		self:ShowFanfareScreenAndAddCaughtItem(rt.call(data, "getCaughtObject"))
 	end
 
 	local function shown(self)
 		local supplies = self.currentFishingSupplies
 		self.resolve = RS.Idle
-		if self.isQuestItemCatch and supplies.myQuestStageToSet ~= -1 then
-			supplies.myQuest:SetStage(supplies.myQuestStageToSet)
+		if self.isQuestItemCatch and rt.get(supplies, "myQuestStageToSet") ~= -1 then
+			world.Quest.SetCurrentStageID(rt.get(supplies, "myQuest"), rt.get(supplies, "myQuestStageToSet"))
 		end
 		local listener = self.RadiantFishEventListener
-		if listener and listener.FishingSpot:GetRef() == supplies then
-			listener:CatchEvent(self.nextCatchData:getCaughtObject(), catch_type(self))
+		if listener and world.ReferenceAlias.GetReference(rt.get(listener, "FishingSpot")) == supplies then
+			rt.call(listener, "CatchEvent", rt.call(self.nextCatchData, "getCaughtObject"), catch_type(self))
 		end
-		self:CleanUp()
+		self:CleanUp(false)
 	end
 
 	local function resolve_tick(self)
@@ -273,9 +272,9 @@ return function(C)
 		self.resolve = RS.Idle
 		if self.reduceOwed then
 			self.reduceOwed = false
-			self.currentFishingSupplies:ReduceFishPopulation(1)
+			rt.call(self.currentFishingSupplies, "ReduceFishPopulation", 1)
 		end
-		self:CleanUp()
+		self:CleanUp(false)
 	end
 
 	function C:ShowFanfareScreenAndAddCaughtItem(akCaughtObject)
@@ -283,10 +282,9 @@ return function(C)
 		self.fanfare = FF.Loading
 		self.fanfare_t = 0.0
 		-- we don't want the player taking the fanfare object
-		game("DisablePlayerControls", { abMovement = true, abFighting = true, abCamSwitch = true, abLooking = true,
-			abSneaking = true, abMenu = true, abActivate = true, abJournalTabs = true })
-		self.ccBGSSSE001_CatchSuccessDOF:Apply()
-		self.catchRef = self.currentFishingSupplies:PlaceAtMe(akCaughtObject)
+		world.Game.DisablePlayerControls(true, true, true, true, true, true, true, true)
+		world.ImageSpaceModifier.Apply(self.ccBGSSSE001_CatchSuccessDOF)
+		self.catchRef = world.ObjectReference.PlaceAtMe(self.currentFishingSupplies, akCaughtObject)
 		self:OnTick()
 	end
 
@@ -295,25 +293,25 @@ return function(C)
 		self.fanfare = FF.Showing
 		self.fanfare_t = self.fanfare_t + self.DURATION_SUCCESSVIEW
 		if catch then
-			catch:SetMotionType(catch.Motion_Keyframed)
-			catch:Disable()
+			world.ObjectReference.SetMotionType(catch, rt.get(catch, "Motion_Keyframed"))
+			world.ObjectReference.Disable(catch)
 		end
-		local light = supplies:PlaceAtMe{ akFormToPlace = self.ccBGSSSE001_CatchSuccessLight, abInitiallyDisabled = true }
+		local light = world.ObjectReference.PlaceAtMe(supplies, self.ccBGSSSE001_CatchSuccessLight, 1, false, true)
 		self.fanfareLight = light
 		if light then
-			light:MoveToNode(m, "LightNode")
-			light:EnableNoWait(false)
+			world.ObjectReference.MoveToNode(light, m, "LightNode")
+			world.ObjectReference.EnableNoWait(light, false)
 		end
 		if not catch then return end
-		catch:MoveToNode(m, self.nextCatchData.successNodeName)
-		catch:EnableNoWait(true)
-		self.PlayerRef:AddItem(catch:GetBaseObject())
+		world.ObjectReference.MoveToNode(catch, m, rt.get(self.nextCatchData, "successNodeName"))
+		world.ObjectReference.EnableNoWait(catch, true)
+		world.ObjectReference.AddItem(self.PlayerRef, world.ObjectReference.GetBaseObject(catch))
 	end
 
 	local function fanfare_tick(self)
 		if self.fanfare == FF.Idle or self.fanfare_t > 0 then return end
 		if self.fanfare == FF.Loading then
-			if self.catchRef and not self.catchRef:Is3DLoaded() then
+			if self.catchRef and not world.ObjectReference.Is3DLoaded(self.catchRef) then
 				self.fanfare_t = 0.2
 				return
 			end
@@ -321,17 +319,17 @@ return function(C)
 		end
 		self.fanfare = FF.Idle
 		if self.fanfareLight then
-			self.fanfareLight:DisableNoWait()
-			self.fanfareLight:Delete()
+			world.ObjectReference.DisableNoWait(self.fanfareLight)
+			world.ObjectReference.Delete(self.fanfareLight)
 		end
 		if self.catchRef then
-			self.catchRef:DisableNoWait()
-			self.catchRef:Delete()
+			world.ObjectReference.DisableNoWait(self.catchRef)
+			world.ObjectReference.Delete(self.catchRef)
 		end
 		self.fanfareLight, self.catchRef = nil, nil
-		self.ccBGSSSE001_CatchSuccessDOF:Remove()
+		world.ImageSpaceModifier.Remove(self.ccBGSSSE001_CatchSuccessDOF)
 		if self.currentSystemState ~= self.SYSTEMSTATE_CATCH_RESOLVE then
-			game("EnablePlayerControls") -- failsafe: we shouldn't have been able to get here
+			world.Game.EnablePlayerControls() -- failsafe: we shouldn't have been able to get here
 		end
 	end
 
@@ -359,7 +357,7 @@ return function(C)
 			self.handling = HD.Hooking
 			return self:PlayHookedObjectAnimation()
 		end
-		local seq = self.nextCatchData:getCatchSequence()
+		local seq = rt.call(self.nextCatchData, "getCatchSequence")
 		if not seq then
 			self:FishingDebug("    ...failed to obtain a valid catch sequence. Abort.")
 			return fail_holding(self, true, false)
@@ -388,7 +386,7 @@ return function(C)
 			sequence_update(self)
 		elseif kind == self.UPDATETYPE_CATCHTIMEOUT and self:IsInExitableSystemState() then
 			self.currentSystemState = self.SYSTEMSTATE_CATCH_RESOLVE
-			self.ccBGSSSE001_fishingLostCatch:Show()
+			world.Message.Show(self.ccBGSSSE001_fishingLostCatch)
 			fail_holding(self, false, is_fish(self))
 		end
 		if self.handling == HD.Idle then release(self) end
@@ -408,18 +406,18 @@ return function(C)
 		if state == self.SYSTEMSTATE_CATCH_RESOLVE then return release(self) end
 		self.currentSystemState = self.SYSTEMSTATE_CATCH_RESOLVE
 		if state == self.SYSTEMSTATE_NIBBLE then
-			self.ccBGSSSE001_fishingEarlyReelNibble:Show()
+			world.Message.Show(self.ccBGSSSE001_fishingEarlyReelNibble)
 			fail_holding(self, true, true)
 		elseif state == self.SYSTEMSTATE_HOOKED then
 			if self:IsCatchSuccessful() then
 				self.handling = HD.Resolving
 				self:CatchSuccess()
 			else
-				self.ccBGSSSE001_fishingLostCatch:Show()
+				world.Message.Show(self.ccBGSSSE001_fishingLostCatch)
 				fail_holding(self, false, is_fish(self))
 			end
 		else
-			self.ccBGSSSE001_fishingEarlyReel:Show()
+			world.Message.Show(self.ccBGSSSE001_fishingEarlyReel)
 			fail_holding(self, true, false)
 		end
 	end

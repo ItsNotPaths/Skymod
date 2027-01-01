@@ -5,6 +5,7 @@
 -- call it): action, then its own 5s wait. OnUpdate now starts one cycle; OnTick continues it,
 -- waiting out PlayWebAnimations' 5s, then its own 5s gap, then looping if still webbed.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Loop = rt.sequence("Idle", "PlayWait", "Gap")
@@ -16,16 +17,16 @@ return function(C)
 	local function eligible(self) return self.inTrigger and not self.stopCondition end
 
 	local function play(self)
-		local rand = rt.static("Utility", "RandomInt", 1, 2)
-		if self.webActor then self.webActor:SetAV("Variable03", rand) end
+		local rand = world.Utility.RandomInt(1, 2)
+		if self.webActor then world.Actor.SetActorValue(self.webActor, "Variable03", rand) end
 		self:PlayWebAnimations(rand)
 	end
 
 	function C:PlayWebAnimations(iRand)
 		if iRand == 1 and not self.stopCondition then
-			if self.webActor then self.webActor:PlayIdle(self.idleWebThrashShort) end
+			if self.webActor then world.Actor.PlayIdle(self.webActor, self.idleWebThrashShort) end
 		elseif iRand == 2 and not self.stopCondition then
-			if self.webActor then self.webActor:PlayIdle(self.idleWebThrashShort2) end
+			if self.webActor then world.Actor.PlayIdle(self.webActor, self.idleWebThrashShort2) end
 		end
 		self.loop = S.PlayWait
 		self.webT = 5.0

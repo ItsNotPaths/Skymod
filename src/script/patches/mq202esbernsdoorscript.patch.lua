@@ -3,6 +3,7 @@
 -- dialogue with him to end before closing the slot. A stage plus one timer now walks the same
 -- steps in OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Door = rt.sequence("Idle", "Opening", "Settling", "Dialogue", "Closing")
@@ -13,18 +14,16 @@ return function(C)
 
 	function C:OnActivate(triggerRef)
 		if self.door ~= S.Idle then return end -- a second start is dropped
-		if triggerRef ~= rt.static("Game", "GetPlayer") then return end
-		if self.MQ202:GetStageDone(150) then return end -- Papyrus compared to 0: not done yet
+		if triggerRef ~= world.Game.GetPlayer() then return end
+		if world.Quest.IsStageDone(self.MQ202, 150) then return end -- Papyrus compared to 0: not done yet
 
 		self.door = S.Opening
 		self.doorT = 2.0
-		rt.cast(self.Esbern, "Actor"):StopCombat()
-		rt.static("Game", "DisablePlayerControls",
-			{ abMovement = false, abFighting = false, abCamSwitch = false, abLooking = false, abSneaking = true, abMenu = false, abActivate = false, abJournalTabs = false })
-		self:PlayGamebryoAnimation("openSlot", true)
-		self.Esbern:Activate(rt.static("Game", "GetPlayer"))
-		rt.static("Game", "EnablePlayerControls",
-			{ abMovement = false, abFighting = false, abCamSwitch = false, abLooking = false, abSneaking = true, abMenu = false, abActivate = false, abJournalTabs = false })
+		world.Actor.StopCombat(rt.cast(self.Esbern, "Actor"))
+		world.Game.DisablePlayerControls(false, false, false, false, true, false, false, false)
+		world.ObjectReference.PlayGamebryoAnimation(self, "openSlot", true)
+		world.ObjectReference.Activate(self.Esbern, world.Game.GetPlayer())
+		world.Game.EnablePlayerControls(false, false, false, false, true, false, false, false)
 	end
 
 	function C:OnTick()
@@ -33,7 +32,7 @@ return function(C)
 			self.door = S.Dialogue -- the 2s settle and the 1s dialogue poll are the same test
 		end
 		if self.door == S.Dialogue then
-			if rt.cast(self.Esbern, "Actor"):IsInDialogueWithPlayer() then
+			if world.ObjectReference.IsInDialogueWithPlayer(rt.cast(self.Esbern, "Actor")) then
 				self.doorT = 1.0
 				return
 			end
@@ -41,7 +40,7 @@ return function(C)
 		end
 		if self.door == S.Closing then
 			self.door = S.Idle
-			self:PlayGamebryoAnimation("closeSlot", true)
+			world.ObjectReference.PlayGamebryoAnimation(self, "closeSlot", true)
 		end
 	end
 end

@@ -6,22 +6,23 @@
 -- month, so a month's end skipped the reset. Now one check counts days from 5 AM and finds the
 -- count global itself when VMAD left it empty.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.resetday = rt.int(-1) -- the day of the last check; -1 before the first
 
 	local function reset_if_new_day(self)
-		local today = math.floor(rt.static("Utility", "GetCurrentGameTime") - 5 / 24)
+		local today = math.floor(world.Utility.GetCurrentGameTime() - 5 / 24)
 		if self.resetday >= 0 and today > self.resetday then
-			self.undeadkilled = self.undeadkilled or rt.static("Game", "GetFormFromFile", 0x016691, "Dawnguard.esm")
-			if self.undeadkilled then self.undeadkilled:SetValue(0) end
+			self.undeadkilled = self.undeadkilled or world.Game.GetFormFromFile(0x016691, "Dawnguard.esm")
+			if self.undeadkilled then world.GlobalVariable.SetValue(self.undeadkilled, 0) end
 		end
 		self.resetday = today
 	end
 
 	function C:OnLoad()
 		reset_if_new_day(self)
-		self:RegisterForUpdateGameTime(1)
+		world.Form.RegisterForUpdateGameTime(self, 1)
 	end
 
 	C.OnEquip = reset_if_new_day

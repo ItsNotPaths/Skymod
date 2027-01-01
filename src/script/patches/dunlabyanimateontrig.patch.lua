@@ -2,6 +2,7 @@
 -- The trigger raised the stair (another ref) and waited for its "done" with `busy` set. Now the
 -- Animating state polls the stair's animation.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -11,13 +12,13 @@ return function(C)
 		if self.busy then return end
 		if not self.animOnEnter or self.animOnEnter == "" or not self.isParentTrig or self.isStairUp then return end
 		self.busy = true
-		self.objectToAnimate:PlayAnimation(self.animOnEnter)
+		world.ObjectReference.PlayAnimation(self.objectToAnimate, self.animOnEnter)
 		self:GotoState("Animating")
 		self:OnTick()
 	end
 
 	function Animating:OnTick()
-		if self.objectToAnimate:IsAnimRunning(self.animOnEnter) then return end
+		if world.ObjectReference.IsAnimRunning(self.objectToAnimate, self.animOnEnter) then return end
 		self.isStairUp = true
 		self.busy = false
 		self:GotoState("")

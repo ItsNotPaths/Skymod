@@ -3,6 +3,7 @@
 -- is three steps 0.5 s and 3 s apart. The loop is now OnTick in the running state.
 -- (hole dust-drop-effect :tags (vfx unclaimed) :sev gap :needs (particles animation)) a cosmetic loop run as a saved script. It belongs in the effect itself, with no script state and nothing saved.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.5) -- divides the fixed waits; the random one needs no precision
@@ -15,8 +16,8 @@ return function(C)
 	local function next_cycle(self)
 		self.step = C.Step.Waiting
 		if not self.on then return self:GotoState("") end
-		self.chooser = rt.static("Utility", "RandomInt", 1, 3)
-		self.waitT = self.waitT + rt.static("Utility", "RandomFloat", 10.0, 30.0)
+		self.chooser = world.Utility.RandomInt(1, 3)
+		self.waitT = self.waitT + world.Utility.RandomFloat(10.0, 30.0)
 	end
 
 	function C:OnLoad()
@@ -31,21 +32,21 @@ return function(C)
 		if self.waitT > 0 then return end
 		if self.step == C.Step.Waiting then
 			if self.chooser == 1 then
-				self:PlayAnimation("PlayAnim01")
-				self.mySFX:Play(self)
+				world.ObjectReference.PlayAnimation(self, "PlayAnim01")
+				world.Sound.Play(self.mySFX, self)
 				self.step = C.Step.Dropping
 				self.waitT = self.waitT + 0.5
 				return
 			end
-			self:PlayAnimation(self.chooser == 2 and "PlayAnim02" or "PlayAnim03")
-			self.mySFX:Play(self)
+			world.ObjectReference.PlayAnimation(self, self.chooser == 2 and "PlayAnim02" or "PlayAnim03")
+			world.Sound.Play(self.mySFX, self)
 		elseif self.step == C.Step.Dropping then
-			self:PlaceAtMe(self.FallingDustExplosion01)
+			world.ObjectReference.PlaceAtMe(self, self.FallingDustExplosion01)
 			self.step = C.Step.Settling
 			self.waitT = self.waitT + 3.0
 			return
 		else
-			self:PlayAnimation("PlayAnim02")
+			world.ObjectReference.PlayAnimation(self, "PlayAnim02")
 		end
 		next_cycle(self)
 	end

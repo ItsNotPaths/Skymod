@@ -3,10 +3,11 @@
 -- then an effect, ending in a fade and a quest stage. A step list plus one timer now walks
 -- whichever branch applies.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local function play(shaderField, ...)
 	local gems = { ... }
-	return function(self) for _, g in ipairs(gems) do self[shaderField]:Play(self[g], -1.0) end end
+	return function(self) for _, g in ipairs(gems) do world.EffectShader.Play(self[shaderField], self[g], -1.0) end end
 end
 
 local function steps_for(shaderField, fadeField, stage)
@@ -19,8 +20,8 @@ local function steps_for(shaderField, fadeField, stage)
 		{ wait = 1.0, fn = play(shaderField, "gemG", "gemH") },
 		{ wait = 1.5, fn = play(shaderField, "gemI", "gemJ") },
 		{ wait = 1.0, fn = play(shaderField, "gemK") },
-		{ wait = 2.5, fn = function(self) self[fadeField]:apply(1.0) end },
-		{ wait = 2.75, fn = function(self) self.DA01:SetStage(stage) end },
+		{ wait = 2.5, fn = function(self) world.ImageSpaceModifier.Apply(self[fadeField], 1.0) end },
+		{ wait = 2.75, fn = function(self) world.Quest.SetCurrentStageID(self.DA01, stage) end },
 	}
 end
 
@@ -33,19 +34,19 @@ return function(C)
 
 	function C:OnDeath(killer)
 		if self.deStep > 0 then return end -- a run happens once
-		self.deGood = self.DA01:GetStageDone(70) == 1
+		self.deGood = world.Quest.IsStageDone(self.DA01, 70) == 1
 		if self.deGood then
-			self.shaderWhiteFX:Play(self, -1.0)
-			self.goodSound:Enable()
-			self.portalWhiteFX:moveTo(self.marker)
-			self.portalWhiteFX:playAnimation("playAnim01")
-			self.DA01WhiteFXScene:Start()
+			world.EffectShader.Play(self.shaderWhiteFX, self, -1.0)
+			world.ObjectReference.Enable(self.goodSound)
+			world.ObjectReference.MoveTo(self.portalWhiteFX, self.marker)
+			world.ObjectReference.PlayAnimation(self.portalWhiteFX, "playAnim01")
+			world.Scene.Start(self.DA01WhiteFXScene)
 		else
-			self.shaderBlackFX:Play(self, -1.0)
-			self.badSound:Enable()
-			self.portalBlackFX:moveTo(self.marker)
-			self.portalBlackFX:playAnimation("playAnim01")
-			self.DA01BlackFXScene:Start()
+			world.EffectShader.Play(self.shaderBlackFX, self, -1.0)
+			world.ObjectReference.Enable(self.badSound)
+			world.ObjectReference.MoveTo(self.portalBlackFX, self.marker)
+			world.ObjectReference.PlayAnimation(self.portalBlackFX, "playAnim01")
+			world.Scene.Start(self.DA01BlackFXScene)
 		end
 		self.deStep = 1
 		self.deT = (self.deGood and WHITE or BLACK)[1].wait -- fresh wait: deT idles until death

@@ -4,6 +4,7 @@
 -- and deleted them 0.25 s later; OnEffectFinish cleared the flag 2 s after the reform. Now OnTick
 -- paces both: `bats` is the flight, `stop_t` the 2 s before the flag clears.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Bats = rt.sequence("Idle", "Following", "Returning")
@@ -17,15 +18,15 @@ return function(C)
 	local function clear(self) self.MyBatsFXObjectRef = nil end
 
 	function C:OnEffectFinish(akTarget, akCaster)
-		akCaster:SetGhost(false)
-		rt.cast(self.DLC1VQ08HarkonAlias, "DLC1dunHarkonBatTeleport"):BatsAllDone()
+		world.Actor.SetGhost(akCaster, false)
+		rt.call(rt.cast(self.DLC1VQ08HarkonAlias, "DLC1dunHarkonBatTeleport"), "BatsAllDone")
 		if not self.bBatsAreGoCheck then return end
 		if not self.bAnimDidHappen then
 			local caster = self.CasterActor
-			caster:SetSubGraphFloatVariable("fdampRate", 0.02)
-			caster:SetSubGraphFloatVariable("ftoggleBlend", 0.0)
-			self.DLC1VampireBatsReformFXS:Play(caster, 0.2)
-			self.DLC1VampireBatsReformBATSFXS:Play(caster, 0.2)
+			world.Actor.SetSubGraphFloatVariable(caster, "fdampRate", 0.02)
+			world.Actor.SetSubGraphFloatVariable(caster, "ftoggleBlend", 0.0)
+			world.EffectShader.Play(self.DLC1VampireBatsReformFXS, caster, 0.2)
+			world.EffectShader.Play(self.DLC1VampireBatsReformBATSFXS, caster, 0.2)
 		end
 		self.stop_t = 2.0
 	end
@@ -43,18 +44,18 @@ return function(C)
 				if self.bats_sw < 0.2 then return end
 				self.bats_sw = self.bats_sw - 0.2
 				for _, p in ipairs(pairs_of(self)) do
-					p[1]:TranslateToRef(p[2], p[2]:GetDistance(p[1]) + self.fTranslationSpeed, 1)
+					rt.call(p[1], "TranslateToRef", p[2], world.ObjectReference.GetDistance(p[2], p[1]) + self.fTranslationSpeed, 1)
 				end
 				return
 			end
-			for _, p in ipairs(pairs_of(self)) do p[1]:TranslateToRef(p[2], self.fTranslationSpeed, 1) end
+			for _, p in ipairs(pairs_of(self)) do rt.call(p[1], "TranslateToRef", p[2], self.fTranslationSpeed, 1) end
 			self.bats = B.Returning
 			self.bats_sw = 0.0
 		elseif self.bats == B.Returning and self.bats_sw >= 0.25 then
 			self.bats = B.Idle
 			for _, p in ipairs(pairs_of(self)) do
-				p[1]:Disable()
-				p[1]:Delete()
+				world.ObjectReference.Disable(p[1])
+				world.ObjectReference.Delete(p[1])
 			end
 			clear(self)
 		end

@@ -2,24 +2,25 @@
 -- Fragment_11 stopped DA02BoethiahScene2 and polled Scene.IsPlaying() every second until it
 -- stopped, then resurrected the conduit. Now the poll is an OnTick guard.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(1.0)
 	C.__vars.frag11_stopping = rt.bool(false)
 
 	local function finish(self, kmyQuest)
-		kmyQuest:resurrectCounduit(nil)
-		self.alias_boethiahsconduit:TryToEvaluatePackage()
-		if self:GetStageDone(15) then self:SetObjectiveCompleted(15) end
-		self:SetObjectiveDisplayed(101)
+		rt.call(kmyQuest, "resurrectCounduit", nil)
+		rt.call(self.alias_boethiahsconduit, "TryToEvaluatePackage")
+		if world.Quest.IsStageDone(self, 15) then world.Quest.SetObjectiveCompleted(self, 15) end
+		world.Quest.SetObjectiveDisplayed(self, 101)
 	end
 
 	function C:Fragment_11()
 		if self.frag11_stopping then return end -- a second start while stopping is dropped
 		local kmyQuest = rt.cast(self, "da02script")
 		kmyQuest.stage = 17
-		if kmyQuest.da02boethiahscene2:IsPlaying() then
-			kmyQuest.da02boethiahscene2:Stop()
+		if world.Scene.IsPlaying(kmyQuest.da02boethiahscene2) then
+			world.Scene.Stop(kmyQuest.da02boethiahscene2)
 			self.frag11_stopping = true
 			return
 		end
@@ -29,7 +30,7 @@ return function(C)
 	function C:OnTick()
 		if not self.frag11_stopping then return end
 		local kmyQuest = rt.cast(self, "da02script")
-		if kmyQuest.da02boethiahscene2:IsPlaying() then return end
+		if world.Scene.IsPlaying(kmyQuest.da02boethiahscene2) then return end
 		self.frag11_stopping = false
 		finish(self, kmyQuest)
 	end

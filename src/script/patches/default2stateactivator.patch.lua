@@ -7,6 +7,7 @@
 -- same for the start animation. Now the event finishes each move. A SetOpen during a move is a
 -- desired state (`want`), settled when the move ends; a doOnce activation ends in `done`.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.want = rt.string("")        -- "open" or "closed": asked for during a move
@@ -17,7 +18,7 @@ return function(C)
 
 	local function collide(self, open)
 		if open ~= self.zInvertCollision then
-			self:DisableLinkChain(self.TwoStateCollisionKeyword)
+			self:DisableLinkChain(self.TwoStateCollisionKeyword, false)
 		else
 			self:EnableLinkChain(self.TwoStateCollisionKeyword)
 		end
@@ -47,12 +48,12 @@ return function(C)
 		self:GotoState("busy")
 		local anim, event = self.closeAnim, self.closeEvent
 		if abOpen then anim, event = self.openAnim, self.openEvent end
-		if self.bAllowInterrupt or not self:Is3DLoaded() then
-			self:PlayAnimation(anim)
+		if self.bAllowInterrupt or not world.ObjectReference.Is3DLoaded(self) then
+			world.ObjectReference.PlayAnimation(self, anim)
 			return settle(self, abOpen)
 		end
-		self:RegisterForAnimationEvent(self, event)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, event)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Waiting:OnActivate(triggerRef)
@@ -72,8 +73,8 @@ return function(C)
 		self.defaulting = self.isOpen and "open" or "closed"
 		local anim, event = self.closeAnim, self.closeEvent
 		if self.isOpen then anim, event = self.startOpenAnim, self.openEvent end
-		self:RegisterForAnimationEvent(self, event)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, event)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	-- one handler for both runs; as in Papyrus, an event wakes every run waiting for it

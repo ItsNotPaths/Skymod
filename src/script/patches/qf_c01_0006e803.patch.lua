@@ -4,6 +4,7 @@
 -- down the radiant quests after CompleteStoryQuest returned. Both callees now return at once, so
 -- the rest of each waits in state "Waiting" for the fact it needs; the state ends when neither is owed.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -15,50 +16,50 @@ return function(C)
 
 	function C:Fragment_2()
 		if self.observerOwed then return end
-		if not self:GetStageDone(20) then self:SetObjectiveCompleted(10, true) end -- Skjor observed, stage 20 never ran
-		local ref = self.Alias_DungeonMarker:GetReference()
-		if ref then ref:AddToMap() end
-		self.ToggleMarker:Disable()
-		ref = self.Alias_MacGuffin:GetRef()
-		if ref then ref:SetNoFavorAllowed(true) end
-		local actor = self.Alias_Observer:GetActorReference()
-		if actor then actor:SetPlayerTeammate(true, false) end
+		if not world.Quest.IsStageDone(self, 20) then world.Quest.SetObjectiveCompleted(self, 10, true) end -- Skjor observed, stage 20 never ran
+		local ref = world.ReferenceAlias.GetReference(self.Alias_DungeonMarker)
+		if ref then world.ObjectReference.AddToMap(ref) end
+		world.ObjectReference.Disable(self.ToggleMarker)
+		ref = world.ReferenceAlias.GetReference(self.Alias_MacGuffin)
+		if ref then world.ObjectReference.SetNoFavorAllowed(ref, true) end
+		local actor = world.ReferenceAlias.GetReference(self.Alias_Observer)
+		if actor then world.Actor.SetPlayerTeammate(actor, true, false) end
 		self.observerOwed = true
 		self:GotoState("Waiting")
-		central(self):SwapFollowers()
+		rt.call(central(self), "SwapFollowers")
 		self:OnTick()
 	end
 
 	function C:Fragment_4()
 		if self.shutdownOwed then return end
-		local c00, observer = central(self), self.Alias_Observer:GetActorReference()
-		rt.cast(self.FragmentTracking, "CompanionsBladeFragmentTracking"):ReturnFragment(self.Alias_MacGuffin:GetRef())
-		rt.static("Game", "GetPlayer"):RemoveItem(self.Alias_MacGuffin:GetRef(), 1)
-		if observer then observer:SetPlayerTeammate(false, false) end
-		c00:CleanupFollowerState()
-		c00:UnShutup(observer)
-		c00.CurrentFollower:Clear()
-		self.Alias_Observer:TryToAddToFaction(self.IsGuardFaction)
+		local c00, observer = central(self), world.ReferenceAlias.GetReference(self.Alias_Observer)
+		rt.call(rt.cast(self.FragmentTracking, "CompanionsBladeFragmentTracking"), "ReturnFragment", world.ReferenceAlias.GetReference(self.Alias_MacGuffin))
+		world.ObjectReference.RemoveItem(world.Game.GetPlayer(), world.ReferenceAlias.GetReference(self.Alias_MacGuffin), 1)
+		if observer then world.Actor.SetPlayerTeammate(observer, false, false) end
+		rt.call(c00, "CleanupFollowerState")
+		rt.call(c00, "UnShutup", observer)
+		world.ReferenceAlias.Clear(c00.CurrentFollower)
+		rt.call(self.Alias_Observer, "TryToAddToFaction", self.IsGuardFaction)
 		self.shutdownOwed = true
 		self:GotoState("Waiting")
-		c00:CompleteStoryQuest(rt.cast(self, "C01QuestScript"))
+		rt.call(c00, "CompleteStoryQuest", rt.cast(self, "C01QuestScript"))
 		self:OnTick()
 	end
 
 	function Waiting:OnTick()
 		local c00 = central(self)
-		if self.observerOwed and c00.FollowerScript:GetState() ~= "Dismissing" then
+		if self.observerOwed and rt.call(c00.FollowerScript, "GetState") ~= "Dismissing" then
 			self.observerOwed = false
-			local observer = self.Alias_Observer:GetActorReference()
-			c00:Shutup(observer)
-			c00.CurrentFollower:ForceRefTo(self.Alias_Observer:GetRef())
-			self.Alias_Observer:TryToRemoveFromFaction(self.IsGuardFaction)
-			self:SetObjectiveCompleted(20, true)
-			self:SetObjectiveDisplayed(30, true)
+			local observer = world.ReferenceAlias.GetReference(self.Alias_Observer)
+			rt.call(c00, "Shutup", observer)
+			world.ReferenceAlias.ForceRefTo(c00.CurrentFollower, world.ReferenceAlias.GetReference(self.Alias_Observer))
+			rt.call(self.Alias_Observer, "TryToRemoveFromFaction", self.IsGuardFaction)
+			world.Quest.SetObjectiveCompleted(self, 20, true)
+			world.Quest.SetObjectiveDisplayed(self, 30, true)
 		end
 		if self.shutdownOwed and not c00.endingStory then
 			self.shutdownOwed = false
-			c00:ShutDownRadiantQuests()
+			rt.call(c00, "ShutDownRadiantQuests")
 		end
 		if not self.observerOwed and not self.shutdownOwed then self:GotoState("") end
 	end

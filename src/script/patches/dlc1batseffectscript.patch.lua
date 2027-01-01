@@ -2,6 +2,7 @@
 -- BattyLoops moved the bats toward the caster every 0.2 s while bBatsLoopContinue, then sent them
 -- home and deleted them 0.25 s later. Now `bats` is that run and a stopwatch paces it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Bats = rt.sequence("Idle", "Following", "Returning")
@@ -12,7 +13,7 @@ return function(C)
 
 	local function follow(self)
 		local fx, caster = self.MyBatsFXObjectRef, self.CasterActor
-		if fx then fx:TranslateToRef(caster, caster:GetDistance(fx) + self.fTranslationSpeed, 1) end
+		if fx then rt.call(fx, "TranslateToRef", caster, world.ObjectReference.GetDistance(caster, fx) + self.fTranslationSpeed, 1) end
 	end
 
 	function C:BattyLoops()
@@ -31,14 +32,14 @@ return function(C)
 				follow(self)
 				return
 			end
-			if self.MyBatsFXObjectRef then self.MyBatsFXObjectRef:TranslateToRef(self.CasterActor, self.fTranslationSpeed, 1) end
+			if self.MyBatsFXObjectRef then rt.call(self.MyBatsFXObjectRef, "TranslateToRef", self.CasterActor, self.fTranslationSpeed, 1) end
 			self.bats = B.Returning
 			self.bats_sw = 0.0
 		elseif self.bats == B.Returning and self.bats_sw >= 0.25 then
 			self.bats = B.Idle
 			if self.MyBatsFXObjectRef then
-				self.MyBatsFXObjectRef:Disable()
-				self.MyBatsFXObjectRef:Delete()
+				world.ObjectReference.Disable(self.MyBatsFXObjectRef)
+				world.ObjectReference.Delete(self.MyBatsFXObjectRef)
 			end
 			self.MyBatsFXObjectRef = nil
 		end

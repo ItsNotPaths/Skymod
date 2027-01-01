@@ -4,6 +4,7 @@
 -- encounter and set the new position. Now the event starts a 0.3 s timer and the class OnTick
 -- (beside the split OnInit wait) ends the move; `to_state` is the position it is moving to.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.to_state = rt.string("")
@@ -18,8 +19,8 @@ return function(C)
 		self.to_state = to
 		local m = self.isOnWall and wall or floor
 		self.done_event = m[2]
-		self:RegisterForAnimationEvent(self, m[2])
-		self:PlayAnimation(m[1])
+		world.Form.RegisterForAnimationEvent(self, self, m[2])
+		world.ObjectReference.PlayAnimation(self, m[1])
 	end
 
 	rt.state(C, "upPosition").OnActivate = function(self, triggerRef)
@@ -41,7 +42,7 @@ return function(C)
 		local to = self.to_state
 		self.to_state = ""
 		if to == "downPosition" and not self.puzzleEncounterEnabled then
-			if self.puzzleEncounter then self.puzzleEncounter:Enable() end
+			if self.puzzleEncounter then world.ObjectReference.Enable(self.puzzleEncounter) end
 			self.puzzleEncounterEnabled = true
 		end
 		self:GotoState(to)

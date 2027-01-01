@@ -6,6 +6,7 @@
 -- itself sets before the wait. waitAndShake stays a real callable with its own guard, unrelated to
 -- the dispatch (ProcessHitEvent does its own shake so a caller of either sees the right wait).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Hit = rt.sequence("Idle", "Shaking", "Finalizing1", "Finalizing2")
 local Shake = rt.sequence("Idle", "Waiting")
@@ -20,8 +21,8 @@ return function(C)
 
 	function C:waitAndShake()
 		if self.shake ~= Shake.Idle then return end -- a run happens once
-		rt.static("Game", "ShakeCamera", nil, 0.5, 0)
-		rt.static("Game", "ShakeController", 0.4, 0.4, 2.0)
+		world.Game.ShakeCamera(nil, 0.5, 0)
+		world.Game.ShakeController(0.4, 0.4, 2.0)
 		self.shake, self.shakeT = Shake.Waiting, 2.0
 	end
 
@@ -30,29 +31,29 @@ return function(C)
 		if self.hit ~= Hit.Idle then return end -- a run happens once
 		local right, left = self.dlc2bloodskaldoorrightref, self.dlc2bloodskaldoorleftref
 		if hitRef == self.dlc2bloodskaldoorhittriggerr001 then
-			right:PlayAnimation("Play01")
+			world.ObjectReference.PlayAnimation(right, "Play01")
 		elseif hitRef == self.dlc2bloodskaldoorhittriggerr002 then
-			right:PlayAnimation("Play02")
+			world.ObjectReference.PlayAnimation(right, "Play02")
 		elseif hitRef == self.dlc2bloodskaldoorhittriggerr003 then
-			right:PlayAnimation("Play03")
+			world.ObjectReference.PlayAnimation(right, "Play03")
 		elseif hitRef == self.dlc2bloodskaldoorhittriggerl001 then
-			left:PlayAnimation("Play01")
+			world.ObjectReference.PlayAnimation(left, "Play01")
 		elseif hitRef == self.dlc2bloodskaldoorhittriggerl002 then
-			left:PlayAnimation("Play02")
+			world.ObjectReference.PlayAnimation(left, "Play02")
 		elseif hitRef == self.dlc2bloodskaldoorhittriggerl003 then
-			left:PlayAnimation("Play03")
+			world.ObjectReference.PlayAnimation(left, "Play03")
 		elseif hitRef == self.dlc2bloodskaldoorhittriggerfinal then
 			self:GotoState("done")
-			self.qstgreybeardrumble:Play(right)
-			rt.static("Game", "ShakeCamera", nil, 1.0, 0.0)
-			rt.static("Game", "ShakeController", self.controllershakel, self.controllershaker, self.controllershakeduration)
+			world.Sound.Play(self.qstgreybeardrumble, right)
+			world.Game.ShakeCamera(nil, 1.0, 0.0)
+			world.Game.ShakeController(self.controllershakel, self.controllershaker, self.controllershakeduration)
 			self.pendingHit, self.hit, self.hitT = hitRef, Hit.Finalizing1, 1.2
 			return
 		else
 			return
 		end
-		rt.static("Game", "ShakeCamera", nil, 0.5, 0)
-		rt.static("Game", "ShakeController", 0.4, 0.4, 2.0)
+		world.Game.ShakeCamera(nil, 0.5, 0)
+		world.Game.ShakeController(0.4, 0.4, 2.0)
 		self.pendingHit, self.hit, self.hitT = hitRef, Hit.Shaking, 2.0
 	end
 
@@ -62,37 +63,37 @@ return function(C)
 		if self.hit == Hit.Shaking then
 			local hitRef = self.pendingHit
 			if hitRef == self.dlc2bloodskaldoorhittriggerr001 then
-				self.dlc2bloodskaldoorhittriggerr002:Enable()
+				world.ObjectReference.Enable(self.dlc2bloodskaldoorhittriggerr002)
 				self.rightsidestate = 1
 			elseif hitRef == self.dlc2bloodskaldoorhittriggerr002 then
-				self.dlc2bloodskaldoorhittriggerr003:Enable()
+				world.ObjectReference.Enable(self.dlc2bloodskaldoorhittriggerr003)
 				self.rightsidestate = 2
 			elseif hitRef == self.dlc2bloodskaldoorhittriggerr003 then
 				self.rightsidestate = 3
 				if self.rightsidestate == 3 and self.leftsidestate == 3 then
-					self.dlc2bloodskaldoorrightref:PlayAnimation("Play04")
-					self.dlc2bloodskaldoorhittriggerfinal:Enable()
+					world.ObjectReference.PlayAnimation(self.dlc2bloodskaldoorrightref, "Play04")
+					world.ObjectReference.Enable(self.dlc2bloodskaldoorhittriggerfinal)
 				end
 			elseif hitRef == self.dlc2bloodskaldoorhittriggerl001 then
-				self.dlc2bloodskaldoorhittriggerl002:Enable()
+				world.ObjectReference.Enable(self.dlc2bloodskaldoorhittriggerl002)
 				self.leftsidestate = 1
 			elseif hitRef == self.dlc2bloodskaldoorhittriggerl002 then
-				self.dlc2bloodskaldoorhittriggerl003:Enable()
+				world.ObjectReference.Enable(self.dlc2bloodskaldoorhittriggerl003)
 				self.leftsidestate = 2
 			elseif hitRef == self.dlc2bloodskaldoorhittriggerl003 then
 				self.leftsidestate = 3
 				if self.rightsidestate == 3 and self.leftsidestate == 3 then
-					self.dlc2bloodskaldoorrightref:PlayAnimation("Play04")
-					self.dlc2bloodskaldoorhittriggerfinal:Enable()
+					world.ObjectReference.PlayAnimation(self.dlc2bloodskaldoorrightref, "Play04")
+					world.ObjectReference.Enable(self.dlc2bloodskaldoorhittriggerfinal)
 				end
 			end
 			self.hit, self.pendingHit = Hit.Idle, nil
 		elseif self.hit == Hit.Finalizing1 then
-			rt.static("Game", "ShakeCamera", nil, 1.0, 0.0)
-			self.dlc2bloodskaldoorrightref:PlayAnimation("Play05")
+			world.Game.ShakeCamera(nil, 1.0, 0.0)
+			world.ObjectReference.PlayAnimation(self.dlc2bloodskaldoorrightref, "Play05")
 			self.hit, self.hitT = Hit.Finalizing2, 1.2
 		elseif self.hit == Hit.Finalizing2 then
-			rt.static("Game", "ShakeCamera", nil, 1.0, 0.0)
+			world.Game.ShakeCamera(nil, 1.0, 0.0)
 			self.hit = Hit.Idle
 		end
 	end

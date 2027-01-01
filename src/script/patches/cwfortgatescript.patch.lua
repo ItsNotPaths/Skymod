@@ -3,14 +3,15 @@
 -- open() and close() played the gate animation and waited for "opening" or "closing" in the busy
 -- state. Now that event ends the move; the two names say which way it went.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Busy = rt.state(C, "busy")
 
 	local function move(self, anim, done)
 		self:GotoState("busy")
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function C:open() move(self, "open", "opening") end

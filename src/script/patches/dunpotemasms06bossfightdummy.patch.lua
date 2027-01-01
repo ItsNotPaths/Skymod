@@ -3,6 +3,7 @@
 -- by the scene) stays ONE, TWO and THREE, raising the dead between phases, then banish Potema on
 -- FOUR and wait for her "end" animation event. Now OnTick in the fight state walks the steps.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.05) -- divides every wait
@@ -21,8 +22,8 @@ return function(C)
 	end
 
 	local function next_phase(self, blend, step)
-		self.Potema:SetAnimationVariableFloat("fPotemaFightVar", blend)
-		self.BeamAttack:Cast(self.Potema, self.TombDoor)
+		world.ObjectReference.SetAnimationVariableFloat(self.Potema, "fPotemaFightVar", blend)
+		world.Spell.Cast(self.BeamAttack, self.Potema, self.TombDoor)
 		self.step = step
 		self.t = self.t + 0.1
 	end
@@ -30,23 +31,23 @@ return function(C)
 	local function raise_all(self, ...)
 		for _, name in ipairs({ ... }) do
 			local dead = self[name]
-			if dead then self.raise:Cast(dead, dead) end
+			if dead then world.Spell.Cast(self.raise, dead, dead) end
 		end
 	end
 
 	local function finish(self)
-		self.Potema:Disable()
-		self.Potema:Delete()
+		world.ObjectReference.Disable(self.Potema)
+		world.ObjectReference.Delete(self.Potema)
 		self.step = S.AwaitFight
 		self:GotoState("")
 	end
 
 	function C:OnLoad()
 		if self:GetState() == "Fight" then return end -- a run happens once
-		self.player = rt.static("Game", "GetPlayer")
-		self.ActivatorTargetRef = self.player:PlaceAtMe(self.FXEmptyActivator)
-		self.PotPosX = self.Potema:GetPositionX()
-		self.PotPosY = self.Potema:GetPositionY()
+		self.player = world.Game.GetPlayer()
+		self.ActivatorTargetRef = world.ObjectReference.PlaceAtMe(self.player, self.FXEmptyActivator)
+		self.PotPosX = world.ObjectReference.GetPositionX(self.Potema)
+		self.PotPosY = world.ObjectReference.GetPositionY(self.Potema)
 		self.step = S.AwaitFight
 		self.t = 0.0
 		self:GotoState("Fight")
@@ -56,15 +57,15 @@ return function(C)
 	function Fight:OnTick()
 		if self.t > 0 then return end
 		if self.step == S.AwaitFight then
-			if not self.myQuest:GetStageDone(80) then
+			if not world.Quest.IsStageDone(self.myQuest, 80) then
 				self.t = self.t + 3.0
 				return
 			end
 			self:setUpAliases()
 			self.phase = "ONE"
-			self.Potema:SetAnimationVariableFloat("fPotemaFightVar", 0.25)
-			self.MagicAttack:Cast(self.Potema, self.waveA01)
-			self.MagicAttack:Cast(self.Potema, self.waveA02)
+			world.ObjectReference.SetAnimationVariableFloat(self.Potema, "fPotemaFightVar", 0.25)
+			world.Spell.Cast(self.MagicAttack, self.Potema, self.waveA01)
+			world.Spell.Cast(self.MagicAttack, self.Potema, self.waveA02)
 			self.step = S.PhaseOne
 		end
 		if self.step == S.PhaseOne then
@@ -85,21 +86,21 @@ return function(C)
 		end
 		if self.step == S.PhaseThree then
 			if attack_pass(self, "THREE", 4.0) then return end
-			self:RegisterForAnimationEvent(self.Potema, "EffectDoorHit")
-			self.BeamAttack:Cast(self.Potema, self.TombDoor)
+			world.Form.RegisterForAnimationEvent(self, self.Potema, "EffectDoorHit")
+			world.Spell.Cast(self.BeamAttack, self.Potema, self.TombDoor)
 			if self.phase ~= "FOUR" then return finish(self) end
-			self.Potema:InterruptCast()
-			self.Potema:SetAnimationVariableFloat("fPotemaFightVar", 0)
-			self.DefeatSFXmarker:Enable()
-			self.SFXidle01:Disable()
-			self.SFXidle02:Disable()
+			world.ObjectReference.InterruptCast(self.Potema)
+			world.ObjectReference.SetAnimationVariableFloat(self.Potema, "fPotemaFightVar", 0)
+			world.ObjectReference.Enable(self.DefeatSFXmarker)
+			world.ObjectReference.Disable(self.SFXidle01)
+			world.ObjectReference.Disable(self.SFXidle02)
 			self.step = S.Banishing
 			self.t = self.t + 0.25
 			return
 		end
 		if self.step == S.Banishing then
-			self:RegisterForAnimationEvent(self.Potema, "end")
-			self.Potema:PlayAnimation("TransitionAnim")
+			world.Form.RegisterForAnimationEvent(self, self.Potema, "end")
+			world.ObjectReference.PlayAnimation(self.Potema, "TransitionAnim")
 			self.step = S.Transition
 		end
 	end
@@ -108,8 +109,8 @@ return function(C)
 	function C:OnAnimationEvent(akSource, asEventName)
 		door_hit(self, akSource, asEventName)
 		if self.step ~= S.Transition or akSource ~= self.Potema or asEventName ~= "end" then return end
-		self.QSTMS06PotemaBanishExplosion:Play(self.TombDoor)
-		self.TombDoor:SetOpen()
+		world.Sound.Play(self.QSTMS06PotemaBanishExplosion, self.TombDoor)
+		rt.call(self.TombDoor, "SetOpen", true)
 		finish(self)
 	end
 end

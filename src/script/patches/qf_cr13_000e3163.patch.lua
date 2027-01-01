@@ -3,6 +3,7 @@
 -- Both fragments went on with the questgiver after SwapFollowers (2 s dismissal) returned. That
 -- call now returns at once, so the rest waits in state "Swapping" until the dismissal is over.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -14,51 +15,51 @@ return function(C)
 	local function parent(self) return rt.cast(cr13(self).ParentQuest, "CompanionsHousekeepingScript") end
 
 	local function accept(self)
-		parent(self):AcceptRadiantQuest(self.Alias_Questgiver:GetActorReference(), true)
+		rt.call(parent(self), "AcceptRadiantQuest", world.ReferenceAlias.GetReference(self.Alias_Questgiver), true)
 		cr13(self).IsAccepted = true
 	end
 
 	function C:Fragment_7()
 		if self:GetState() == "Swapping" then return end
-		self:SetObjectiveDisplayed(10, true)
-		local actor = self.Alias_Questgiver:GetActorReference()
-		if actor then actor:SetPlayerTeammate(true, false) end
+		world.Quest.SetObjectiveDisplayed(self, 10, true)
+		local actor = world.ReferenceAlias.GetReference(self.Alias_Questgiver)
+		if actor then world.Actor.SetPlayerTeammate(actor, true, false) end
 		self.acceptOwed = true
 		self.factionsOwed = true
 		self:GotoState("Swapping")
-		parent(self):SwapFollowers()
+		rt.call(parent(self), "SwapFollowers")
 		self:OnTick()
 	end
 
 	function C:Fragment_15()
 		-- the objective update runs even if Fragment_7's dismissal is still in flight
-		if self:IsObjectiveDisplayed(10) then self:SetObjectiveCompleted(10) end
-		self:SetObjectiveDisplayed(15)
+		if world.Quest.IsObjectiveDisplayed(self, 10) then world.Quest.SetObjectiveCompleted(self, 10) end
+		world.Quest.SetObjectiveDisplayed(self, 15)
 		if self:GetState() == "Swapping" then return end
-		if self:GetStageDone(10) then
+		if world.Quest.IsStageDone(self, 10) then
 			if not cr13(self).IsAccepted then accept(self) end
 			return
 		end
-		local actor = self.Alias_Questgiver:GetActorReference()
-		if actor then actor:SetPlayerTeammate(true, false) end
+		local actor = world.ReferenceAlias.GetReference(self.Alias_Questgiver)
+		if actor then world.Actor.SetPlayerTeammate(actor, true, false) end
 		self.acceptOwed = not cr13(self).IsAccepted
 		self:GotoState("Swapping")
-		parent(self):SwapFollowers()
+		rt.call(parent(self), "SwapFollowers")
 		self:OnTick()
 	end
 
 	function Swapping:OnTick()
-		if parent(self).FollowerScript:GetState() == "Dismissing" then return end
+		if rt.call(parent(self).FollowerScript, "GetState") == "Dismissing" then return end
 		self:GotoState("")
-		local giver = self.Alias_Questgiver:GetActorReference()
+		local giver = world.ReferenceAlias.GetReference(self.Alias_Questgiver)
 		if self.factionsOwed then
 			self.factionsOwed = false
 			if giver then
-				giver:RemoveFromFaction(self.IsGuardFaction)
-				giver:RemoveFromFaction(self.PotentialFollowerFaction)
+				world.Actor.RemoveFromFaction(giver, self.IsGuardFaction)
+				world.Actor.RemoveFromFaction(giver, self.PotentialFollowerFaction)
 			end
 		end
-		if giver then giver:EvaluatePackage() end
+		if giver then world.Actor.EvaluatePackage(giver) end
 		if self.acceptOwed then
 			self.acceptOwed = false
 			accept(self)

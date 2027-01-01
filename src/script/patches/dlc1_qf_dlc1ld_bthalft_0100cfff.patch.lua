@@ -9,6 +9,7 @@
 -- on a kill walk down three linked-ref chains (0.1 s a link), and on Katria's fades
 -- (DLC1LD_GhostScript). Each fragment's rest is now a stage stepped by OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.F0 = rt.sequence("Idle", "Fading")
@@ -38,31 +39,31 @@ return function(C)
 	local AFTER = { 0.1, 0.2, 0.1, 0.3, 0.1, 2.0 }
 	local MANAGERS = { "SpiderManager", "SpiderManager2", "SphereManager" }
 
-	local function player() return rt.static("Game", "GetPlayer") end
-	local function katria(self) return rt.cast(self.Alias_Katria:GetActorRef(), "DLC1LD_GhostScript") end
+	local function player() return world.Game.GetPlayer() end
+	local function katria(self) return rt.cast(world.ReferenceAlias.GetReference(self.Alias_Katria), "DLC1LD_GhostScript") end
 	local function katria_settled(self)
 		local k = katria(self)
 		return not k or k.fade.name == "Idle"
 	end
-	local function katria_here(self) return self.DLC1LD:GetStageDone(130) end
+	local function katria_here(self) return world.Quest.IsStageDone(self.DLC1LD, 130) end
 	local function fade_in_if_hidden(self)
 		local k = katria(self)
-		if k and k:IsDisabled() then k:FadeIn() end
+		if k and world.ObjectReference.IsDisabled(k) then rt.call(k, "FadeIn") end
 	end
 
 	function C:Fragment_0()
 		if self.f0 ~= F0.Idle then return end
 		if not katria_here(self) then
-			self.Alias_Forgemaster:TryToDisable()
+			rt.call(self.Alias_Forgemaster, "TryToDisable")
 			return
 		end
 		local k = katria(self)
 		self.f0 = F0.Fading
 		if not k then return end
-		k:Disable()
-		k:MoveTo(self.KatriaBthalftExteriorMarker)
+		world.ObjectReference.Disable(k)
+		world.ObjectReference.MoveTo(k, self.KatriaBthalftExteriorMarker)
 		k.KatriaTeleportingOut = false
-		k:FadeIn()
+		rt.call(k, "FadeIn")
 	end
 
 	local function f0_tick(self)
@@ -70,30 +71,30 @@ return function(C)
 		self.f0 = F0.Idle
 		local k = katria(self)
 		if k then
-			k:EvaluatePackage()
-			k:SetGhost(false)
+			world.Actor.EvaluatePackage(k)
+			world.Actor.SetGhost(k, false)
 		end
-		self.DLC1LD:SetStage(160)
-		self.Alias_Forgemaster:TryToDisable()
+		world.Quest.SetCurrentStageID(self.DLC1LD, 160)
+		rt.call(self.Alias_Forgemaster, "TryToDisable")
 	end
 
 	function C:Fragment_10()
 		if self.f10 ~= F10.Idle then return end
-		self.DLC1LD:SetStage(210)
-		self.AetheriumForgeFurniture:Enable()
+		world.Quest.SetCurrentStageID(self.DLC1LD, 210)
+		world.ObjectReference.Enable(self.AetheriumForgeFurniture)
 		if katria_here(self) then
 			local k = katria(self)
-			if k and k:IsDisabled() then k:FadeInNoWait() end
-			self.DLC1LD_Katria_Forge07:Start()
+			if k and world.ObjectReference.IsDisabled(k) then rt.call(k, "FadeInNoWait") end
+			world.Scene.Start(self.DLC1LD_Katria_Forge07)
 		end
 		for _, side in ipairs({ "Center", "Left", "Right", "Forge" }) do
 			local ref = rt.cast(self["DLC1LD_FXSteam" .. side], "DLC1LD_BthalftSteamManagerScript")
-			if ref then ref:DisableSteam() end
+			if ref then rt.call(ref, "DisableSteam") end
 		end
-		rt.cast(self.ValveLeft, "DLC1LD_ForgeSteamValveScript"):GotoState("Animating")
-		rt.cast(self.ValveRight, "DLC1LD_ForgeSteamValveScript"):GotoState("Animating")
-		self:SetStage(59)
-		rt.cast(self.BattleSpider01, "Actor"):Kill()
+		rt.call(rt.cast(self.ValveLeft, "DLC1LD_ForgeSteamValveScript"), "GotoState", "Animating")
+		rt.call(rt.cast(self.ValveRight, "DLC1LD_ForgeSteamValveScript"), "GotoState", "Animating")
+		world.Quest.SetCurrentStageID(self, 59)
+		world.Actor.Kill(rt.cast(self.BattleSpider01, "Actor"))
 		self.f10 = F10.Killing
 		self.f10_chain = 0
 		self.f10_at = self.SpiderManager
@@ -107,17 +108,17 @@ return function(C)
 		while not self.f10_at do
 			if self.f10_chain >= #MANAGERS - 1 then
 				self.f10 = F10.Idle
-				self.MUSReward:Add()
+				world.MusicType.Add(self.MUSReward)
 				return
 			end
 			self.f10_chain = self.f10_chain + 1
 			self.f10_at = self[MANAGERS[self.f10_chain + 1]]
 		end
 		local manager = self.f10_at
-		self.f10_at = manager:GetLinkedRef()
+		self.f10_at = world.ObjectReference.GetLinkedRef(manager)
 		self.f10_t = self.f10_t + 0.1
-		local enemy = rt.cast(manager:GetLinkedRef(self.LinkCustom01), "Actor")
-		if enemy then enemy:Kill() end
+		local enemy = rt.cast(world.ObjectReference.GetLinkedRef(manager, self.LinkCustom01), "Actor")
+		if enemy then world.Actor.Kill(enemy) end
 	end
 
 	function C:Fragment_26()
@@ -129,30 +130,30 @@ return function(C)
 	local function f26_tick(self)
 		if self.f26 == F26.Waiting and self.f26_t <= 0 then
 			self.f26 = F26.Idle
-			if self:GetStageDone(75) then return end
-			if not katria_here(self) then return self:SetStage(62) end
+			if world.Quest.IsStageDone(self, 75) then return end
+			if not katria_here(self) then return world.Quest.SetCurrentStageID(self, 62) end
 			self.f26 = F26.Fading
 			fade_in_if_hidden(self)
 		end
 		if self.f26 == F26.Fading and katria_settled(self) then
 			self.f26 = F26.Idle
-			self.DLC1LD_Katria_Forge06b:Start()
+			world.Scene.Start(self.DLC1LD_Katria_Forge06b)
 		end
 	end
 
 	function C:Fragment_33()
 		if self.f33 ~= F33.Idle then return end
-		if katria_here(self) then self.DLC1LD:SetStage(200) end
-		self.BattleSpider01:Enable(false)
-		self.BattleSpider01:Activate(self.SpiderManager)
+		if katria_here(self) then world.Quest.SetCurrentStageID(self.DLC1LD, 200) end
+		world.ObjectReference.Enable(self.BattleSpider01, false)
+		world.ObjectReference.Activate(self.BattleSpider01, self.SpiderManager)
 		local combat = rt.cast(self.SpiderManager, "dunProgressiveCombatScript")
 		local link = combat.BattleManager
 		while link do
-			local ref = link:GetLinkedRef(self.LinkCustom01)
-			if ref then ref:Enable(false) end
-			link = link:GetLinkedRef()
+			local ref = world.ObjectReference.GetLinkedRef(link, self.LinkCustom01)
+			if ref then world.ObjectReference.Enable(ref, false) end
+			link = world.ObjectReference.GetLinkedRef(link)
 		end
-		combat:Activate(self.SpiderManager)
+		world.ObjectReference.Activate(combat, self.SpiderManager)
 		if not katria_here(self) then return end
 		self.f33 = F33.Waiting
 		self.f33_t = 1.0
@@ -162,18 +163,18 @@ return function(C)
 		if self.f33 == F33.Waiting and self.f33_t <= 0 then
 			self.f33 = F33.Warping
 			local k, p = katria(self), player()
-			if k and p:GetDistance(k) > 1200 then k:Warp(p) end
+			if k and world.ObjectReference.GetDistance(p, k) > 1200 then rt.call(k, "Warp", p) end
 		end
 		if self.f33 == F33.Warping and katria_settled(self) then
 			self.f33 = F33.Idle
-			self.DLC1LD_Katria_Forge03:Start()
+			world.Scene.Start(self.DLC1LD_Katria_Forge03)
 		end
 	end
 
 	function C:Fragment_35()
 		if self.f35 ~= F35.Idle then return end
-		self.SphereGate1:SetOpen()
-		self.SphereGate2:SetOpen()
+		rt.call(self.SphereGate1, "SetOpen", true)
+		rt.call(self.SphereGate2, "SetOpen", true)
 		if not katria_here(self) then
 			self.f35 = F35.Waiting
 			self.f35_t = 10.0
@@ -188,11 +189,11 @@ return function(C)
 		if self.f35 == F35.Fading and katria_settled(self) then
 			self.f35 = F35.Waiting
 			self.f35_t = 10.0
-			self.DLC1LD_Katria_Forge04:Start()
+			world.Scene.Start(self.DLC1LD_Katria_Forge04)
 		end
 		if self.f35 == F35.Waiting and self.f35_t <= 0 then
 			self.f35 = F35.Idle
-			self:SetStage(57)
+			world.Quest.SetCurrentStageID(self, 57)
 		end
 	end
 
@@ -200,7 +201,7 @@ return function(C)
 		if self.f36 ~= F36.Idle then return end
 		for _, side in ipairs({ "Center", "Left", "Right" }) do
 			local ref = rt.cast(self["DLC1LD_FXSteam" .. side], "DLC1LD_BthalftSteamManagerScript")
-			if ref then ref:EnableSteam() end
+			if ref then rt.call(ref, "EnableSteam") end
 		end
 		self.f36 = F36.Waiting
 		self.f36_t = 2.0
@@ -209,33 +210,33 @@ return function(C)
 	local function f36_tick(self)
 		if self.f36 == F36.Waiting and self.f36_t <= 0 then
 			self.f36 = F36.Idle
-			self:SetStage(58)
+			world.Quest.SetCurrentStageID(self, 58)
 			if not katria_here(self) then return end
 			self.f36 = F36.Fading
 			fade_in_if_hidden(self)
 		end
 		if self.f36 == F36.Fading and katria_settled(self) then
 			self.f36 = F36.Idle
-			if not self:GetStageDone(59) then self.DLC1LD_Katria_Forge05:Start() end
+			if not world.Quest.IsStageDone(self, 59) then world.Scene.Start(self.DLC1LD_Katria_Forge05) end
 		end
 	end
 
 	local function dust_burst(self, i)
 		for _, fx in ipairs(BURSTS[i + 1]) do
 			local dust = rt.aget(self.ForgeDustFX, fx)
-			if dust then dust:OnActivate(player()) end
+			if dust then rt.call(dust, "OnActivate", player()) end
 		end
 	end
 
 	function C:Fragment_38()
 		if self.f38 ~= F38.Idle then return end
-		rt.cast(self.Alias_Forgemaster, "DLC1LD_ForgemasterBossBattle"):StartForgemaster()
-		local actor = self.Alias_Forgemaster:GetActorRef()
-		if actor then actor:StartCombat(player()) end
-		self.AmbRumbleShake:Play(player())
-		player():RampRumble(1, 2, 1600)
-		rt.static("Game", "ShakeCamera", nil, 0.75, 2)
-		self.MUSDread:Add()
+		rt.call(rt.cast(self.Alias_Forgemaster, "DLC1LD_ForgemasterBossBattle"), "StartForgemaster")
+		local actor = world.ReferenceAlias.GetReference(self.Alias_Forgemaster)
+		if actor then world.Actor.StartCombat(actor, player()) end
+		world.Sound.Play(self.AmbRumbleShake, player())
+		rt.call(player(), "RampRumble", 1, 2, 1600)
+		world.Game.ShakeCamera(nil, 0.75, 2)
+		world.MusicType.Add(self.MUSDread)
 		self.f38 = F38.Dust
 		self.f38_burst = 1
 		self.f38_t = AFTER[1]
@@ -252,15 +253,15 @@ return function(C)
 			end
 			if not katria_here(self) then
 				self.f38 = F38.Idle
-				return self:SetStage(61)
+				return world.Quest.SetCurrentStageID(self, 61)
 			end
 			self.f38 = F38.Fading
 			fade_in_if_hidden(self)
 		end
 		if self.f38 == F38.Fading and katria_settled(self) then
 			self.f38 = F38.Idle
-			self.DLC1LD_Katria_Forge06:Start()
-			self:SetStage(61)
+			world.Scene.Start(self.DLC1LD_Katria_Forge06)
+			world.Quest.SetCurrentStageID(self, 61)
 		end
 	end
 

@@ -5,8 +5,9 @@
 -- It now returns true as soon as the ride starts, and a stopwatch plus a stage finish it in
 -- OnTick. TryToTravel forwards that same true/false and needs no change.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(msg) rt.static("Debug", "Trace", "CarriageSystem: " .. msg) end
+local function trace(msg) world.Debug.Trace("CarriageSystem: " .. msg) end
 
 local Ride = rt.sequence("Idle", "Chatter", "FadeOut", "Hold")
 
@@ -20,28 +21,28 @@ return function(C)
 			trace("HandlePlayerSat dropped: a ride is under way")
 			return false
 		end
-		local player = rt.static("Game", "GetPlayer")
-		if self.kCurrentDriver:IsDead() then
+		local player = world.Game.GetPlayer()
+		if world.Actor.IsDead(self.kCurrentDriver) then
 			self:ClearWaitingState()
 			return false
 		end
-		if player:IsInCombat() then return false end
+		if world.Actor.IsInCombat(player) then return false end
 		if self.bPreventPlayerTravelingOverencumbered
-			and player:GetActorValue(self.sInventoryWeightAV) > player:GetActorValue(self.sCarryWeightAV) then
+			and world.Actor.GetActorValue(player, self.sInventoryWeightAV) > world.Actor.GetActorValue(player, self.sCarryWeightAV) then
 			return false
 		end
 		if not self.kTargetDestination then return false end
 
-		rt.static("Game", "DisablePlayerControls")
+		world.Game.DisablePlayerControls()
 		local driverScript = rt.cast(self.kCurrentDriver, "carriagedriverscript")
 		if driverScript and driverScript.bSitting then
-			self.kCurrentDriver:PlayIdle(self.IdleCartDriverIdle)
+			world.Actor.PlayIdle(self.kCurrentDriver, self.IdleCartDriverIdle)
 		end
 		self:PayForCarriage()
-		self.kCurrentDriver:SetActorValue(self.sDriverChatterControlAV, 2)
-		self.kCurrentDriver:Say(self.DialogueCarriageChatterTopic)
+		world.Actor.SetActorValue(self.kCurrentDriver, self.sDriverChatterControlAV, 2)
+		world.ObjectReference.Say(self.kCurrentDriver, self.DialogueCarriageChatterTopic)
 		self.ride = Ride.Chatter
-		self.rideWait = self.gAllowCarriageDriverChatterTime:GetValue()
+		self.rideWait = world.GlobalVariable.GetValue(self.gAllowCarriageDriverChatterTime)
 		trace("player sat; chatter for " .. self.rideWait .. " s")
 		return true
 	end
@@ -55,18 +56,18 @@ return function(C)
 		if self.ride == Ride.Chatter then
 			self.ride = Ride.FadeOut
 			self.rideWait = self.rideWait + 2.0
-			self.FadeToBlackImod:Apply()
+			world.ImageSpaceModifier.Apply(self.FadeToBlackImod)
 			trace("fade out")
 		elseif self.ride == Ride.FadeOut then
 			self.ride = Ride.Hold
 			self.rideWait = self.rideWait + 2.0
-			self.FadeToBlackImod:PopTo(self.FadeToBlackHoldImod)
+			world.ImageSpaceModifier.PopTo(self.FadeToBlackImod, self.FadeToBlackHoldImod)
 			trace("hold black")
 		else
 			self.ride = Ride.Idle
-			self.kCurrentDriver:SetActorValue(self.sDriverChatterControlAV, 0)
+			world.Actor.SetActorValue(self.kCurrentDriver, self.sDriverChatterControlAV, 0)
 			self:SkipToDestinationSimple()
-			rt.static("Game", "EnablePlayerControls")
+			world.Game.EnablePlayerControls()
 			trace("arrived; controls back")
 		end
 	end

@@ -6,6 +6,7 @@
 -- `lighting` the meter walk: `light_i` the charge shown, `light_end` its target, `light_meter`
 -- the meter filling now.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Steam = rt.sequence("Idle", "Filling", "Venting", "Ending")
@@ -24,12 +25,12 @@ return function(C)
 	-- the meter light for charge i, as each loop picked it
 	local function empty_light(self, i)
 		if i == 0 then return self.LightChain end
-		return self.LightChain:GetNthLinkedRef(i > 20 and i - 21 or i - 1)
+		return world.ObjectReference.GetNthLinkedRef(self.LightChain, i > 20 and i - 21 or i - 1)
 	end
 
 	local function fill_light(self, i)
 		if i == 1 then return self.LightChain end
-		return self.LightChain:GetNthLinkedRef(i <= 20 and i - 1 or i - 21)
+		return world.ObjectReference.GetNthLinkedRef(self.LightChain, i <= 20 and i - 1 or i - 21)
 	end
 
 	function C:ControlLights(endCharge)
@@ -52,7 +53,7 @@ return function(C)
 		local i = self.light_i
 		if self.light_down and i > self.light_end then
 			local meter = rt.cast(empty_light(self, i), "DLC2DweSteamMeterScript")
-			if meter then meter:EmptyMeter() end
+			if meter then rt.call(meter, "EmptyMeter") end
 			self.light_i = i - 1
 			self.light_t = self.LightChangeRate
 		elseif not self.light_down and i < self.light_end then
@@ -60,13 +61,13 @@ return function(C)
 			self.light_i = i
 			local l = fill_light(self, i)
 			if i > 20 then
-				self.OBJFahlbtharzFail:Play(self.LightChain)
-				rt.static("Game", "ShakeCamera", nil, 1.0)
-				rt.static("Game", "ShakeController", self.ControllerShakeL, self.ControllerShakeR, self.ControllerShakeDuration)
+				world.Sound.Play(self.OBJFahlbtharzFail, self.LightChain)
+				world.Game.ShakeCamera(nil, 1.0)
+				world.Game.ShakeController(self.ControllerShakeL, self.ControllerShakeR, self.ControllerShakeDuration)
 			end
 			if l then
 				self.light_meter = rt.cast(l, "DLC2DweSteamMeterScript")
-				if self.light_meter then self.light_meter:FillMeter() end
+				if self.light_meter then rt.call(self.light_meter, "FillMeter") end
 			else
 				self.light_t = self.LightChangeRate
 			end
@@ -86,14 +87,14 @@ return function(C)
 	local function steam_tick(self)
 		if self.steam == S.Idle or self.lighting then return end
 		if self.steam == S.Filling then
-			self.resonator:TurnOffSteam()
+			rt.call(self.resonator, "TurnOffSteam")
 			if self.CurrentSteamCharge == self.SucessfulSteamCharge then
 				self.steam = S.Idle
 				return self:OpenDoor() -- isBusy stays set: the puzzle is done
 			end
 			if self.CurrentSteamCharge > self.SucessfulSteamCharge then
-				self.SteamFail:Enable()
-				self.SteamFail:EnableLinkChain()
+				world.ObjectReference.Enable(self.SteamFail)
+				rt.call(self.SteamFail, "EnableLinkChain")
 				self.steam = S.Venting
 				return self:ControlLights(0)
 			end

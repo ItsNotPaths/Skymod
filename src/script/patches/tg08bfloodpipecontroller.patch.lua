@@ -11,6 +11,7 @@
 -- return machines (rt.sequence stages), and each OnBeginState waits on the ones it starts by
 -- polling the stage, the way the Papyrus call itself used to block.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Chain = rt.sequence("Idle", "Waiting")                              -- TG08EnableLinkChain
 local Match = rt.sequence("Idle", "Stopping", "Rising", "Settling")       -- TG08MatchTranslateLinkChain
@@ -34,14 +35,14 @@ end
 -- Papyrus redeclares afXAngle/afYAngle/afZAngle inside the While body, so they are 0 for the
 -- first TranslateTo of every link, never carried from the one before.
 
-local function z_of(ref) return ref and ref:GetPositionZ() or 0.0 end
+local function z_of(ref) return ref and world.ObjectReference.GetPositionZ(ref) or 0.0 end
 
 local function match_link(self)
     local link = self.matchLink
     if not link then return Match.Idle end
-    self.matchPos.x, self.matchPos.y = link:GetPositionX(), link:GetPositionY()
+    self.matchPos.x, self.matchPos.y = world.ObjectReference.GetPositionX(link), world.ObjectReference.GetPositionY(link)
     self.matchPos.z = z_of(self.waterPlane)
-    link:StopTranslation()
+    world.ObjectReference.StopTranslation(link)
     self.matchWait = 0.2
     return Match.Stopping
 end
@@ -49,23 +50,23 @@ end
 local match_steps = {
     [Match.Stopping] = function(self)
         local p = self.matchPos
-        self.matchLink:TranslateTo(p.x, p.y, p.z, 0.0, 0.0, 0.0, 5000.0, self.afMaxRotationSpeed)
+        world.ObjectReference.TranslateTo(self.matchLink, p.x, p.y, p.z, 0.0, 0.0, 0.0, 5000.0, self.afMaxRotationSpeed)
         self.TG08MatchTranslateLinkChainTimer = 3.0
         return Match.Rising
     end,
     [Match.Rising] = function(self)
-        local off = math.abs(self.matchPos.z - self.matchLink:GetPositionZ())
+        local off = math.abs(self.matchPos.z - world.ObjectReference.GetPositionZ(self.matchLink))
         if off >= 80 and self.TG08MatchTranslateLinkChainTimer >= 0 then return nil end -- wait(0.0): next tick
-        self.matchLink:StopTranslation()
+        world.ObjectReference.StopTranslation(self.matchLink)
         self.matchWait = 0.2
         return Match.Settling
     end,
     [Match.Settling] = function(self)
         local link, p = self.matchLink, self.matchPos
         p.z = z_of(self.HeightTarget)
-        link:TranslateTo(p.x, p.y, p.z, link:GetAngleX(), link:GetAngleY(), link:GetAngleZ(),
+        world.ObjectReference.TranslateTo(link, p.x, p.y, p.z, world.ObjectReference.GetAngleX(link), world.ObjectReference.GetAngleY(link), world.ObjectReference.GetAngleZ(link),
             self.afSpeed, self.afMaxRotationSpeed)
-        self.matchLink = link:GetLinkedRef()
+        self.matchLink = world.ObjectReference.GetLinkedRef(link)
         return match_link(self)
     end,
 }
@@ -78,14 +79,14 @@ local match_steps = {
 local stream_match_steps = {
     [StreamMatch.Stopping] = function(self)
         local p = self.streamMatchPos
-        self.streamMatchLink:TranslateTo(p.x, p.y, p.z, 0.0, 0.0, 0.0, 5000.0, self.afMaxRotationSpeed)
+        world.ObjectReference.TranslateTo(self.streamMatchLink, p.x, p.y, p.z, 0.0, 0.0, 0.0, 5000.0, self.afMaxRotationSpeed)
         self.streamMatchWait = 0.4 -- two Wait(0.2) with nothing between
         return StreamMatch.Settling
     end,
     [StreamMatch.Settling] = function(self)
         local link, p = self.streamMatchLink, self.streamMatchPos
         -- sic: the original passes HeightTarget's Z POSITION as the Z ANGLE here
-        link:TranslateTo(p.x, p.y, p.z, link:GetAngleX(), link:GetAngleY(), z_of(self.HeightTarget),
+        world.ObjectReference.TranslateTo(link, p.x, p.y, p.z, world.ObjectReference.GetAngleX(link), world.ObjectReference.GetAngleY(link), z_of(self.HeightTarget),
             self.afSpeed, self.afMaxRotationSpeed)
         return StreamMatch.Idle
     end,
@@ -95,7 +96,7 @@ local stream_match_steps = {
 
 local stream_steps = {
     [Stream.Falling] = function(self)
-        local off = math.abs(self.streamZ - self.streamLink:GetPositionZ())
+        local off = math.abs(self.streamZ - world.ObjectReference.GetPositionZ(self.streamLink))
         if off >= 30 and self.TG08EnableWaterStreamTimer >= 0 then return nil end
         self:TG08MatchWaterStream(self.WaterStream) -- the property, not the link, as in the original
         return Stream.Idle
@@ -113,7 +114,7 @@ local function make_chain_steps(suffix)
     return {
         [Chain.Waiting] = function(self)
             local last, top = self["chainLast" .. suffix], self["chainTop" .. suffix]
-            if not last:IsEnabled() and self.TG08EnableLinkChainTimer >= 0 then
+            if not rt.call(last, "IsEnabled") and self.TG08EnableLinkChainTimer >= 0 then
                 self["chainWait" .. suffix] = 0.3
                 return nil
             end
@@ -165,7 +166,7 @@ local broken_steps = {
         if self.chainSource ~= Chain.Idle or self.match ~= Match.Idle then return nil end
         if not self.IntactPipeON then return Broken.StartStream end
         self.IntactPipeON = false
-        self.IntactPipe:PlaceAtMe(self.TG08PipeExplosion, 1, false, false)
+        world.ObjectReference.PlaceAtMe(self.IntactPipe, self.TG08PipeExplosion, 1, false, false)
         self.brokenWait = 0.2
         return Broken.Exploding
     end,
@@ -222,9 +223,9 @@ return function(C)
     function C:TG08EnableLinkChain(link)
         local top, last = link, nil
         while link do
-            link:Enable(false)
+            world.ObjectReference.Enable(link, false)
             last = link
-            link = link:GetLinkedRef()
+            link = world.ObjectReference.GetLinkedRef(link)
         end
         local suffix = chain_suffix_of(self, top)
         if self["chain" .. suffix] ~= Chain.Idle then return end -- this target's own chain already waits
@@ -243,8 +244,8 @@ return function(C)
     function C:TG08EnableWaterStream(link)
         if self.stream ~= Stream.Idle then return end
         self.streamLink, self.streamZ = link, z_of(self.waterPlane)
-        link:TranslateTo(link:GetPositionX(), link:GetPositionY(), self.streamZ,
-            link:GetAngleX(), link:GetAngleY(), link:GetAngleZ(), self.waterFallSpeed, self.afMaxRotationSpeed)
+        world.ObjectReference.TranslateTo(link, world.ObjectReference.GetPositionX(link), world.ObjectReference.GetPositionY(link), self.streamZ,
+            world.ObjectReference.GetAngleX(link), world.ObjectReference.GetAngleY(link), world.ObjectReference.GetAngleZ(link), self.waterFallSpeed, self.afMaxRotationSpeed)
         self.TG08EnableWaterStreamTimer = 8.0
         self.stream = Stream.Falling
     end
@@ -252,9 +253,9 @@ return function(C)
     function C:TG08MatchWaterStream(link)
         if self.streamMatch ~= StreamMatch.Idle then return end -- dropped: one runs
         local p = self.streamMatchPos
-        p.x, p.y, p.z = link:GetPositionX(), link:GetPositionY(), z_of(self.waterPlane)
+        p.x, p.y, p.z = world.ObjectReference.GetPositionX(link), world.ObjectReference.GetPositionY(link), z_of(self.waterPlane)
         self.streamMatchLink = link
-        link:StopTranslation()
+        world.ObjectReference.StopTranslation(link)
         self.streamMatch, self.streamMatchWait = StreamMatch.Stopping, 0.2
     end
 

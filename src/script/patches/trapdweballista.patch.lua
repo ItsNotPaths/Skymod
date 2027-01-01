@@ -7,6 +7,7 @@
 -- and the reset that follows it. TrapBase's trigger states change during a run, so OnTick is on
 -- the class.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "Windup", "Firing", "Resetting")
@@ -36,7 +37,7 @@ return function(C)
 	local function await(self, evt)
 		self.run = R.Firing
 		self.await = evt
-		self:RegisterForAnimationEvent(self, evt)
+		world.Form.RegisterForAnimationEvent(self, self, evt)
 	end
 
 	-- one pass of `while (shotcount > 0) && !shotfired && isLoaded`
@@ -50,16 +51,16 @@ return function(C)
 	volley = function(self)
 		if self.shotCount <= 0 or self.shotFired or not self.isLoaded then return finish(self) end
 		if self.fireAllShots then
-			self:PlayAnimation("TriggerAll")
-			for _, w in ipairs({ "ballistaWeaponM", "ballistaWeaponL", "ballistaWeaponR" }) do self[w]:Fire(self, self.ballistaAmmo) end
+			world.ObjectReference.PlayAnimation(self, "TriggerAll")
+			for _, w in ipairs({ "ballistaWeaponM", "ballistaWeaponL", "ballistaWeaponR" }) do world.Weapon.Fire(self[w], self, self.ballistaAmmo) end
 			self.shotCount = self.shotCount - 3
 			self.after_anim = ""
 			return await(self, "FTransAll")
 		end
 		local s = SHOTS[self.shotCount]
 		if not s then return end_pass(self) end -- Papyrus fired nothing on other counts
-		self:PlayAnimation(s[1])
-		self[s[2]]:Fire(self, self.ballistaAmmo)
+		world.ObjectReference.PlayAnimation(self, s[1])
+		world.Weapon.Fire(self[s[2]], self, self.ballistaAmmo)
 		self.shotCount = self.shotCount - 1
 		self.after_anim = s[4]
 		self.after_event = s[5]
@@ -70,7 +71,7 @@ return function(C)
 		if self.trapDisarmed or self.run ~= R.Idle then return end -- a run happens once
 		self.isFiring = true
 		if not self.weaponResolved then self:ResolveLeveledWeapon() end
-		self.WindupSound:Play(self)
+		world.Sound.Play(self.WindupSound, self)
 		self.run = R.Windup
 		self.t = self.initialDelay
 		self:OnTick()
@@ -86,8 +87,8 @@ return function(C)
 		if self.run == R.Firing and self.after_anim ~= "" then
 			self.run = R.Resetting
 			self.await = self.after_event
-			self:RegisterForAnimationEvent(self, self.await)
-			self:PlayAnimation(self.after_anim)
+			world.Form.RegisterForAnimationEvent(self, self, self.await)
+			world.ObjectReference.PlayAnimation(self, self.after_anim)
 		elseif self.run == R.Firing or self.run == R.Resetting then
 			end_pass(self)
 		end
@@ -98,7 +99,7 @@ return function(C)
 	function C:OnLoad()
 		self.isLoaded = true
 		if self.isFiring then return self:fireTrap() end -- the run sets the pose itself
-		if POSE[self.shotCount] then self:PlayAnimation(POSE[self.shotCount]) end
+		if POSE[self.shotCount] then world.ObjectReference.PlayAnimation(self, POSE[self.shotCount]) end
 	end
 
 	-- an unloaded ballista sends no animation event: the run ends, isFiring stays for OnLoad

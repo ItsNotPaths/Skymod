@@ -4,6 +4,7 @@
 -- OnTick the timers, and the events end the moves. TrapBase's trigger states change during a
 -- run, so OnTick is on the class.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "Windup", "Attacking", "Holding", "Returning", "Resetting")
@@ -14,9 +15,9 @@ return function(C)
 
 	local pass
 	local function end_loop(self)
-		if self.myHazardBase then self.myHazardBase:GotoState("CannotHit") end
+		if self.myHazardBase then rt.call(self.myHazardBase, "GotoState", "CannotHit") end
 		self.resetSpeedString = self.resetAnim
-		self:SetAnimationVariableFloat(self.resetSpeedString, self.ReturnSpeed)
+		world.ObjectReference.SetAnimationVariableFloat(self, self.resetSpeedString, self.ReturnSpeed)
 		self.run = R.Returning
 		self.t = self.ReturnDelay
 	end
@@ -35,17 +36,17 @@ return function(C)
 			return
 		end
 		self.fireSpeedString = self.FireAnim -- Papyrus dropped its `+ "s"`
-		self:SetAnimationVariableFloat(self.fireSpeedString, self.FireSpeed)
+		world.ObjectReference.SetAnimationVariableFloat(self, self.fireSpeedString, self.FireSpeed)
 		self.run = R.Attacking
-		self:RegisterForAnimationEvent(self, self.fireEvent)
-		self:PlayAnimation(self.fireAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.fireEvent)
+		world.ObjectReference.PlayAnimation(self, self.fireAnim)
 	end
 
 	function C:fireTrap()
 		if self.run ~= R.Idle then return end -- a run happens once
 		self.isFiring = true
-		if self.myHazardBase then self.myHazardBase:GotoState("CanHit") end
-		self.WindupSound:Play(self)
+		if self.myHazardBase then rt.call(self.myHazardBase, "GotoState", "CanHit") end
+		world.Sound.Play(self.WindupSound, self)
 		self:ResolveLeveledDamage()
 		self:SetResetAnim()
 		self:SetFireAnim()
@@ -69,8 +70,8 @@ return function(C)
 			end
 			self.isFiring = false
 			self.run = R.Resetting
-			self:RegisterForAnimationEvent(self, self.resetEvent)
-			self:PlayAnimation(self.resetAnim)
+			world.Form.RegisterForAnimationEvent(self, self, self.resetEvent)
+			world.ObjectReference.PlayAnimation(self, self.resetAnim)
 		end
 	end
 

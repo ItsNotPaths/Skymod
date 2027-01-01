@@ -9,6 +9,7 @@
 -- OnTick; the class already has one (the S6 split of risingPhase1.OnActivate's Wait(0.1)), so
 -- this one calls it first.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local RP1 = rt.sequence("Idle", "AwaitCrumble", "AwaitTranslate", "Polling")
 local RP2 = rt.sequence("Idle", "AwaitTranslate")
@@ -63,24 +64,24 @@ end
 
 local rp1_steps = {
     [RP1.AwaitCrumble] = function(self)
-        self.CrumbleBalconyRef:Activate(self, false)
-        self.TG08BActorBarrier:Enable(false)
-        self.afx, self.afy = self.waterplaneRef:GetPositionX(), self.waterplaneRef:GetPositionY()
-        self.waterplaneHeight01 = self.waterplaneHeight01Ref:GetPositionZ()
+        world.ObjectReference.Activate(self.CrumbleBalconyRef, self, false)
+        world.ObjectReference.Enable(self.TG08BActorBarrier, false)
+        self.afx, self.afy = world.ObjectReference.GetPositionX(self.waterplaneRef), world.ObjectReference.GetPositionY(self.waterplaneRef)
+        self.waterplaneHeight01 = world.ObjectReference.GetPositionZ(self.waterplaneHeight01Ref)
         self.afz = self.waterplaneHeight01
         self.afxangle, self.afyangle, self.afzangle =
-            self.waterplaneRef:GetAngleX(), self.waterplaneRef:GetAngleY(), self.waterplaneRef:GetAngleZ()
+            world.ObjectReference.GetAngleX(self.waterplaneRef), world.ObjectReference.GetAngleY(self.waterplaneRef), world.ObjectReference.GetAngleZ(self.waterplaneRef)
         self.CurrentTranslateTarget, self.currentTranslateSpeed = self.waterplaneHeight01Ref, self.afspeed1
         self.rp1Wait = 0.1
         return RP1.AwaitTranslate
     end,
     [RP1.AwaitTranslate] = function(self)
-        self.waterplaneRef:TranslateTo(self.afx, self.afy, self.afz, self.afxangle, self.afyangle, self.afzangle,
+        world.ObjectReference.TranslateTo(self.waterplaneRef, self.afx, self.afy, self.afz, self.afxangle, self.afyangle, self.afzangle,
             self.afspeed1, 0.0)
         return RP1.Polling
     end,
     [RP1.Polling] = function(self)
-        self.waterplaneheight = self.waterplaneRef:GetPositionZ()
+        self.waterplaneheight = world.ObjectReference.GetPositionZ(self.waterplaneRef)
         -- sic: the source comments out B01's height check, so it always breaks on this first pass
         if not self.WaterSplashStartedB01 then
             self.WaterSplashStartedB01 = true
@@ -107,7 +108,7 @@ local rp1_steps = {
 
 local rp2_steps = {
     [RP2.AwaitTranslate] = function(self)
-        self.waterplaneRef:TranslateTo(self.afx, self.afy, self.afz, self.afxangle, self.afyangle, self.afzangle,
+        world.ObjectReference.TranslateTo(self.waterplaneRef, self.afx, self.afy, self.afz, self.afxangle, self.afyangle, self.afzangle,
             self.afspeed2, self.afmaxrotationspeed)
         self:StartWaterRisePhase2()
         return RP2.Idle
@@ -117,27 +118,27 @@ local rp2_steps = {
 -- ── WaterRise2: breaks then submerges each pipe as the water passes it, every 0.3s ──
 
 local function water_rise_pass(self)
-    self.waterplaneheight = self.waterplaneRef:GetPositionZ()
+    self.waterplaneheight = world.ObjectReference.GetPositionZ(self.waterplaneRef)
 
     if not self.SidewallTorchDisabled and self.waterplaneheight > self.SidewallTorchHeight then
         self.SidewallTorchDisabled = true
-        self.TG08bSmokeR:Enable(false)
-        self.SidewallTorch:Disable(false)
+        world.ObjectReference.Enable(self.TG08bSmokeR, false)
+        world.ObjectReference.Disable(self.SidewallTorch, false)
         self.sidewallSmokePending, self.sidewallSmokeT = true, 2.0
     end
     if not self.StatueTorchDisabled and self.waterplaneheight > self.StatueTorchHeight then
         self.StatueTorchDisabled = true
-        self.TG08bSmokeL:Enable(false)
-        self.StatueTorch:Disable(false)
+        world.ObjectReference.Enable(self.TG08bSmokeL, false)
+        world.ObjectReference.Disable(self.StatueTorch, false)
         self.statueSmokePending, self.statueSmokeT = true, 2.0
     end
-    if not self.ExitRocksFinished and self.waterplaneheight >= self.ExitRocksHeight and self.TG08B:GetStage() == 50 then
+    if not self.ExitRocksFinished and self.waterplaneheight >= self.ExitRocksHeight and world.Quest.GetCurrentStageID(self.TG08B) == 50 then
         self.ExitRocksFinished = true
-        self.TG08RockfallCollisionParent:Disable(false)
-        self.ExitRocks:Activate(self, false)
-        self.Sunlight:Enable(false)
-        self.KarliahRef:EvaluatePackage()
-        self.BrynjolfRef:EvaluatePackage()
+        world.ObjectReference.Disable(self.TG08RockfallCollisionParent, false)
+        world.ObjectReference.Activate(self.ExitRocks, self, false)
+        world.ObjectReference.Enable(self.Sunlight, false)
+        world.Actor.EvaluatePackage(self.KarliahRef)
+        world.Actor.EvaluatePackage(self.BrynjolfRef)
     end
     if not self.WaterHeightFinished and self.waterplaneheight >= self.WaterFinishedHeight then
         self.WaterHeightFinished = true
@@ -163,8 +164,8 @@ local function advance_water_rise(self)
     self.waterRiseWait = 0.3
     if self.WaterIsDone and self.ExitRocksFinished then
         self.waterRiseRunning = false
-        self.KarliahRef:EvaluatePackage()
-        self.BrynjolfRef:EvaluatePackage()
+        world.Actor.EvaluatePackage(self.KarliahRef)
+        world.Actor.EvaluatePackage(self.BrynjolfRef)
     end
 end
 
@@ -184,7 +185,7 @@ return function(C)
         self.phase1 = true
         self:CauseEarthquake1()
         self:setUpWaterHeights()
-        self.EffectLinker1:Activate(self, false)
+        world.ObjectReference.Activate(self.EffectLinker1, self, false)
         self.rp1Wait, self.rp1Stage = 4.0, RP1.AwaitCrumble
     end
 
@@ -192,10 +193,10 @@ return function(C)
     function RisingP2:OnBeginState()
         if self.rp2Stage ~= RP2.Idle then return end -- a run happens once
         self:CauseEarthquake2()
-        self.tg08NavcutParent:Disable(false)
-        self.afz = self.waterplaneHeight02Ref:GetPositionZ()
+        world.ObjectReference.Disable(self.tg08NavcutParent, false)
+        self.afz = world.ObjectReference.GetPositionZ(self.waterplaneHeight02Ref)
         self.CurrentTranslateTarget, self.currentTranslateSpeed = self.waterplaneHeight02Ref, self.afspeed2
-        self.TG08BActorBarrier:Disable(false)
+        world.ObjectReference.Disable(self.TG08BActorBarrier, false)
         self.rp2Wait, self.rp2Stage = 6.0, RP2.AwaitTranslate
     end
 
@@ -213,11 +214,11 @@ return function(C)
         advance_water_rise(self)
         if self.sidewallSmokePending and self.sidewallSmokeT <= 0 then
             self.sidewallSmokePending = false
-            self.TG08bSmokeR:Disable(true)
+            world.ObjectReference.Disable(self.TG08bSmokeR, true)
         end
         if self.statueSmokePending and self.statueSmokeT <= 0 then
             self.statueSmokePending = false
-            self.TG08bSmokeL:Disable(true)
+            world.ObjectReference.Disable(self.TG08bSmokeL, true)
         end
     end
 end

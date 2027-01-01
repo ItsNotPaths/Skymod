@@ -5,6 +5,7 @@
 -- translation chain, then polled the player's light level forever, every 0.5 s. `damageT` carries
 -- the damage cadence; `attach`/`attachT` carry the one-shot link wait, then the endless poll.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Attach = rt.sequence("Idle", "LinkWait", "Looping")
 
@@ -21,7 +22,7 @@ return function(C)
 			return
 		end
 		self.bdoingdamage = true
-		rt.static("Game", "GetPlayer"):DamageActorValue("Health", 5)
+		world.Actor.DamageActorValue(world.Game.GetPlayer(), "Health", 5)
 		self.damageT = 0.5
 	end
 
@@ -35,7 +36,7 @@ return function(C)
 
 	function C:OnCellAttach()
 		if self.attach ~= Attach.Idle then return end -- a run happens once per attach
-		if self:GetLinkedRef() then
+		if world.ObjectReference.GetLinkedRef(self) then
 			self.attach, self.attachT = Attach.LinkWait, 3.0
 		else
 			self.attach, self.attachT = Attach.Looping, 0.0
@@ -47,7 +48,7 @@ return function(C)
 			if not self.bdodamage then
 				self.bdoingdamage = false
 			elseif self.damageT <= 0 then
-				rt.static("Game", "GetPlayer"):DamageActorValue("Health", 5)
+				world.Actor.DamageActorValue(world.Game.GetPlayer(), "Health", 5)
 				self.damageT = 0.5
 			end
 		end
@@ -56,15 +57,15 @@ return function(C)
 			if self.attachT > 0 then return end
 			self.ilinkchaincount = self:CountLinkedRefChain(nil, 100)
 			self.bstarttranslation = true
-			self:Activate(self)
+			world.ObjectReference.Activate(self, self)
 			self.attach, self.attachT = Attach.Looping, 0.0
 			return
 		end
 		if self.attach == Attach.Looping then
 			if self.attachT > 0 then return end
-			if rt.static("Game", "GetPlayer"):GetLightLevel() < 30 then
+			if world.Actor.GetLightLevel(world.Game.GetPlayer()) < 30 then
 				self.bdodamage = true
-				if not self.bdoingdamage then self:Activate(self) end
+				if not self.bdoingdamage then world.ObjectReference.Activate(self, self) end
 			else
 				self.bdodamage = false
 			end

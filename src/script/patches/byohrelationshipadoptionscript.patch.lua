@@ -7,12 +7,13 @@
 -- another. PlayerLocationChanged's welcome-home half used to run right after MoveFamily returned;
 -- it now waits for the move to finish and keeps the two locations in fields.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Move = rt.sequence("Idle", "Stopping", "Starting", "Retrying")
 local Dirty = rt.sequence("Idle", "AwaitStop", "Starting", "Retrying")
 
-local function T(s) rt.static("Debug", "Trace", "adoption: " .. s) end
-local function player() return rt.static("Game", "GetPlayer") end
+local function T(s) world.Debug.Trace("adoption: " .. s) end
+local function player() return world.Game.GetPlayer() end
 
 return function(C)
 	local split_tick = C.__fn.ontick -- this class's S6 split waits; an OnTick here must run them
@@ -27,47 +28,47 @@ return function(C)
 	C.__vars.welcomeOldLoc = rt.form("Location")
 	C.__vars.TickRate = rt.float(0.1)
 
-	local function away(actor) return actor:GetCurrentLocation() ~= player():GetCurrentLocation() end
+	local function away(actor) return world.ObjectReference.GetCurrentLocation(actor) ~= world.ObjectReference.GetCurrentLocation(player()) end
 
-	local function child_of(loc, parent) return loc ~= nil and loc:IsChild(parent) end
+	local function child_of(loc, parent) return loc ~= nil and world.Location.IsChild(loc, parent) end
 
 	local function evaluate(self, ...)
 		for _, name in ipairs({ ... }) do
 			local alias = self[name]
-			if alias then alias:TryToEvaluatePackage() end
+			if alias then rt.call(alias, "TryToEvaluatePackage") end
 		end
 	end
 
 	-- the two "move everyone" passes MoveFamily makes differ only in which EvaluatePackage calls run
 	local function moveEveryone(self, first)
 		local home = self.newHomeRef
-		local spouse = self.Spouse:GetActorRef()
-		if spouse ~= nil and not spouse:IsDead() then
-			if not (spouse:IsInFaction(self.CurrentFollowerFaction) or not away(spouse)) then spouse:MoveTo(home) end
+		local spouse = world.ReferenceAlias.GetReference(self.Spouse)
+		if spouse ~= nil and not world.Actor.IsDead(spouse) then
+			if not (world.Actor.IsInFaction(spouse, self.CurrentFollowerFaction) or not away(spouse)) then world.ObjectReference.MoveTo(spouse, home) end
 			if first then
-				spouse:EvaluatePackage()
+				world.Actor.EvaluatePackage(spouse)
 				self.AllowSpouseToMove = true
-				rt.cast(self.RelationshipMarriageFIN, "relationshipmarriagespousehousescript"):MoveSpouseAdoption(spouse, self.newHome)
+				rt.call(rt.cast(self.RelationshipMarriageFIN, "relationshipmarriagespousehousescript"), "MoveSpouseAdoption", spouse, self.newHome)
 				self.AllowSpouseToMove = false
 			end
 		end
-		local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
+		local c1, c2 = world.ReferenceAlias.GetReference(self.Child1), world.ReferenceAlias.GetReference(self.Child2)
 		if c1 ~= nil and away(c1) then
-			c1:MoveTo(home)
-			if first then c1:EvaluatePackage() end
+			world.ObjectReference.MoveTo(c1, home)
+			if first then world.Actor.EvaluatePackage(c1) end
 		end
 		if c2 ~= nil and away(c2) then
-			c2:MoveTo(home)
-			if first then c2:EvaluatePackage() end
+			world.ObjectReference.MoveTo(c2, home)
+			if first then world.Actor.EvaluatePackage(c2) end
 		end
-		local pet, critter = self.FamilyPet:GetActorRef(), self.FamilyCritter:GetActorRef()
-		if pet ~= nil and not pet:IsInFaction(self.CurrentFollowerFaction) and not pet:Is3DLoaded() then
-			pet:MoveTo(home)
-			pet:EvaluatePackage()
+		local pet, critter = world.ReferenceAlias.GetReference(self.FamilyPet), world.ReferenceAlias.GetReference(self.FamilyCritter)
+		if pet ~= nil and not world.Actor.IsInFaction(pet, self.CurrentFollowerFaction) and not world.ObjectReference.Is3DLoaded(pet) then
+			world.ObjectReference.MoveTo(pet, home)
+			world.Actor.EvaluatePackage(pet)
 		end
 		if critter ~= nil then
-			critter:MoveTo(home)
-			critter:EvaluatePackage()
+			world.ObjectReference.MoveTo(critter, home)
+			world.Actor.EvaluatePackage(critter)
 		end
 	end
 
@@ -87,22 +88,22 @@ return function(C)
 	end
 
 	local function welcomeHome(self, newLoc, oldLoc)
-		local house, ext = self.CurrentHomeHouse:GetLocation(), self.CurrentHomeExterior:GetLocation()
+		local house, ext = world.LocationAlias.GetLocation(self.CurrentHomeHouse), world.LocationAlias.GetLocation(self.CurrentHomeExterior)
 		if (newLoc == house or newLoc == ext) and oldLoc ~= house and oldLoc ~= ext then
-			if rt.static("Utility", "GetCurrentGameTime") - self.playerLastSeen > self.WelcomeHomeDelay then
+			if world.Utility.GetCurrentGameTime() - self.playerLastSeen > self.WelcomeHomeDelay then
 				if self.GiftStoredValueChild1 > 0 then
-					local actor = self.Child1:GetActorRef()
-					if actor then actor:AddItem(self.Gold001, self.GiftStoredValueChild1) end
+					local actor = world.ReferenceAlias.GetReference(self.Child1)
+					if actor then world.ObjectReference.AddItem(actor, self.Gold001, self.GiftStoredValueChild1) end
 					self.GiftStoredValueChild1 = 0
 				end
 				if self.GiftStoredValueChild2 > 0 then
-					local actor = self.Child2:GetActorRef()
-					if actor then actor:AddItem(self.Gold001, self.GiftStoredValueChild2) end
+					local actor = world.ReferenceAlias.GetReference(self.Child2)
+					if actor then world.ObjectReference.AddItem(actor, self.Gold001, self.GiftStoredValueChild2) end
 					self.GiftStoredValueChild2 = 0
 				end
 				self:ReadyForcegreetEvent()
 			end
-			self.playerLastSeen = rt.static("Utility", "GetCurrentGameTime")
+			self.playerLastSeen = world.Utility.GetCurrentGameTime()
 		end
 	end
 
@@ -118,16 +119,16 @@ return function(C)
 	end
 
 	local function succeed(self)
-		self.CurrentHomeHouse:ForceLocationTo(self.SchedulerCurrentHomeHouse:GetLocation())
-		self.CurrentHomeExterior:ForceLocationTo(self.SchedulerCurrentHomeExterior:GetLocation())
-		local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
-		if c1 then c1:SetActorValue("Variable06", 0) end
-		if c2 ~= nil then c2:SetActorValue("Variable06", 0) end
+		world.LocationAlias.ForceLocationTo(self.CurrentHomeHouse, world.LocationAlias.GetLocation(self.SchedulerCurrentHomeHouse))
+		world.LocationAlias.ForceLocationTo(self.CurrentHomeExterior, world.LocationAlias.GetLocation(self.SchedulerCurrentHomeExterior))
+		local c1, c2 = world.ReferenceAlias.GetReference(self.Child1), world.ReferenceAlias.GetReference(self.Child2)
+		if c1 then world.Actor.SetActorValue(c1, "Variable06", 0) end
+		if c2 ~= nil then world.Actor.SetActorValue(c2, "Variable06", 0) end
 		self.MovingTogglePackageOn = false
 		evaluate(self, "Spouse", "Child1", "Child2", "FamilyPet", "FamilyCritter")
 		if not self.initialMoveDone then
 			self.initialMoveDone = true
-			rt.cast(self.BYOHRelationshipAdoptionScheduler, "byohrelationshipadoptionsc"):OnUpdateGameTime()
+			rt.call(rt.cast(self.BYOHRelationshipAdoptionScheduler, "byohrelationshipadoptionsc"), "OnUpdateGameTime")
 		end
 		self.moveQueued = false
 		self.currentHome = self.newHome
@@ -154,17 +155,17 @@ return function(C)
 	end
 
 	local function dirtySucceed(self)
-		local spouse = self.Spouse:GetActorRef()
-		if spouse ~= nil and not spouse:IsDead() then
+		local spouse = world.ReferenceAlias.GetReference(self.Spouse)
+		if spouse ~= nil and not world.Actor.IsDead(spouse) then
 			self.AllowSpouseToMove = true
-			rt.cast(self.RelationshipMarriageFIN, "relationshipmarriagespousehousescript"):MoveSpouseAdoption(spouse, self.newHome)
+			rt.call(rt.cast(self.RelationshipMarriageFIN, "relationshipmarriagespousehousescript"), "MoveSpouseAdoption", spouse, self.newHome)
 			self.AllowSpouseToMove = false
 		end
-		self.CurrentHomeHouse:ForceLocationTo(self.SchedulerCurrentHomeHouse:GetLocation())
-		self.CurrentHomeExterior:ForceLocationTo(self.SchedulerCurrentHomeExterior:GetLocation())
-		local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
-		if c1 then c1:SetActorValue("Variable06", 0) end
-		if c2 ~= nil then c2:SetActorValue("Variable06", 0) end
+		world.LocationAlias.ForceLocationTo(self.CurrentHomeHouse, world.LocationAlias.GetLocation(self.SchedulerCurrentHomeHouse))
+		world.LocationAlias.ForceLocationTo(self.CurrentHomeExterior, world.LocationAlias.GetLocation(self.SchedulerCurrentHomeExterior))
+		local c1, c2 = world.ReferenceAlias.GetReference(self.Child1), world.ReferenceAlias.GetReference(self.Child2)
+		if c1 then world.Actor.SetActorValue(c1, "Variable06", 0) end
+		if c2 ~= nil then world.Actor.SetActorValue(c2, "Variable06", 0) end
 		self.MovingTogglePackageOn = false
 		evaluate(self, "Spouse", "Child1", "Child2", "FamilyPet")
 		self.currentHome = self.newHome
@@ -196,12 +197,12 @@ return function(C)
 			return
 		end
 		self.MovingTogglePackageOn = true
-		if self.BYOHRelationshipAdoptionNewAdoptionHandler:IsRunning() then
-			self.BYOHRelationshipAdoptionNewAdoptionHandler:Stop()
+		if world.Quest.IsRunning(self.BYOHRelationshipAdoptionNewAdoptionHandler) then
+			world.Quest.Stop(self.BYOHRelationshipAdoptionNewAdoptionHandler)
 		end
 		self:QuashCritterEvents()
 		moveEveryone(self, true)
-		self.BYOHRelationshipAdoptionScheduler:Stop()
+		world.Quest.Stop(self.BYOHRelationshipAdoptionScheduler)
 		self:GotoState("Moving")
 		self.move = Move.Stopping
 		self:OnTick() -- the poll checked at once, as the while did
@@ -213,17 +214,17 @@ return function(C)
 			return
 		end
 		self.MovingTogglePackageOn = true
-		local spouse = self.Spouse:GetActorRef()
-		if spouse ~= nil then spouse:EvaluatePackage() end
-		self.Child1:TryToEvaluatePackage()
-		local c2 = self.Child2:GetActorRef()
-		if c2 ~= nil then c2:EvaluatePackage() end
-		local pet = self.FamilyPet:GetActorRef()
-		if pet ~= nil then pet:EvaluatePackage() end
-		if self.BYOHRelationshipAdoptionNewAdoptionHandler:IsRunning() then
-			self.BYOHRelationshipAdoptionNewAdoptionHandler:Stop()
+		local spouse = world.ReferenceAlias.GetReference(self.Spouse)
+		if spouse ~= nil then world.Actor.EvaluatePackage(spouse) end
+		rt.call(self.Child1, "TryToEvaluatePackage")
+		local c2 = world.ReferenceAlias.GetReference(self.Child2)
+		if c2 ~= nil then world.Actor.EvaluatePackage(c2) end
+		local pet = world.ReferenceAlias.GetReference(self.FamilyPet)
+		if pet ~= nil then world.Actor.EvaluatePackage(pet) end
+		if world.Quest.IsRunning(self.BYOHRelationshipAdoptionNewAdoptionHandler) then
+			world.Quest.Stop(self.BYOHRelationshipAdoptionNewAdoptionHandler)
 		end
-		self.BYOHRelationshipAdoptionScheduler:Stop()
+		world.Quest.Stop(self.BYOHRelationshipAdoptionScheduler)
 		self:GotoState("Moving")
 		self.dirtyMove = Dirty.AwaitStop
 		self:OnTick()
@@ -236,25 +237,25 @@ return function(C)
 
 		if self.moveClock <= 0 and self.move ~= Move.Idle then
 			if self.move == Move.Stopping then
-				if sched:IsRunning() then
+				if world.Quest.IsRunning(sched) then
 					self.moveClock = 0.5
 				else
 					moveEveryone(self, false)
 					self.moveFailCount = 0
-					sched:SetStage(0)
+					world.Quest.SetCurrentStageID(sched, 0)
 					self.move = Move.Starting
 				end
 			elseif self.move == Move.Retrying then
-				self.Child1:TryToMoveTo(self.newHomeRef)
-				sched:SetStage(0)
+				rt.call(self.Child1, "TryToMoveTo", self.newHomeRef)
+				world.Quest.SetCurrentStageID(sched, 0)
 				self.move = Move.Starting
 			end
 			if self.move == Move.Starting then
-				if not sched:IsRunning() and self.moveFailCount < 10 then
+				if not world.Quest.IsRunning(sched) and self.moveFailCount < 10 then
 					self.moveFailCount = self.moveFailCount + 1
 					self.moveClock = 0.5
 					self.move = Move.Retrying
-				elseif not sched:IsRunning() then
+				elseif not world.Quest.IsRunning(sched) then
 					fail(self)
 				else
 					succeed(self)
@@ -264,28 +265,28 @@ return function(C)
 
 		if self.dirtyClock <= 0 and self.dirtyMove ~= Dirty.Idle then
 			if self.dirtyMove == Dirty.AwaitStop then
-				if sched:IsRunning() then
+				if world.Quest.IsRunning(sched) then
 					self.dirtyClock = 0.5
 				else
-					local c1, c2 = self.Child1:GetActorRef(), self.Child2:GetActorRef()
-					local at = c1 and c1:GetCurrentLocation()
+					local c1, c2 = world.ReferenceAlias.GetReference(self.Child1), world.ReferenceAlias.GetReference(self.Child2)
+					local at = c1 and world.ObjectReference.GetCurrentLocation(c1)
 					if at ~= self:TranslateHouseIntToInteriorLoc(self.newHome) then
-						if c2 then self:SwapChildren() elseif c1 then c1:MoveTo(self.newHomeRef) end
+						if c2 then self:SwapChildren() elseif c1 then world.ObjectReference.MoveTo(c1, self.newHomeRef) end
 					end
 					self.dirtyFailCount = 0
-					sched:SetStage(0)
+					world.Quest.SetCurrentStageID(sched, 0)
 					self.dirtyMove = Dirty.Starting
 				end
 			elseif self.dirtyMove == Dirty.Retrying then
-				sched:SetStage(0)
+				world.Quest.SetCurrentStageID(sched, 0)
 				self.dirtyMove = Dirty.Starting
 			end
 			if self.dirtyMove == Dirty.Starting then
-				if not sched:IsRunning() and self.dirtyFailCount < 10 then
+				if not world.Quest.IsRunning(sched) and self.dirtyFailCount < 10 then
 					self.dirtyFailCount = self.dirtyFailCount + 1
 					self.dirtyClock = 0.5
 					self.dirtyMove = Dirty.Retrying
-				elseif not sched:IsRunning() then
+				elseif not world.Quest.IsRunning(sched) then
 					dirtyFail(self)
 				else
 					dirtySucceed(self)
@@ -297,12 +298,12 @@ return function(C)
 	-- Converted body up to the move; the welcome-home half runs now, or after the move it started.
 	function C:PlayerLocationChanged(newLoc, oldLoc)
 		local cwHandler, cw = self.BYOHRelationshipAdoptionCWSiegeHandler, self.CWSiege
-		local ext = self.CurrentHomeExterior:GetLocation()
-		if not cwHandler:IsRunning() and cw:IsRunning() and cw:GetStage() > 0 and ext ~= nil
-			and self.CWSiegeCity:GetLocation() == ext then
-			cwHandler:SetStage(0)
+		local ext = world.LocationAlias.GetLocation(self.CurrentHomeExterior)
+		if not world.Quest.IsRunning(cwHandler) and world.Quest.IsRunning(cw) and world.Quest.GetCurrentStageID(cw) > 0 and ext ~= nil
+			and world.LocationAlias.GetLocation(self.CWSiegeCity) == ext then
+			world.Quest.SetCurrentStageID(cwHandler, 0)
 		end
-		if cwHandler:IsRunning() and not cw:IsRunning() then cwHandler:Stop() end
+		if world.Quest.IsRunning(cwHandler) and not world.Quest.IsRunning(cw) then world.Quest.Stop(cwHandler) end
 
 		if self.moveQueued and self:FamilyAwayFrom(newLoc, oldLoc) then
 			self:MoveFamily()
@@ -317,14 +318,14 @@ return function(C)
 
 	-- the three nested tests PlayerLocationChanged makes before it moves the family
 	function C:FamilyAwayFrom(newLoc, oldLoc)
-		local c1, c2, sp = self.Child1:GetActorRef(), self.Child2:GetActorRef(), self.Spouse:GetActorRef()
-		local spouseFree = sp == nil or sp:IsInFaction(self.CurrentFollowerFaction)
+		local c1, c2, sp = world.ReferenceAlias.GetReference(self.Child1), world.ReferenceAlias.GetReference(self.Child2), world.ReferenceAlias.GetReference(self.Spouse)
+		local spouseFree = sp == nil or world.Actor.IsInFaction(sp, self.CurrentFollowerFaction)
 		local function each(test)
 			return (c1 == nil or test(c1)) and (spouseFree or test(sp)) and (c2 == nil or test(c2))
 		end
-		if not each(function(a) return newLoc ~= a:GetCurrentLocation() end) then return false end
-		if not each(function(a) return not child_of(a:GetCurrentLocation(), newLoc) end) then return false end
+		if not each(function(a) return newLoc ~= world.ObjectReference.GetCurrentLocation(a) end) then return false end
+		if not each(function(a) return not child_of(world.ObjectReference.GetCurrentLocation(a), newLoc) end) then return false end
 		return (newLoc == self:TranslateHouseIntToLoc(self.newHome) and not child_of(newLoc, oldLoc))
-			or each(function(a) return not child_of(newLoc, a:GetCurrentLocation()) end)
+			or each(function(a) return not child_of(newLoc, world.ObjectReference.GetCurrentLocation(a)) end)
 	end
 end

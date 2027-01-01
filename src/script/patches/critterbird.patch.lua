@@ -7,24 +7,25 @@
 -- playIdle start their animation and `action` names it until its event; `deciding` says the
 -- update has yet to choose, which OnTick does once no action runs.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.action = rt.string("") -- "takeoff", "landing", "idle"
 	C.__vars.deciding = rt.bool(false)
 	local Idling = rt.state(C, "idling")
 	local split_tick = C.__fn.ontick
-	local function rnd(a, b) return rt.static("Utility", "RandomInt", a, b) end
+	local function rnd(a, b) return world.Utility.RandomInt(a, b) end
 
 	local function play(self, action, anim, event)
 		self.action = action
-		self:RegisterForAnimationEvent(self, event)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, event)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function C:takeFlight() play(self, "takeoff", "takeOff", "end") end
 
 	function C:landAtPerch(goal)
-		self:SplineTranslateTo(goal.X, goal.Y, goal.Z, 0, 0, rt.static("Utility", "RandomFloat", 0.0, 360.0), 300, self.fSpeed / 2)
+		world.ObjectReference.SplineTranslateTo(self, world.ObjectReference.GetPositionX(goal), world.ObjectReference.GetPositionY(goal), world.ObjectReference.GetPositionZ(goal), 0, 0, world.Utility.RandomFloat(0.0, 360.0), 300, self.fSpeed / 2)
 		play(self, "landing", "startGrndFlap", "StartGrndLook")
 	end
 
@@ -38,7 +39,7 @@ return function(C)
 		if self.action == "takeoff" and asEventName == "end" then
 			self.action = ""
 			self.sState = "inFlight"
-			self:SplineTranslateTo(self.X, self.Y, self.Z + 64, 0, 0, self:GetAngleZ(), 50, self.fSpeed / 2)
+			world.ObjectReference.SplineTranslateTo(self, self.X, self.Y, self.Z + 64, 0, 0, world.ObjectReference.GetAngleZ(self), 50, self.fSpeed / 2)
 		elseif (self.action == "landing" or self.action == "idle") and asEventName == "StartGrndLook" then
 			self.action = ""
 		end
@@ -64,9 +65,9 @@ return function(C)
 
 	function Idling:OnUpdate()
 		if self.action ~= "" or self.deciding then return end
-		if self.player:GetDistance(self) > self.fMaxPlayerDistance then return self:disableAndDelete() end
-		if not self.spawner:isActiveTime() then return end
-		if self:GetDistance(self.spawner) > self.leashLength then
+		if world.ObjectReference.GetDistance(self.player, self) > self.fMaxPlayerDistance then return self:disableAndDelete(true) end
+		if not rt.call(self.spawner, "isActiveTime") then return end
+		if world.ObjectReference.GetDistance(self, self.spawner) > self.leashLength then
 			if self.sState == "inFlight" then
 				self:GotoState("Flying")
 				self:flyAwayHome()
@@ -74,7 +75,7 @@ return function(C)
 				self:takeFlight()
 			end
 		end
-		if self.action == "" and self.goalPerch and self:GetDistance(self.goalPerch) < 32 then -- not mid-takeoff
+		if self.action == "" and self.goalPerch and world.ObjectReference.GetDistance(self, self.goalPerch) < 32 then -- not mid-takeoff
 			self:GotoState("Flying")
 			self:landAtPerch(self.goalPerch)
 		end

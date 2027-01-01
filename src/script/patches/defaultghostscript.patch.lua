@@ -3,6 +3,7 @@
 -- (already ticking for OnDying's split continuation, called first). A second call while one is
 -- running is dropped.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.flash_t = rt.timer_off()
@@ -10,8 +11,8 @@ return function(C)
 
 	function C:GhostFlash(time)
 		if self.flash_t ~= nil then return end
-		if self.pghostfxshader then self.pghostfxshader:stop(self) end
-		self:setGhost(true)
+		if self.pghostfxshader then world.EffectShader.Stop(self.pghostfxshader, self) end
+		world.Actor.SetGhost(self, true)
 		self.flash_t = time
 	end
 
@@ -19,9 +20,9 @@ return function(C)
 		split_tick(self)
 		if self.flash_t == nil or self.flash_t > 0 then return end
 		self.flash_t = nil
-		self:setGhost(false)
-		self:setAlpha(0.3, false)
-		if self.pghostfxshader then self.pghostfxshader:play(self, -1.0) end
+		world.Actor.SetGhost(self, false)
+		world.Actor.SetAlpha(self, 0.3, false)
+		if self.pghostfxshader then world.EffectShader.Play(self.pghostfxshader, self, -1.0) end
 		self.bflash = false
 	end
 end

@@ -9,8 +9,9 @@
 -- SummonPhase, TeleportToLocation and TeleportAndSetNewSummonPhase are folded into it rather than
 -- kept as separate blocking entry points nothing else calls.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(msg) rt.static("Debug", "Trace", "boss: " .. msg) end
+local function trace(msg) world.Debug.Trace("boss: " .. msg) end
 
 return function(C)
 	C.Step = rt.sequence("Idle", "WanderOut", "WanderIn", "PhaseOut", "PhaseIn", "Summon0", "Summon1", "DirectOut", "DirectIn")
@@ -35,7 +36,7 @@ return function(C)
 
 	local function phaseOf(self) return self.vars.summonphase end
 
-	local function place(at, what) return at:PlaceAtMe(what, 1, false, false) end
+	local function place(at, what) return world.ObjectReference.PlaceAtMe(at, what, 1, false, false) end
 
 	local function enter(self, step, wait)
 		self.step = step
@@ -46,14 +47,14 @@ return function(C)
 	local function finish(self)
 		self.step = S.Idle
 		self:GotoState("")
-		if self.from_update and self.shouldUpdate then self:RegisterForSingleUpdate(self.HEALTH_CHECK_DURATION) end
+		if self.from_update and self.shouldUpdate then world.Form.RegisterForSingleUpdate(self, self.HEALTH_CHECK_DURATION) end
 	end
 
 	-- TeleportToLocation up to its first wait
 	local function teleportOut(self, step)
 		local boss = self.bossRef
-		self.fadeOutFX:Play(boss)
-		boss:SetGhost(true)
+		world.EffectShader.Play(self.fadeOutFX, boss)
+		world.Actor.SetGhost(boss, true)
 		enter(self, step, self.TELEPORT_SUMMON_FX_DURATION)
 		self.previousLoc = place(boss, self.SummonFX)
 	end
@@ -61,18 +62,18 @@ return function(C)
 	local function teleportIn(self, step)
 		local boss, marker = self.bossRef, self.teleport_to
 		self.step, self.stepT = step, self.stepT + self.TELEPORT_SUMMON_FX_DURATION
-		self.TrailFXAbsorb:Play(self.previousLoc, self.TELEPORT_TRAIL_FX_DURATION, marker)
-		boss:MoveTo(marker)
+		world.VisualEffect.Play(self.TrailFXAbsorb, self.previousLoc, self.TELEPORT_TRAIL_FX_DURATION, marker)
+		world.ObjectReference.MoveTo(boss, marker)
 		place(boss, self.SummonFX)
 	end
 
 	local function teleportDone(self, autodetect)
 		local boss = self.bossRef
-		self.fadeOutFX:Stop(boss)
-		boss:SetGhost(false)
+		world.EffectShader.Stop(self.fadeOutFX, boss)
+		world.Actor.SetGhost(boss, false)
 		if autodetect then
-			boss:StartCombat(self.PlayerRef)
-			boss:CreateDetectionEvent(self.PlayerRef, 100)
+			world.Actor.StartCombat(boss, self.PlayerRef)
+			world.ObjectReference.CreateDetectionEvent(boss, self.PlayerRef, 100)
 		end
 	end
 
@@ -81,14 +82,14 @@ return function(C)
 		local marker = rt.aget(self.summonMarkerRefs, index)
 		enter(self, S.Summon0 + index, 1.0) -- Papyrus: at most 10 waits of 0.1 s for the 3D
 		if marker then place(marker, self.SummonFX) end
-		rt.aset(self.currentSummons, index, marker and marker:PlaceActorAtMe(self[list[index + 1]], 4, nil))
+		rt.aset(self.currentSummons, index, marker and world.ObjectReference.PlaceActorAtMe(marker, self[list[index + 1]], 4, nil))
 	end
 
 	local function summonTick(self)
 		local index = self.step == S.Summon0 and 0 or 1
 		local actor = rt.aget(self.currentSummons, index)
-		if actor and not actor:Is3DLoaded() and self.stepT > 0 then return false end
-		if actor then actor:StartCombat(self.PlayerRef) end
+		if actor and not world.ObjectReference.Is3DLoaded(actor) and self.stepT > 0 then return false end
+		if actor then world.Actor.StartCombat(actor, self.PlayerRef) end
 		if index == 0 and not self.single and #summons[self.list_phase] > 1 then
 			summon(self, 1)
 			return true
@@ -99,7 +100,7 @@ return function(C)
 
 	-- OnUpdate after the wander teleport: the health check
 	local function check(self)
-		local current = self.bossRef:GetAVPercentage("Health")
+		local current = world.Actor.GetActorValuePercentage(self.bossRef, "Health")
 		local old, phase = self.oldHealthPercent, nil
 		if old > 0.90 and current <= 0.90 and phaseOf(self) <= 1 then
 			phase = 2
@@ -121,7 +122,7 @@ return function(C)
 			return
 		end
 		self.from_update, self.single = true, false
-		if self.bossRef:GetDistance(self.battlefieldCenterRef) > self.MAX_BOSS_WANDER_DISTANCE then
+		if world.ObjectReference.GetDistance(self.bossRef, self.battlefieldCenterRef) > self.MAX_BOSS_WANDER_DISTANCE then
 			self.teleport_to = self.bossCenterTeleportMarkerRef
 			teleportOut(self, S.WanderOut)
 		else
@@ -185,7 +186,7 @@ return function(C)
 		local marker = rt.aget(self.summonMarkerRefs, index)
 		enter(self, S.Summon0 + index, 1.0)
 		if marker then place(marker, self.SummonFX) end
-		rt.aset(self.currentSummons, index, marker and marker:PlaceActorAtMe(actorToSummon))
+		rt.aset(self.currentSummons, index, marker and world.ObjectReference.PlaceActorAtMe(marker, actorToSummon))
 	end
 
 	function Busy:OnTick()

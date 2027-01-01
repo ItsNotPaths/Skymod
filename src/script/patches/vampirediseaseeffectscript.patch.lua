@@ -3,6 +3,7 @@
 -- removing the fade; then it checked whether the change was due. Now OnTick in Fading holds
 -- the 2 s and does the check after, as before.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.fade_t = rt.timer(0.0)
@@ -10,22 +11,22 @@ return function(C)
 	local Fading = rt.state(C, "Fading")
 
 	local function check_change(self)
-		if self.GameDaysPassed:GetValue() >= self.VampireChangeTimer then
-			self:UnregisterForUpdateGameTime()
-			self:RegisterForSingleUpdate(10)
+		if world.GlobalVariable.GetValue(self.GameDaysPassed) >= self.VampireChangeTimer then
+			world.ActiveMagicEffect.UnregisterForUpdateGameTime(self)
+			world.ActiveMagicEffect.RegisterForSingleUpdate(self, 10)
 		end
 	end
 
 	function C:OnUpdateGameTime()
 		if self:GetState() == "Fading" then return end
-		local hour = self.GameHour:GetValueInt()
+		local hour = rt.call(self.GameHour, "GetValueInt")
 		if hour == 5 or hour == 19 then
 			if hour == 5 then
-				self.VampireSunriseMessage:Show()
-				self.VampireTransformDecreaseISMD:ApplyCrossFade(2.0)
+				world.Message.Show(self.VampireSunriseMessage)
+				world.ImageSpaceModifier.ApplyCrossFade(self.VampireTransformDecreaseISMD, 2.0)
 			else
-				self.VampireSunsetMessage:Show()
-				self.VampireTransformIncreaseISMD:ApplyCrossFade(2.0)
+				world.Message.Show(self.VampireSunsetMessage)
+				world.ImageSpaceModifier.ApplyCrossFade(self.VampireTransformIncreaseISMD, 2.0)
 			end
 			self.fade_t = 2.0
 			return self:GotoState("Fading")
@@ -35,7 +36,7 @@ return function(C)
 
 	function Fading:OnTick()
 		if self.fade_t > 0 then return end
-		rt.static("ImageSpaceModifier", "RemoveCrossFade")
+		world.ImageSpaceModifier.RemoveCrossFade()
 		self:GotoState("")
 		check_change(self)
 	end

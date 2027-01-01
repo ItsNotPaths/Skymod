@@ -9,6 +9,7 @@
 -- reward activator, any time, in or out of Busy) asked which power to learn; `answerPower` reads
 -- the pick from both OnTick and Busy's.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.opening = rt.bool(false)
@@ -29,8 +30,8 @@ return function(C)
 	local function answerPower(self)
 		if not self.askingPower then return end
 		local msg = power_message(self, self.powerActivator)
-		local choice = msg:Answer()
-		if choice < 0 then return msg:Show() end
+		local choice = world.Message.Answer(msg)
+		if choice < 0 then return world.Message.Show(msg) end
 		self.askingPower = false
 		if choice ~= 0 then return end
 		self:SetPower(self.powerActivator)
@@ -43,13 +44,13 @@ return function(C)
 		if not msg then return end
 		self.powerActivator = rewardActivator
 		self.askingPower = true
-		msg:Show()
+		world.Message.Show(msg)
 	end
 
 	local function reveal(self)
 		self:DisableBothActivators()
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation("Stage2")
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, "Stage2")
 	end
 
 	function C:OpenBook()
@@ -57,8 +58,8 @@ return function(C)
 		self.hasOpenedBook = true
 		self:DisableBothActivators()
 		self.opening = true
-		self:RegisterForAnimationEvent(self, "Open")
-		self:PlayAnimation("Stage1")
+		world.Form.RegisterForAnimationEvent(self, self, "Open")
+		world.ObjectReference.PlayAnimation(self, "Stage1")
 	end
 
 	function C:ShowRewards()
@@ -74,18 +75,18 @@ return function(C)
 			self.opening = false
 			if self.showing then reveal(self) end
 		elseif asEventName == "Done" and self.showing and not self.opening then
-			if self.RewardActivator01 then self.RewardActivator01:Enable() end
-			if self.RewardActivator02 then self.RewardActivator02:Enable() end
-			if self.RewardActivator03 then self.RewardActivator03:Enable() end
+			if self.RewardActivator01 then world.ObjectReference.Enable(self.RewardActivator01) end
+			if self.RewardActivator02 then world.ObjectReference.Enable(self.RewardActivator02) end
+			if self.RewardActivator03 then world.ObjectReference.Enable(self.RewardActivator03) end
 			self.rewardsShown = true
 			self.showing = false
 		end
 	end
 
 	function Waiting:OnActivate(akActivator)
-		if akActivator ~= rt.static("Game", "GetPlayer") then return end
+		if akActivator ~= world.Game.GetPlayer() then return end
 		self:GotoState("Busy")
-		controller(self):ReadApocryphaBook(self, self.requireQuestStageToMove, self.requireRewardsShownToMove,
+		rt.call(controller(self), "ReadApocryphaBook", self, self.requireQuestStageToMove, self.requireRewardsShownToMove,
 			self.rewardsShown, self.showRewardsOnActivation)
 		self:OnTick()
 	end

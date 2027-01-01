@@ -3,6 +3,7 @@
 -- fade, waited 1s, then released the weather override and stopped the effects. A stage plus one
 -- timer now does the same two beats in OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Effects = rt.sequence("Idle", "Warp", "Fade")
@@ -10,12 +11,12 @@ return function(C)
 	C.__vars.effectsT = rt.timer(0.0)
 	local S = C.Effects
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	function C:CleanUpTimeTravelEffects()
 		if self.effects ~= S.Idle then return end -- a run happens once
-		self.FXTimeWarpCamAttachEffect:Play(player())
-		self.QSTMQ206TimeTravel2DSound:Play(player())
+		world.VisualEffect.Play(self.FXTimeWarpCamAttachEffect, player())
+		world.Sound.Play(self.QSTMQ206TimeTravel2DSound, player())
 		self.effects = S.Warp
 		self.effectsT = 3.0
 	end
@@ -25,12 +26,12 @@ return function(C)
 		if self.effects == S.Warp then
 			self.effects = S.Fade
 			self.effectsT = 1.0
-			self.FadeToWhiteInOutImod:Apply(1.0)
+			world.ImageSpaceModifier.Apply(self.FadeToWhiteInOutImod, 1.0)
 		else
 			self.effects = S.Idle
-			rt.static("Weather", "ReleaseOverride")
-			self.FXTimeTravelCamAttachEffect:Stop(player())
-			rt.static("ImageSpaceModifier", "RemoveCrossFade", 1.0)
+			world.Weather.ReleaseOverride()
+			world.VisualEffect.Stop(self.FXTimeTravelCamAttachEffect, player())
+			world.ImageSpaceModifier.RemoveCrossFade(1.0)
 		end
 	end
 end

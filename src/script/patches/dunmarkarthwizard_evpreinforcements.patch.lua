@@ -3,6 +3,7 @@
 -- a 2s TickRate does the same; OnUnload and OnCombatStateChanged (converted, unchanged) already
 -- clear runEVPLoop to stop it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(2.0)
@@ -13,6 +14,6 @@ return function(C)
 
 	function C:OnTick()
 		if not self.runEVPLoop then return end
-		self:EvaluatePackage()
+		world.Actor.EvaluatePackage(self)
 	end
 end

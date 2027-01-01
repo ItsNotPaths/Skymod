@@ -27,21 +27,22 @@
 -- the next stage or moved them off screen. Now a run named for the fragment fades each ghost in
 -- turn, waiting on its state, and does the fragment's tail once the last one has settled.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local GHOSTS = { "WTR", "FDF", "Breya", "Drennen" }
 local THREE = { "WTR", "FDF", "Breya" }
 
 return function(C)
-	local function ref(self, alias) return self["Alias_MS04" .. alias]:GetRef() end
+	local function ref(self, alias) return world.ReferenceAlias.GetReference(self["Alias_MS04" .. alias]) end
 
 	local function move(self, who, markers)
-		for _, g in ipairs(who) do self["Alias_MS04" .. g]:TryToMoveTo(ref(self, markers .. g .. "Marker")) end
+		for _, g in ipairs(who) do rt.call(self["Alias_MS04" .. g], "TryToMoveTo", ref(self, markers .. g .. "Marker")) end
 	end
 
 	local function set_enabled(self, on, ...)
 		for _, a in ipairs({ ... }) do
 			local alias = self["Alias_MS04" .. a]
-			if on then alias:TryToEnable() else alias:TryToDisable() end
+			if on then rt.call(alias, "TryToEnable") else rt.call(alias, "TryToDisable") end
 		end
 	end
 
@@ -58,7 +59,7 @@ return function(C)
 			end,
 			after = function(self)
 				if after then after(self) end
-				self:SetStage(stage)
+				world.Quest.SetCurrentStageID(self, stage)
 			end,
 		}
 	end
@@ -94,14 +95,14 @@ return function(C)
 		Fragment_62 = hide(function(self)
 			offscreen(3, THREE)(self)
 			local target = ref(self, "Drennen")
-			if target then target:Disable() end
+			if target then world.ObjectReference.Disable(target) end
 		end),
 		Fragment_63 = hide(offscreen(3, THREE)),
 		Fragment_64 = hide(offscreen(3, THREE)),
 		Fragment_65 = hide(function(self)
 			centurions(self, false)
 			offscreen(3, THREE)(self)
-			self:SetStage(800)
+			world.Quest.SetCurrentStageID(self, 800)
 		end),
 	}
 
@@ -122,7 +123,7 @@ return function(C)
 	local function fade_ghost(self)
 		local g = ghost(self)
 		if not g then return end
-		if RUNS[self.fade.name].shown then g:FadeIn() else g:FadeOut() end
+		if RUNS[self.fade.name].shown then rt.call(g, "FadeIn") else rt.call(g, "FadeOut") end
 	end
 
 	for name, run in pairs(RUNS) do
@@ -138,7 +139,7 @@ return function(C)
 
 	function Fading:OnTick()
 		local g = ghost(self)
-		if g and g:GetState() ~= "" then return end
+		if g and rt.call(g, "GetState") ~= "" then return end
 		if self.fadeGhost < #GHOSTS - 1 then
 			self.fadeGhost = self.fadeGhost + 1
 			return fade_ghost(self)

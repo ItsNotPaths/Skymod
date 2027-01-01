@@ -3,26 +3,27 @@
 -- The portcullis moved and waited for TransitionComplete in the busy state; the event now ends
 -- the move. `lowering` says which way it is moving.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.lowering = rt.bool(false)
 	local Up, Down, Busy = rt.state(C, "Up"), rt.state(C, "Down"), rt.state(C, "Busy")
 
 	local function may_open(self, akActionRef)
-		return self.bCanActorsOpen or not rt.cast(akActionRef:GetBaseObject(), "ActorBase")
+		return self.bCanActorsOpen or not rt.cast(world.ObjectReference.GetBaseObject(akActionRef), "ActorBase")
 	end
 
 	local function refuse(self)
-		if self.MessageToShow then self.MessageToShow:Show() end
+		if self.MessageToShow then world.Message.Show(self.MessageToShow) end
 	end
 
 	function Up:OnActivate(akActionRef)
 		if not may_open(self, akActionRef) then return refuse(self) end
 		self:GotoState("Busy")
 		self.lowering = true
-		if self.SoundOpen then self.SoundOpen:Play(self) end
-		self:RegisterForAnimationEvent(self, "TransitionComplete")
-		self:PlayAnimation("Stage2")
+		if self.SoundOpen then world.Sound.Play(self.SoundOpen, self) end
+		world.Form.RegisterForAnimationEvent(self, self, "TransitionComplete")
+		world.ObjectReference.PlayAnimation(self, "Stage2")
 	end
 
 	function Down:OnActivate(akActionRef)
@@ -30,9 +31,9 @@ return function(C)
 		self:GotoState("Busy")
 		self.lowering = false
 		self:EnableLinkedRef()
-		if self.SoundClose then self.SoundClose:Play(self) end
-		self:RegisterForAnimationEvent(self, "TransitionComplete")
-		self:PlayAnimation("Stage1")
+		if self.SoundClose then world.Sound.Play(self.SoundClose, self) end
+		world.Form.RegisterForAnimationEvent(self, self, "TransitionComplete")
+		world.ObjectReference.PlayAnimation(self, "Stage1")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)

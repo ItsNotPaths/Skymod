@@ -7,14 +7,15 @@
 -- on the stack; that is the ordinary "a run happens once" case (script-api.md section 3).
 -- WaitForUnlock is kept as a no-op for any mod that still calls it directly.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	function C:CheckAttributePenalty()
 		if self.locked then return end -- a run happens once
 		self.locked = true
-		local totalAV = self.Need:GetTotalAV(self.AttributeAVName, self.PenaltyAVName)
+		local totalAV = rt.call(self.Need, "GetTotalAV", self.AttributeAVName, self.PenaltyAVName)
 		if totalAV ~= self.lastTotalAV then
-			self.Need:ApplyAttributePenalty(totalAV, self.Need.NeedValue:GetValue(), self.AttributeAVName, self.PenaltyAVName)
+			rt.call(self.Need, "ApplyAttributePenalty", totalAV, world.GlobalVariable.GetValue(rt.get(self.Need, "NeedValue")), self.AttributeAVName, self.PenaltyAVName)
 		end
 		self.lastTotalAV = totalAV
 		self.locked = false
@@ -23,7 +24,7 @@ return function(C)
 	function C:HandleAttributeDiseaseApply(akDisease, akEffectToDispel, akTarget)
 		if self.locked then return end -- a run happens once
 		self.locked = true
-		self.Need:HandleAttributeDiseaseApply(akDisease, akEffectToDispel, akTarget)
+		rt.call(self.Need, "HandleAttributeDiseaseApply", akDisease, akEffectToDispel, akTarget)
 		self.locked = false
 	end
 

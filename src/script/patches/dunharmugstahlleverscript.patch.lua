@@ -12,6 +12,7 @@
 -- waits while that door is animating. checkAllOpen needs no change: it only opens doors that are
 -- all open already, which returns at once.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "Delay", "Toggling", "Closing")
@@ -26,13 +27,13 @@ return function(C)
 	local all_doors = { 1, 2, 3, 4 }
 
 	local function door(self, n) return rt.cast(self["door0" .. n], "default2StateActivator") end
-	local function levers(self, block) for n = 1, 4 do self["lever0" .. n]:BlockActivation(block) end end
+	local function levers(self, block) for n = 1, 4 do world.ObjectReference.BlockActivation(self["lever0" .. n], block) end end
 	local function doors_of(self) return self.run == R.Closing and all_doors or patterns[self.pattern] end
 
 	local function move(self)
 		local n = doors_of(self)[self.door_at + 1]
 		local d = door(self, n)
-		if self.run == R.Closing then d:SetOpen(false) else d:SetOpen(not d.isOpen) end
+		if self.run == R.Closing then rt.call(d, "SetOpen", false) else rt.call(d, "SetOpen", not d.isOpen) end
 	end
 
 	-- door_at's door is done: start the next, or end the run

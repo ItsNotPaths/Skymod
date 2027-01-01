@@ -2,41 +2,42 @@
 -- Skinning Sinding's corpse read the pick from Show at once. The event now asks; OnTick reads the
 -- answer and hands the skin over.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.asking = rt.bool(false)
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	function C:OnActivate(akActionRef)
-		local sinding = self:GetActorReference()
-		if not (sinding and sinding:IsDead()) then return end
-		local ready = self.DA05:GetStage() == 60
-			or (self.DA05:GetStageDone(61) and not self.DA05:GetStageDone(65))
+		local sinding = world.ReferenceAlias.GetReference(self)
+		if not (sinding and world.Actor.IsDead(sinding)) then return end
+		local ready = world.Quest.GetCurrentStageID(self.DA05) == 60
+			or (world.Quest.IsStageDone(self.DA05, 61) and not world.Quest.IsStageDone(self.DA05, 65))
 		if not ready then return end
 		self.asking = true
-		self.SkinMessage:Show()
+		world.Message.Show(self.SkinMessage)
 	end
 
 	function C:OnTick()
 		if not self.asking then return end
-		local choice = self.SkinMessage:Answer()
-		if choice < 0 then return self.SkinMessage:Show() end
+		local choice = world.Message.Answer(self.SkinMessage)
+		if choice < 0 then return world.Message.Show(self.SkinMessage) end
 		self.asking = false
 		if choice ~= 0 then return end
-		player():AddItem(self.SindingSkin:GetReference(), 1, false)
-		self:GetOwningQuest():SetStage(65)
-		local ref = self:GetReference()
+		world.ObjectReference.AddItem(player(), world.ReferenceAlias.GetReference(self.SindingSkin), 1, false)
+		world.Quest.SetCurrentStageID(world.Alias.GetOwningQuest(self), 65)
+		local ref = world.ReferenceAlias.GetReference(self)
 		if ref then
-			ref:BlockActivation(false)
-			ref:SetMotionType(3, true)
+			world.ObjectReference.BlockActivation(ref, false)
+			world.ObjectReference.SetMotionType(ref, 3, true)
 		end
-		ref = self.SindingGhost:GetReference()
+		ref = world.ReferenceAlias.GetReference(self.SindingGhost)
 		if ref then
-			ref:MoveTo(self:GetReference(), 0.0, 0.0, 0.0, true)
-			ref:Enable(true)
+			world.ObjectReference.MoveTo(ref, world.ReferenceAlias.GetReference(self), 0.0, 0.0, 0.0, true)
+			world.ObjectReference.Enable(ref, true)
 		end
-		local actor = self.SindingGhost:GetActorReference()
-		if actor then actor:SetNoFavorAllowed(true) end
+		local actor = world.ReferenceAlias.GetReference(self.SindingGhost)
+		if actor then world.ObjectReference.SetNoFavorAllowed(actor, true) end
 	end
 end

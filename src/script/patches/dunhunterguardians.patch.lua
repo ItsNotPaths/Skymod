@@ -6,6 +6,7 @@
 -- Papyrus's single thread did once it reached them; crabEvent keeps ticking on the (now deleted)
 -- self instance to finish the motes.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Enabled", "Translated")
@@ -15,15 +16,15 @@ return function(C)
 	local OFFSET, SPEED = 256.0, 50.0
 
 	local function raise(ref)
-		local x, y, z = ref:GetPositionX(), ref:GetPositionY(), ref:GetPositionZ()
-		ref:TranslateTo(x, y, z + OFFSET, 180, 180, 180, SPEED)
+		local x, y, z = world.ObjectReference.GetPositionX(ref), world.ObjectReference.GetPositionY(ref), world.ObjectReference.GetPositionZ(ref)
+		world.ObjectReference.TranslateTo(ref, x, y, z + OFFSET, 180, 180, 180, SPEED)
 	end
 
 	function C:crabEvent()
 		if self.crabStep ~= S.Idle then return end -- a second fire during the run is dropped
-		if self.crabMote01 then self.crabMote01:Enable() end
-		if self.crabMote02 then self.crabMote02:Enable() end
-		if self.summonLight then self.summonLight:Enable() end
+		if self.crabMote01 then world.ObjectReference.Enable(self.crabMote01) end
+		if self.crabMote02 then world.ObjectReference.Enable(self.crabMote02) end
+		if self.summonLight then world.ObjectReference.Enable(self.summonLight) end
 		self.crabStep = S.Enabled
 		self.crabT = 2.0
 	end
@@ -38,23 +39,23 @@ return function(C)
 		end
 		if self.crabStep == S.Translated and self.crabT <= 0 then
 			self.crabStep = S.Idle
-			if self.crabMote01 then self.crabMote01:PlaceAtMe(self.moteBurst) end
-			if self.crabMote02 then self.crabMote02:PlaceAtMe(self.moteBurst) end
-			if self.crabMote01 then self.crabMote01:Disable() end
-			if self.crabMote02 then self.crabMote02:Disable() end
-			if self.summonLight then self.summonLight:Disable() end
+			if self.crabMote01 then world.ObjectReference.PlaceAtMe(self.crabMote01, self.moteBurst) end
+			if self.crabMote02 then world.ObjectReference.PlaceAtMe(self.crabMote02, self.moteBurst) end
+			if self.crabMote01 then world.ObjectReference.Disable(self.crabMote01) end
+			if self.crabMote02 then world.ObjectReference.Disable(self.crabMote02) end
+			if self.summonLight then world.ObjectReference.Disable(self.summonLight) end
 		end
 	end
 
 	function C:OnTriggerEnter(actronaut)
-		if not self.dunHunterQST:GetStageDone(self.preReqStage) then return end
+		if not world.Quest.IsStageDone(self.dunHunterQST, self.preReqStage) then return end
 		if self.isCrab and not self.bFired then
 			self.bFired = true
 			self:crabEvent()
 		end
-		local ref = self:GetLinkedRef()
-		if ref then ref:Enable() end
-		self:Disable()
-		self:Delete()
+		local ref = world.ObjectReference.GetLinkedRef(self)
+		if ref then world.ObjectReference.Enable(ref) end
+		world.ObjectReference.Disable(self)
+		world.ObjectReference.Delete(self)
 	end
 end

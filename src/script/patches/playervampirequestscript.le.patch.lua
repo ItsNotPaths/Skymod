@@ -5,6 +5,7 @@
 -- VampireChange and VampireFeed each waited under a 2 s crossfade (Change then 1 s more).
 -- Each is now a run stepped by OnTick in "Busy". Callers wait while `prog` or `change` is not Idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Prog = rt.sequence("Idle", "Fading")
@@ -24,11 +25,11 @@ return function(C)
 	local RACES = { "Argonian", "Breton", "DarkElf", "HighElf", "Imperial", "Khajiit", "Nord", "Orc", "Redguard", "WoodElf" }
 	local DISEASES = { "BoneBreakFever", "BrainRot", "Rattles", "Rockjoint", "Witbane", "PorphyricHemophelia", "Ataxia" }
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 	local function busy(self)
 		if self:GetState() ~= "Busy" then self:GotoState("Busy") end
 	end
-	local function remove_crossfade() rt.static("ImageSpaceModifier", "RemoveCrossFade") end
+	local function remove_crossfade() world.ImageSpaceModifier.RemoveCrossFade() end
 
 	-- Stages 2-4 replace the lower stages' spells; stage 1 replaces all the others.
 	local function others(n)
@@ -42,35 +43,35 @@ return function(C)
 		local function s(name, k) return self[name .. "0" .. k] end
 		local drain = s("VampireDrain", n)
 		if n == 1 then
-			p:AddSpell(self.ABVampireSkills, false)
-			p:AddSpell(self.ABVampireSkills02, false)
+			world.Actor.AddSpell(p, self.ABVampireSkills, false)
+			world.Actor.AddSpell(p, self.ABVampireSkills02, false)
 		end
 		for _, k in ipairs(others(n)) do
-			p:RemoveSpell(s("AbVampire", k))
-			p:RemoveSpell(self["AbVampire0" .. k .. "b"])
+			world.Actor.RemoveSpell(p, s("AbVampire", k))
+			world.Actor.RemoveSpell(p, self["AbVampire0" .. k .. "b"])
 		end
-		p:AddSpell(s("AbVampire", n), false)
-		p:AddSpell(self["AbVampire0" .. n .. "b"], false)
-		p:AddSpell(drain, false)
+		world.Actor.AddSpell(p, s("AbVampire", n), false)
+		world.Actor.AddSpell(p, self["AbVampire0" .. n .. "b"], false)
+		world.Actor.AddSpell(p, drain, false)
 		for hand = 0, 1 do
 			for _, k in ipairs(others(n)) do
-				if p:GetEquippedSpell(hand) == s("VampireDrain", k) then p:EquipSpell(drain, hand) end
+				if world.Actor.GetEquippedSpell(p, hand) == s("VampireDrain", k) then world.Actor.EquipSpell(p, drain, hand) end
 			end
 		end
 		for _, k in ipairs(others(n)) do
-			p:RemoveSpell(s("VampireDrain", k))
-			p:RemoveSpell(s("VampireRaiseThrall", k))
-			p:RemoveSpell(s("VampireSunDamage", k))
+			world.Actor.RemoveSpell(p, s("VampireDrain", k))
+			world.Actor.RemoveSpell(p, s("VampireRaiseThrall", k))
+			world.Actor.RemoveSpell(p, s("VampireSunDamage", k))
 		end
-		p:AddSpell(s("VampireRaiseThrall", n), false)
-		p:AddSpell(s("VampireSunDamage", n), false)
+		world.Actor.AddSpell(p, s("VampireRaiseThrall", n), false)
+		world.Actor.AddSpell(p, s("VampireSunDamage", n), false)
 		if n == 1 then
-			p:RemoveSpell(self.VampireCharm)
-			p:RemoveSpell(self.VampireInvisibilityPC)
+			world.Actor.RemoveSpell(p, self.VampireCharm)
+			world.Actor.RemoveSpell(p, self.VampireInvisibilityPC)
 		elseif n == 2 then
-			p:AddSpell(self.VampireCharm)
+			world.Actor.AddSpell(p, self.VampireCharm)
 		elseif n == 4 then
-			p:AddSpell(self.VampireInvisibilityPC)
+			world.Actor.AddSpell(p, self.VampireInvisibilityPC)
 		end
 	end
 
@@ -83,7 +84,7 @@ return function(C)
 		self.prog = P.Fading
 		self.prog_t = 2.0
 		busy(self)
-		self.VampireTransformIncreaseISMD:ApplyCrossFade(2.0)
+		world.ImageSpaceModifier.ApplyCrossFade(self.VampireTransformIncreaseISMD, 2.0)
 	end
 
 	local function prog_tick(self)
@@ -99,33 +100,33 @@ return function(C)
 		self.change_t = 2.0
 		self.change_target = Target
 		busy(self)
-		rt.static("Game", "DisablePlayerControls")
-		self.VampireChangeFX:Play(Target)
-		self.VampireTransformIncreaseISMD:ApplyCrossFade(2.0)
-		local marker = Target:PlaceAtMe(self.Xmarker)
-		self.MAGVampireTransform01:Play(marker)
-		if marker then marker:Disable() end
+		world.Game.DisablePlayerControls()
+		world.EffectShader.Play(self.VampireChangeFX, Target)
+		world.ImageSpaceModifier.ApplyCrossFade(self.VampireTransformIncreaseISMD, 2.0)
+		local marker = world.ObjectReference.PlaceAtMe(Target, self.Xmarker)
+		world.Sound.Play(self.MAGVampireTransform01, marker)
+		if marker then world.ObjectReference.Disable(marker) end
 	end
 
 	local function turn(self, target)
 		remove_crossfade()
-		self.VampireChangeFX:Stop(target)
-		local race = target:GetActorBase():GetRace()
+		world.EffectShader.Stop(self.VampireChangeFX, target)
+		local race = world.ActorBase.GetRace(world.Actor.GetActorBase(target))
 		for _, name in ipairs(RACES) do
 			if race == self[name .. "Race"] then
 				self.CureRace = race
-				target:SetRace(self[name .. "RaceVampire"])
+				world.Actor.SetRace(target, self[name .. "RaceVampire"])
 				break
 			end
 		end
 		for _, prefix in ipairs({ "Disease", "TrapDisease" }) do
-			for _, name in ipairs(DISEASES) do target:RemoveSpell(self[prefix .. name]) end
+			for _, name in ipairs(DISEASES) do world.Actor.RemoveSpell(target, self[prefix .. name]) end
 		end
 		self.VampireStatus = 1
 		self:VampireProgression(player(), 1)
-		self:RegisterForUpdateGameTime(12)
-		self.LastFeedTime = self.GameDaysPassed:GetValue()
-		self.PlayerIsVampire:SetValue(1)
+		world.Form.RegisterForUpdateGameTime(self, 12)
+		self.LastFeedTime = world.GlobalVariable.GetValue(self.GameDaysPassed)
+		world.GlobalVariable.SetValue(self.PlayerIsVampire, 1)
 	end
 
 	local function change_tick(self)
@@ -137,8 +138,8 @@ return function(C)
 			return turn(self, target)
 		end
 		self.change = Ch.Idle
-		rt.static("Game", "EnablePlayerControls")
-		if self.VC01:GetStageDone(200) then self.VC01:SetStage(25) end
+		world.Game.EnablePlayerControls()
+		if world.Quest.IsStageDone(self.VC01, 200) then world.Quest.SetCurrentStageID(self.VC01, 25) end
 	end
 
 	function C:VampireFeed()
@@ -146,29 +147,29 @@ return function(C)
 		self.feed = Fe.Hiding
 		self.feed_t = 2.0
 		busy(self)
-		self.VampireTransformDecreaseISMD:ApplyCrossFade(2.0)
+		world.ImageSpaceModifier.ApplyCrossFade(self.VampireTransformDecreaseISMD, 2.0)
 	end
 
 	local function feed_tick(self)
 		if self.feed ~= Fe.Hiding or self.feed_t > 0 then return end
 		self.feed = Fe.Idle
 		remove_crossfade()
-		rt.static("Game", "IncrementStat", "Necks Bitten")
-		self.VampireFeedMessage:Show()
-		self.VampireFeedReady:SetValue(0)
-		self.LastFeedTime = self.GameDaysPassed:GetValue()
+		world.Game.IncrementStat("Necks Bitten")
+		world.Message.Show(self.VampireFeedMessage)
+		world.GlobalVariable.SetValue(self.VampireFeedReady, 0)
+		self.LastFeedTime = world.GlobalVariable.GetValue(self.GameDaysPassed)
 		self.VampireStatus = 1
 		local p = player()
 		self:VampireProgression(p, 1)
-		p:RemoveFromFaction(self.VampirePCFaction)
-		p:SetAttackActorOnSight(false)
+		world.Actor.RemoveFromFaction(p, self.VampirePCFaction)
+		world.Actor.SetAttackActorOnSight(p, false)
 		self.CrimeFactions = self.DLC1CrimeFactions
-		for i = 0, self.CrimeFactions:GetSize() - 1 do
-			local ref = rt.cast(self.CrimeFactions:GetAt(i), "Faction")
-			if ref then ref:SetPlayerEnemy(false) end
+		for i = 0, world.FormList.GetSize(self.CrimeFactions) - 1 do
+			local ref = rt.cast(world.FormList.GetAt(self.CrimeFactions, i), "Faction")
+			if ref then world.Faction.SetPlayerEnemy(ref, false) end
 		end
-		self:UnregisterForUpdateGameTime()
-		self:RegisterForUpdateGameTime(12)
+		world.Form.UnregisterForUpdateGameTime(self)
+		world.Form.RegisterForUpdateGameTime(self, 12)
 	end
 
 	function Busy:OnTick()

@@ -4,8 +4,9 @@
 -- every 1 s): count, raise three ghosts, and at 30 swap them for the Augur and start his scene once
 -- his 3D is loaded (checked every 2 s).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(msg) rt.static("Debug", "Trace", "MGRitual04: " .. msg) end
+local function trace(msg) world.Debug.Trace("MGRitual04: " .. msg) end
 
 return function(C)
     C.__vars.summonClock = rt.stopwatch(0.0)
@@ -13,15 +14,15 @@ return function(C)
     C.__vars.TickRate = rt.float(0.5)
 
     local function summon(self)
-        self.FXMarker:PlaceAtMe(self.SummonFXActivator)
-        self.Alias_ItemTrigger:TryToEnable()
+        world.ObjectReference.PlaceAtMe(self.FXMarker, self.SummonFXActivator)
+        rt.call(self.Alias_ItemTrigger, "TryToEnable")
         trace("summon FX, item trigger enabled")
     end
 
     local function show_ghost(self, n, on)
-        local ghost = self["Ghost0" .. n]:GetReference()
+        local ghost = world.ReferenceAlias.GetReference(self["Ghost0" .. n])
         if not ghost then return end
-        if on then ghost:Enable(true) else ghost:Disable(true) end
+        if on then world.ObjectReference.Enable(ghost, true) else world.ObjectReference.Disable(ghost, true) end
     end
 
     local function count(self)
@@ -32,7 +33,7 @@ return function(C)
         if t == 30 then
             -- the original spins on Ghost03.IsEnabled(); Disable is immediate here
             for n = 1, 3 do show_ghost(self, n, false) end
-            self.Alias_Augur:TryToEnable()
+            rt.call(self.Alias_Augur, "TryToEnable")
             self:GotoState("AwaitAugur")
             self.augurClock = 0.0 -- a timer keeps running below 0 while unused
             trace("count 30: ghosts off, Augur enabled, waiting for his 3D")
@@ -43,13 +44,13 @@ return function(C)
     end
 
     function C:OnUpdate()
-        if self:GetStage() == 20 and self.InTrigger == 0 then
+        if world.Quest.GetCurrentStageID(self) == 20 and self.InTrigger == 0 then
             self:GotoState("Summoning")
             self.summonClock = 0.0
             summon(self)
             return
         end
-        if self:GetStage() == 40 then count(self) end
+        if world.Quest.GetCurrentStageID(self) == 40 then count(self) end
     end
 
     local Summoning = rt.state(C, "Summoning")
@@ -57,7 +58,7 @@ return function(C)
         if self.InTrigger ~= 0 then
             self:GotoState("")
             trace("player in trigger, summoning ends")
-            if self:GetStage() == 40 then count(self) end
+            if world.Quest.GetCurrentStageID(self) == 40 then count(self) end
             return
         end
         if self.summonClock < 3.0 then return end
@@ -68,15 +69,15 @@ return function(C)
     local AwaitAugur = rt.state(C, "AwaitAugur")
     function AwaitAugur:OnTick()
         if self.augurClock > 0 then return end
-        local augur = self.Alias_Augur:GetReference()
-        if not (augur and augur:Is3DLoaded()) then
+        local augur = world.ReferenceAlias.GetReference(self.Alias_Augur)
+        if not (augur and world.ObjectReference.Is3DLoaded(augur)) then
             self.augurClock = self.augurClock + 2.0
             return
         end
         self:GotoState("")
         self.TimerVar = self.TimerVar + 1
-        self.MGRitual04AugurEndScene:Start()
-        self:UnregisterForUpdate()
+        world.Scene.Start(self.MGRitual04AugurEndScene)
+        world.Form.UnregisterForUpdate(self)
         trace("Augur loaded, end scene started, updates off")
     end
     -- Papyrus ran each update meanwhile in parallel with TimerVar still 30

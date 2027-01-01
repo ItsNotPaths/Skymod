@@ -7,6 +7,7 @@
 -- load then a random settle delay; the three slots do not depend on each other, so they now run
 -- side by side, gated by the class's own "UpdatingFish" busy state.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -25,19 +26,19 @@ return function(C)
 		local s = string.format("%02d", n)
 		local ref = self["placedfishref" .. s]
 		if ref then
-			ref:StopPathing()
-			ref:Disable()
-			ref:Delete()
+			rt.call(ref, "StopPathing")
+			world.ObjectReference.Disable(ref)
+			world.ObjectReference.Delete(ref)
 			self["placedfishref" .. s] = nil
 		end
 		self["slot" .. n .. "settled"] = false
 		self["slot" .. n .. "t"] = nil
 		local target = self["placedfishform" .. s]
 		if not target then return end
-		local marker = self:GetLinkedRef(self["ccbgssse001_fishtankmarkerkw" .. s])
-		local placed = marker and marker:PlaceAtMe(target)
+		local marker = world.ObjectReference.GetLinkedRef(self, self["ccbgssse001_fishtankmarkerkw" .. s])
+		local placed = marker and world.ObjectReference.PlaceAtMe(marker, target)
 		self["placedfishref" .. s] = placed
-		if placed then placed:StartPathing(marker) end
+		if placed then rt.call(placed, "StartPathing", marker) end
 	end
 
 	local function slot_busy(self, n)
@@ -49,13 +50,13 @@ return function(C)
 	-- A direct call (a mod) places and settles its fish the same non-blocking way.
 	function C:UpdateSingleFish(targetFish, placedFishRef, targetMarker)
 		if placedFishRef then
-			placedFishRef:StopPathing()
-			placedFishRef:Disable()
-			placedFishRef:Delete()
+			rt.call(placedFishRef, "StopPathing")
+			world.ObjectReference.Disable(placedFishRef)
+			world.ObjectReference.Delete(placedFishRef)
 		end
 		if not targetFish then return nil end
-		local placed = targetMarker:PlaceAtMe(targetFish)
-		if placed then placed:StartPathing(targetMarker) end
+		local placed = world.ObjectReference.PlaceAtMe(targetMarker, targetFish)
+		if placed then rt.call(placed, "StartPathing", targetMarker) end
 		self.adhocRef, self.adhocSettled, self.adhocT = placed, false, nil
 		if self:GetState() ~= "UpdatingFish" then self:GotoState("UpdatingFish") end
 		return placed
@@ -63,7 +64,7 @@ return function(C)
 
 	function C:UpdateFish()
 		if self:GetState() == "UpdatingFish" then return end -- a second start is dropped
-		if not self:Is3DLoaded() then
+		if not world.ObjectReference.Is3DLoaded(self) then
 			self.queuedupdate = true
 			return
 		end
@@ -72,12 +73,12 @@ return function(C)
 	end
 
 	function C:OnActivate(akActionRef)
-		self.ccbgssse001_fishtankroomleftmsg:Show(self.maxfishallowed - self.currentfishcount)
-		if self.fishtankactivated:GetValueInt() == 0 then
-			self.fishtankfirsttimemsg:Show()
-			self.fishtankactivated:SetValue(1)
+		world.Message.Show(self.ccbgssse001_fishtankroomleftmsg, self.maxfishallowed - self.currentfishcount)
+		if rt.call(self.fishtankactivated, "GetValueInt") == 0 then
+			world.Message.Show(self.fishtankfirsttimemsg)
+			world.GlobalVariable.SetValue(self.fishtankactivated, 1)
 		end
-		self:Activate(rt.static("Game", "GetPlayer"), true)
+		world.ObjectReference.Activate(self, world.Game.GetPlayer(), true)
 		self.activateT = 0.25
 	end
 
@@ -95,9 +96,9 @@ return function(C)
 			if ref and not self["slot" .. n .. "settled"] then
 				local t = self["slot" .. n .. "t"]
 				if t == nil then
-					if ref:Is3DLoaded() then
-						ref:SetScale(0.75) -- on load, before the settle wait, as in Papyrus
-						self["slot" .. n .. "t"] = rt.static("Utility", "RandomFloat", 0.0, 0.3)
+					if world.ObjectReference.Is3DLoaded(ref) then
+						world.ObjectReference.SetScale(ref, 0.75) -- on load, before the settle wait, as in Papyrus
+						self["slot" .. n .. "t"] = world.Utility.RandomFloat(0.0, 0.3)
 					end
 				elseif t <= 0 then
 					self["slot" .. n .. "settled"] = true
@@ -107,9 +108,9 @@ return function(C)
 		if self.adhocRef and not self.adhocSettled then
 			local t = self.adhocT
 			if t == nil then
-				if self.adhocRef:Is3DLoaded() then
-					self.adhocRef:SetScale(0.75)
-					self.adhocT = rt.static("Utility", "RandomFloat", 0.0, 0.3)
+				if world.ObjectReference.Is3DLoaded(self.adhocRef) then
+					world.ObjectReference.SetScale(self.adhocRef, 0.75)
+					self.adhocT = world.Utility.RandomFloat(0.0, 0.3)
 				end
 			elseif t <= 0 then
 				self.adhocSettled = true

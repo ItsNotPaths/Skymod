@@ -11,6 +11,7 @@
 -- reached there). Ours runs the two 1s waits itself, asks, and never touches the split's own vars
 -- so its dormant continuation never fires.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Cart = rt.sequence("Idle", "AwaitLoad", "Tethered")
@@ -34,31 +35,31 @@ return function(C)
 
 	local function all_loaded(self)
 		for _, rider in ipairs(RIDERS) do
-			local actor = self["Alias_" .. rider.alias]:GetActorRef()
-			if not rider.optional and not (actor and actor:Is3DLoaded()) then return false end
+			local actor = world.ReferenceAlias.GetReference(self["Alias_" .. rider.alias])
+			if not rider.optional and not (actor and world.ObjectReference.Is3DLoaded(actor)) then return false end
 		end
-		return rt.static("Game", "GetPlayer"):Is3DLoaded()
+		return world.ObjectReference.Is3DLoaded(world.Game.GetPlayer())
 	end
 
 	local function board(self)
-		local player = rt.static("Game", "GetPlayer")
-		local carts = { [1] = self.Alias_Cart1:GetRef(), [2] = self.Alias_Cart2:GetRef() }
+		local player = world.Game.GetPlayer()
+		local carts = { [1] = world.ReferenceAlias.GetReference(self.Alias_Cart1), [2] = world.ReferenceAlias.GetReference(self.Alias_Cart2) }
 		for _, rider in ipairs(RIDERS) do
-			local actor = self["Alias_" .. rider.alias]:GetActorRef()
+			local actor = world.ReferenceAlias.GetReference(self["Alias_" .. rider.alias])
 			if actor then
-				actor:SetVehicle(carts[rider.cart])
-				actor:PlayIdle(self[rider.idle])
+				world.Actor.SetVehicle(actor, carts[rider.cart])
+				world.Actor.PlayIdle(actor, self[rider.idle])
 			end
 		end
-		player:SetVehicle(carts[2])
-		player:PlayIdle(self.IdleCartPrisonerCIdle)
-		local ulfric = self.Alias_Ulfric:GetActorRef()
-		if ulfric then ulfric:EquipItem(self.ArmorGag, false, false) end
+		world.Actor.SetVehicle(player, carts[2])
+		world.Actor.PlayIdle(player, self.IdleCartPrisonerCIdle)
+		local ulfric = world.ReferenceAlias.GetReference(self.Alias_Ulfric)
+		if ulfric then world.Actor.EquipItem(ulfric, self.ArmorGag, false, false) end
 	end
 
 	function C:Fragment_175()
 		if self.cart ~= S.Idle then return end -- a run happens once
-		rt.static("Game", "SetHudCartMode")
+		world.Game.SetHudCartMode()
 		self.cart = S.AwaitLoad
 	end
 
@@ -73,72 +74,72 @@ return function(C)
 
 	function C:Fragment_27()
 		if self.race27 ~= R.Idle or self.asking27 then return end -- a call while it waits is dropped
-		rt.static("Game", "SetInChargen", false, false, false)
-		rt.static("Game", "GetPlayer"):MoveTo(self.HelgenEndMarker, 0.0, 0.0, 0.0, true)
-		rt.static("Game", "FadeOutGame", false, true, 1.0, 1.0)
+		world.Game.SetInChargen(false, false, false)
+		world.ObjectReference.MoveTo(world.Game.GetPlayer(), self.HelgenEndMarker, 0.0, 0.0, 0.0, true)
+		world.Game.FadeOutGame(false, true, 1.0, 1.0)
 		self.race27 = R.PreMenu
 		self.race27T = 1.0
 	end
 
 	local function answerRace27(self)
 		if self.race27 == R.PreMenu and self.race27T <= 0 then
-			rt.static("Game", "ShowRaceMenu")
+			world.Game.ShowRaceMenu()
 			self.race27 = R.PostMenu
 			self.race27T = 1.0
 		elseif self.race27 == R.PostMenu and self.race27T <= 0 then
 			self.race27 = R.Idle
-			rt.cast(self, "MQ101QuestScript"):AddRaceSpells()
+			rt.call(rt.cast(self, "MQ101QuestScript"), "AddRaceSpells")
 			self.asking27 = true
-			self.TempChooseSidesMessage:Show()
+			world.Message.Show(self.TempChooseSidesMessage)
 		elseif self.asking27 then
-			local choice = self.TempChooseSidesMessage:Answer()
-			if choice < 0 then return self.TempChooseSidesMessage:Show() end
+			local choice = world.Message.Answer(self.TempChooseSidesMessage)
+			if choice < 0 then return world.Message.Show(self.TempChooseSidesMessage) end
 			self.asking27 = false
 			if choice == 0 then
-				self.Alias_Hadvar:TryToMoveTo(self.HelgenFriendMarker)
-				self.MQ102A:SetStage(1)
+				rt.call(self.Alias_Hadvar, "TryToMoveTo", self.HelgenFriendMarker)
+				world.Quest.SetCurrentStageID(self.MQ102A, 1)
 			else
-				self.Alias_Ralof:TryToMoveTo(self.HelgenFriendMarker)
-				self.MQ102B:SetStage(1)
+				rt.call(self.Alias_Ralof, "TryToMoveTo", self.HelgenFriendMarker)
+				world.Quest.SetCurrentStageID(self.MQ102B, 1)
 			end
-			self:SetStage(25)
-			self:SetStage(26)
-			self:SetStage(1000)
-			self.MUSDungeonChargen:Remove()
-			self.MUSCombatBossChargen:Remove()
-			self.ExtHelgenAttackASREF:Disable(false)
-			self:Stop()
+			world.Quest.SetCurrentStageID(self, 25)
+			world.Quest.SetCurrentStageID(self, 26)
+			world.Quest.SetCurrentStageID(self, 1000)
+			world.MusicType.Remove(self.MUSDungeonChargen)
+			world.MusicType.Remove(self.MUSCombatBossChargen)
+			world.ObjectReference.Disable(self.ExtHelgenAttackASREF, false)
+			world.Quest.Stop(self)
 		end
 	end
 
 	function C:Fragment_156()
 		if self.race156 ~= R.Idle or self.asking156 then return end -- a call while it waits is dropped
-		rt.static("Game", "SetInChargen", false, false, false)
-		rt.static("Game", "DisablePlayerControls", true, true, false, false, false, true, true, false, 0)
-		local player = rt.static("Game", "GetPlayer")
-		player:RemoveAllItems(nil, false, false)
-		player:EquipItem(self.ClothesPrisoner, false, false)
-		player:EquipItem(self.ClothesPrisonerShoes, false, false)
-		player:MoveTo(self.HelgenEndMarker, 0.0, 0.0, 0.0, true)
+		world.Game.SetInChargen(false, false, false)
+		world.Game.DisablePlayerControls(true, true, false, false, false, true, true, false, 0)
+		local player = world.Game.GetPlayer()
+		world.ObjectReference.RemoveAllItems(player, nil, false, false)
+		world.Actor.EquipItem(player, self.ClothesPrisoner, false, false)
+		world.Actor.EquipItem(player, self.ClothesPrisonerShoes, false, false)
+		world.ObjectReference.MoveTo(player, self.HelgenEndMarker, 0.0, 0.0, 0.0, true)
 		self.race156 = R.PreMenu
 		self.race156T = 1.0
 	end
 
 	local function answerRace156(self)
 		if self.race156 == R.PreMenu and self.race156T <= 0 then
-			rt.static("Game", "ShowRaceMenu")
+			world.Game.ShowRaceMenu()
 			self.race156 = R.PostMenu
 			self.race156T = 1.0
 		elseif self.race156 == R.PostMenu and self.race156T <= 0 then
 			self.race156 = R.Idle
 			self.asking156 = true
-			self.TempChooseSidesMessage2:Show()
+			world.Message.Show(self.TempChooseSidesMessage2)
 		elseif self.asking156 then
-			local choice = self.TempChooseSidesMessage2:Answer()
-			if choice < 0 then return self.TempChooseSidesMessage2:Show() end
+			local choice = world.Message.Answer(self.TempChooseSidesMessage2)
+			if choice < 0 then return world.Message.Show(self.TempChooseSidesMessage2) end
 			self.asking156 = false
-			self:SetStage(choice == 0 and 6 or 7)
-			rt.static("Game", "EnablePlayerControls", true, false, false, true, true, false, false, true, 0)
+			world.Quest.SetCurrentStageID(self, choice == 0 and 6 or 7)
+			world.Game.EnablePlayerControls(true, false, false, true, true, false, false, true, 0)
 		end
 	end
 
@@ -150,10 +151,10 @@ return function(C)
 		if self.cart == S.Idle then return end
 		if self.cart == S.AwaitLoad then
 			if not all_loaded(self) then return end
-			local ref = self.Alias_Cart1:GetRef()
-			if ref then ref:TetherToHorse(self.Alias_CartHorse1:GetActorRef()) end
-			ref = self.Alias_Cart2:GetRef()
-			if ref then ref:TetherToHorse(self.Alias_CartHorse2:GetActorRef()) end
+			local ref = world.ReferenceAlias.GetReference(self.Alias_Cart1)
+			if ref then world.ObjectReference.TetherToHorse(ref, world.ReferenceAlias.GetReference(self.Alias_CartHorse1)) end
+			ref = world.ReferenceAlias.GetReference(self.Alias_Cart2)
+			if ref then world.ObjectReference.TetherToHorse(ref, world.ReferenceAlias.GetReference(self.Alias_CartHorse2)) end
 			self.cart = S.Tethered
 			self.cartT = 1.0
 			return

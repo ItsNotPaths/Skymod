@@ -4,6 +4,7 @@
 -- set DoneStarting; OnEffectFinish polled DoneStarting every second before releasing the target.
 -- Now OnTick in Starting ends the start, and a finish that came early (`finished`) runs after it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.start_t = rt.timer(0.0)
@@ -13,14 +14,14 @@ return function(C)
 	local Starting = rt.state(C, "Starting")
 
 	local function release(self)
-		self.target:RemoveFromFaction(self.DLC1VampireFeedNoCrimeFaction)
-		self.DLC1VampireMesmerize:ClearRefFrom(self.target)
+		world.Actor.RemoveFromFaction(self.target, self.DLC1VampireFeedNoCrimeFaction)
+		rt.call(self.DLC1VampireMesmerize, "ClearRefFrom", self.target)
 	end
 
 	function C:OnEffectStart(Target, Caster)
 		if self:GetState() == "Starting" then return end
 		self.target = Target
-		Target:AddToFaction(self.DLC1VampireFeedNoCrimeFaction)
+		rt.call(Target, "AddToFaction", self.DLC1VampireFeedNoCrimeFaction)
 		self.start_t = 1.0
 		self:GotoState("Starting")
 	end
@@ -28,10 +29,10 @@ return function(C)
 	function Starting:OnTick()
 		if self.start_t > 0 then return end
 		local t = self.target
-		if t:HasMagicEffect(self.InfluenceAggDownFFAimed) or t:HasMagicEffect(self.PerkMasterMindAggDownFFAimed) then
-			self.DLC1VampireMesmerize:ForceRefInto(t)
+		if world.Actor.HasMagicEffect(t, self.InfluenceAggDownFFAimed) or world.Actor.HasMagicEffect(t, self.PerkMasterMindAggDownFFAimed) then
+			rt.call(self.DLC1VampireMesmerize, "ForceRefInto", t)
 		else
-			self:Dispel()
+			world.ActiveMagicEffect.Dispel(self)
 		end
 		self.DoneStarting = true
 		self:GotoState("")

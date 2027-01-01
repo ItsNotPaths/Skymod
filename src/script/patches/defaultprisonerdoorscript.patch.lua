@@ -3,6 +3,7 @@
 -- one prisoner at a time. Now a walking index plus one timer; each tick finishes the previous
 -- prisoner's EvaluatePackage and starts the next one's RemoveFromFaction in the same step.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -22,14 +23,14 @@ return function(C)
 	function Waiting:OnTick()
 		if self.pi < 0 or self.t > 0 then return end
 		if self.evaluating then
-			self.evaluating:EvaluatePackage()
+			world.Actor.EvaluatePackage(self.evaluating)
 			self.evaluating = nil
 		end
 		while self.pi < #PRISONERS do
 			self.pi = self.pi + 1
 			local p = rt.cast(self[PRISONERS[self.pi]], "actor")
 			if p then
-				p:RemoveFromFaction(self.dunprisonerfaction)
+				world.Actor.RemoveFromFaction(p, self.dunprisonerfaction)
 				self.evaluating = p
 				self.t = self.t + 0.1
 				return

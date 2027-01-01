@@ -5,6 +5,7 @@
 -- Now OnTick in busy polls the log's animation; `sawing_to` is the state the run ends in. The
 -- player's sabotage prompt is answered in OnTick in normal.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.sawing_to = rt.string("")
@@ -15,23 +16,23 @@ return function(C)
 	local function anim(self) return self.sawing_to == "destroyed" and "jam" or "activate" end
 
 	function C:Destroy()
-		self:PlayAnimation("jam")
-		self.Sash:PlayAnimation("jam")
-		self.Log:PlayAnimation("jam")
+		world.ObjectReference.PlayAnimation(self, "jam")
+		world.ObjectReference.PlayAnimation(self.Sash, "jam")
+		world.ObjectReference.PlayAnimation(self.Log, "jam")
 		self.sawing_to = "destroyed"
 	end
 
 	function C:Saw()
-		self:PlayAnimation("activate")
-		self.Sash:PlayAnimation("activate")
-		self.Log:PlayAnimation("activate")
+		world.ObjectReference.PlayAnimation(self, "activate")
+		world.ObjectReference.PlayAnimation(self.Sash, "activate")
+		world.ObjectReference.PlayAnimation(self.Log, "activate")
 		self.sawing_to = "normal"
 	end
 
 	function Normal:OnActivate(triggerRef)
-		if triggerRef == rt.static("Game", "GetPlayer") then
+		if triggerRef == world.Game.GetPlayer() then
 			self.asking = true
-			self.SabatogeMessage:Show()
+			world.Message.Show(self.SabatogeMessage)
 		else
 			self:GotoState("busy")
 			self:Saw()
@@ -40,8 +41,8 @@ return function(C)
 
 	function Normal:OnTick()
 		if not self.asking then return end
-		local choice = self.SabatogeMessage:Answer()
-		if choice < 0 then return self.SabatogeMessage:Show() end
+		local choice = world.Message.Answer(self.SabatogeMessage)
+		if choice < 0 then return world.Message.Show(self.SabatogeMessage) end
 		self.asking = false
 		if choice ~= 1 then return end
 		self:GotoState("busy")
@@ -49,14 +50,14 @@ return function(C)
 	end
 
 	function Busy:OnTick()
-		if self.sawing_to == "" or self.Log:IsAnimRunning(anim(self)) then return end
+		if self.sawing_to == "" or world.ObjectReference.IsAnimRunning(self.Log, anim(self)) then return end
 		local to = self.sawing_to
 		self.sawing_to = ""
 		if to == "destroyed" then
-			self.Log:DamageObject(50.0)
-			self.Sash:DamageObject(100.0)
+			world.ObjectReference.DamageObject(self.Log, 50.0)
+			world.ObjectReference.DamageObject(self.Sash, 100.0)
 		else
-			self.Log:DamageObject(100.0)
+			world.ObjectReference.DamageObject(self.Log, 100.0)
 			self:Repair() -- for now, just reset so the sabotage can still work
 		end
 		self:GotoState(to)

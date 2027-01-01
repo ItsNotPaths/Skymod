@@ -8,27 +8,28 @@
 -- The reveal moves the block to Done while a cycle may still run, and the cycle's end then moves it
 -- back to Busy, so OnTick is in both Busy and Done.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(self, msg) rt.static("Debug", "Trace", tostring(self.form) .. " floor: " .. msg) end
+local function trace(self, msg) world.Debug.Trace(tostring(self.form) .. " floor: " .. msg) end
 
 local Cycle = rt.sequence("Idle", "Enabled", "Appeared", "Linked", "Shown", "Reappeared", "Reset")
 local Reveal = rt.sequence("Idle", "Waiting", "Enabled", "Done")
 
-local function appear_sound(self) self.FloorAppearSound:Play(self.form) end
+local function appear_sound(self) world.Sound.Play(self.FloorAppearSound, self.form) end
 
 -- the cycle's steps: the wait before each, what it does
 local cycle_steps = {
 	Appeared = { function() return 0.1 end, appear_sound },
 	Linked = { function(self) return self.TimeToActivateNextBlock end, function(self)
-		local next = self:GetLinkedRef()
-		if next then next:Activate(self.form) end
+		local next = world.ObjectReference.GetLinkedRef(self)
+		if next then world.ObjectReference.Activate(next, self.form) end
 	end },
 	Shown = { function(self) return self.TimeToDisableSelf end, function(self)
 		if self.bStayVisible then
-			self:EnableNoWait(true)
+			world.ObjectReference.EnableNoWait(self, true)
 		else
-			self.FloorHideSound:Play(self.form)
-			self:DisableNoWait(true)
+			world.Sound.Play(self.FloorHideSound, self.form)
+			world.ObjectReference.DisableNoWait(self, true)
 		end
 	end },
 	Reappeared = { function(self) return self.bStayVisible and 0.1 or 0.0 end, function(self)
@@ -39,7 +40,7 @@ local cycle_steps = {
 	end },
 }
 
-local function player_delay(self) return rt.static("Game", "GetPlayer"):GetDistance(self.form) * 0.001 + 0.5 end
+local function player_delay(self) return world.ObjectReference.GetDistance(world.Game.GetPlayer(), self.form) * 0.001 + 0.5 end
 
 local function start_reveal(self)
 	self:GoToState("Done")
@@ -51,7 +52,7 @@ end
 
 local function start_cycle(self)
 	self:GoToState("Busy")
-	local next = self:GetLinkedRef()
+	local next = world.ObjectReference.GetLinkedRef(self)
 	if next then
 		local s = rt.cast(next, "dlc2dunfloorpathpuzzlescript")
 		if s then
@@ -60,7 +61,7 @@ local function start_cycle(self)
 			s.TimeToResetActivation = self.TimeToResetActivation
 		end
 	end
-	self:EnableNoWait(false)
+	world.ObjectReference.EnableNoWait(self, false)
 	self.cycle = Cycle.Enabled
 	self.cycleClock = 0.0
 	trace(self, "cycle: enabled")
@@ -82,8 +83,8 @@ end
 
 local function tick_reveal(self)
 	if self.reveal == Reveal.Waiting and self.revealWait <= 0 then
-		rt.static("Debug", "Trace", "Waited " .. rt.cast(player_delay(self), "string") .. " seconds to enable " .. tostring(self.form))
-		self:EnableNoWait(true)
+		world.Debug.Trace("Waited " .. rt.cast(player_delay(self), "string") .. " seconds to enable " .. tostring(self.form))
+		world.ObjectReference.EnableNoWait(self, true)
 		self.reveal = Reveal.Enabled
 		self.revealWait = self.revealWait + 0.1
 		trace(self, "reveal: enabled")
@@ -92,8 +93,8 @@ local function tick_reveal(self)
 		appear_sound(self)
 		for i = 1, 3 do
 			local keyword = self["LinkCustom0" .. i]
-			local r = keyword and self:GetLinkedRef(keyword)
-			if r then r:DisableNoWait() end
+			local r = keyword and world.ObjectReference.GetLinkedRef(self, keyword)
+			if r then world.ObjectReference.DisableNoWait(r) end
 		end
 		self.reveal = Reveal.Done
 		trace(self, "reveal: navcuts off")

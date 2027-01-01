@@ -16,13 +16,13 @@ return function(C)
 	function C:Fragment_0()
 		if self.setup ~= S.Idle then return end
 		local q = campaign(self)
-		q.CWs.CampaignRunning = 1 -- busy setting up
-		q:ForceFieldHQAliases()
-		q:SetCWCampaignFieldCOAliases()
-		q:ResetCampaign()
+		rt.set(q.CWs, "CampaignRunning", 1) -- busy setting up
+		rt.call(q, "ForceFieldHQAliases")
+		rt.call(q, "SetCWCampaignFieldCOAliases")
+		rt.call(q, "ResetCampaign")
 		self.setup = S.Garrisons
 		self:GotoState("Waiting")
-		q:PurchaseGarrisons()
+		rt.call(q, "PurchaseGarrisons")
 		self:OnTick()
 	end
 
@@ -31,13 +31,13 @@ return function(C)
 		if self.setup == S.Garrisons then
 			if q.CWs.resettingGarrisons then return end
 			self.setup = S.Advancing
-			q:AdvanceCampaignPhase(-1)
+			rt.call(q, "AdvanceCampaignPhase", -1)
 		end
-		if q:IsAdvancing() then return end
+		if rt.call(q, "IsAdvancing") then return end
 		self.setup = S.Idle
 		self:GotoState("")
-		q.CWs.CampaignRunning = 2 -- done setting up
-		rt.cast(self.Alias_FieldCO, "CWCampaignFieldCOScript"):StartTraveling(q:GetFieldHQMarker(), 1000.0)
-		rt.cast(self.Alias_EnemyFieldCO, "CWCampaignFieldCOScript"):StartTraveling(q:GetEnemyFieldHQMarker(), 1000.0)
+		rt.set(q.CWs, "CampaignRunning", 2) -- done setting up
+		rt.call(rt.cast(self.Alias_FieldCO, "CWCampaignFieldCOScript"), "StartTraveling", rt.call(q, "GetFieldHQMarker"), 1000.0)
+		rt.call(rt.cast(self.Alias_EnemyFieldCO, "CWCampaignFieldCOScript"), "StartTraveling", rt.call(q, "GetEnemyFieldHQMarker"), 1000.0)
 	end
 end

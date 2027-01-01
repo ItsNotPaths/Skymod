@@ -4,6 +4,7 @@
 -- Is3DLoaded (capped at iMaxCount) before the blend; Disappear walked [0..lastState) with a plain
 -- wait. Now a stage index plus a timer walk the same range in OnTick, one face at a time.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Phase = rt.sequence("Idle", "Disabling", "Polling")
@@ -23,26 +24,26 @@ return function(C)
 				if not face then
 					self.mmIndex = idx + 1
 				else
-					face:Disable()
+					world.ObjectReference.Disable(face)
 					self.mmPhase = P.Disabling
-					self.mmT = self.mmT + rt.static("Utility", "RandomFloat", 0.2, 0.5)
+					self.mmT = self.mmT + world.Utility.RandomFloat(0.2, 0.5)
 					return
 				end
 			elseif self.mmPhase == P.Disabling then
 				if self.mmT > 0 then return end
-				if face then face:Enable() end
+				if face then world.ObjectReference.Enable(face) end
 				self.mmPhase = P.Polling
 				self.mmCount = 0
 				self.mmT = 0.0 -- Papyrus checks Is3DLoaded before the first poll wait
 			else -- Polling
 				if self.mmT > 0 then return end
-				if (face and face:Is3DLoaded()) or self.mmCount >= self.iMaxCount then
-					if face then face:SetAnimationVariableFloat("fToggleBlend", 1.0) end
+				if (face and world.ObjectReference.Is3DLoaded(face)) or self.mmCount >= self.iMaxCount then
+					if face then world.ObjectReference.SetAnimationVariableFloat(face, "fToggleBlend", 1.0) end
 					self.mmPhase = P.Idle
 					self.mmIndex = idx + 1
 				else
 					self.mmCount = self.mmCount + 1
-					self.mmT = self.mmT + rt.static("Utility", "RandomFloat", 0.2, 0.5)
+					self.mmT = self.mmT + world.Utility.RandomFloat(0.2, 0.5)
 					return
 				end
 			end
@@ -65,11 +66,11 @@ return function(C)
 				self.mmIndex = idx + 1
 			elseif self.mmPhase == P.Idle then
 				self.mmPhase = P.Disabling -- reused only as "waiting" here
-				self.mmT = self.mmT + rt.static("Utility", "RandomFloat", 0.2, 0.5)
+				self.mmT = self.mmT + world.Utility.RandomFloat(0.2, 0.5)
 				return
 			else
 				if self.mmT > 0 then return end
-				face:SetAnimationVariableFloat("fToggleBlend", 0.0)
+				world.ObjectReference.SetAnimationVariableFloat(face, "fToggleBlend", 0.0)
 				self.mmPhase = P.Idle
 				self.mmIndex = idx + 1
 			end

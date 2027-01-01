@@ -5,6 +5,7 @@
 -- the step, OnTick the timers and the actor check, and the events end the swings. TrapBase's
 -- trigger states change during a run, so OnTick is on the class.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "Windup", "Attacking", "Holding", "Resetting", "Clearing", "Rearming")
@@ -21,8 +22,8 @@ return function(C)
 		end
 		self.isFiring = false
 		self.run = R.Resetting
-		self:RegisterForAnimationEvent(self, self.resetEvent)
-		self:PlayAnimation(self.resetAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.resetEvent)
+		world.ObjectReference.PlayAnimation(self, self.resetAnim)
 	end
 
 	local function end_pass(self)
@@ -40,19 +41,19 @@ return function(C)
 		end
 		if self.startSwung then
 			self.startSwung = false
-			self:PlayAnimation(self.startSwungAnim)
+			world.ObjectReference.PlayAnimation(self, self.startSwungAnim)
 			self.hasPlayedAttackAnimOnce = true
 			return end_pass(self)
 		end
 		self.run = R.Attacking
-		self:RegisterForAnimationEvent(self, self.fireEvent)
-		self:PlayAnimation(self.fireAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.fireEvent)
+		world.ObjectReference.PlayAnimation(self, self.fireAnim)
 	end
 
 	local function rearm(self)
 		self.run = R.Rearming
-		self:RegisterForAnimationEvent(self, self.rearmEvent)
-		self:PlayAnimation(self.rearmAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.rearmEvent)
+		world.ObjectReference.PlayAnimation(self, self.rearmAnim)
 	end
 
 	function C:fireTrap()
@@ -62,8 +63,8 @@ return function(C)
 		self:ResolveLeveledDamage()
 		self.t = 0.0
 		if not self.startSwung then
-			if self.hitBase then self.hitBase:GotoState("CanHit") end
-			self.WindupSound:Play(self)
+			if self.hitBase then rt.call(self.hitBase, "GotoState", "CanHit") end
+			world.Sound.Play(self.WindupSound, self)
 			self.t = self.initialDelay
 		end
 		self.run = R.Windup
@@ -92,7 +93,7 @@ return function(C)
 		if akSource ~= self then return end
 		if self.run == R.Attacking and asEventName == self.fireEvent then
 			self.hasPlayedAttackAnimOnce = true
-			if self.hitBase then self.hitBase:GotoState("CannotHit") end
+			if self.hitBase then rt.call(self.hitBase, "GotoState", "CannotHit") end
 			end_pass(self)
 		elseif self.run == R.Resetting and asEventName == self.resetEvent then
 			self.run = R.Clearing

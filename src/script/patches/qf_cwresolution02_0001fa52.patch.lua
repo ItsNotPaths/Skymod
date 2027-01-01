@@ -3,6 +3,7 @@
 -- advance could wait for the player to leave the faction leader. The stop now waits for the
 -- campaign's IsAdvancing() to go false.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.stopOwed = rt.bool(false)
@@ -14,18 +15,18 @@ return function(C)
 	function C:Fragment_12()
 		if self.stopOwed then return end
 		local q = campaign(self)
-		q.FailedMission = 1
+		rt.set(q, "FailedMission", 1)
 		self.stopOwed = true
 		self:GotoState("Waiting")
-		q:AdvanceCampaignPhase(-1)
+		rt.call(q, "AdvanceCampaignPhase", -1)
 		self:OnTick()
 	end
 
 	function Waiting:OnTick()
-		if campaign(self):IsAdvancing() then return end
+		if rt.call(campaign(self), "IsAdvancing") then return end
 		self.stopOwed = false
 		self:GotoState("")
-		self:UnregisterForUpdate()
-		self:Stop()
+		world.Form.UnregisterForUpdate(self)
+		world.Quest.Stop(self)
 	end
 end

@@ -9,7 +9,7 @@ return function(C)
 	local split_tick = C.__fn.ontick
 
 	function C:Fragment_4()
-		self.MM:Dismiss()
+		rt.call(self.MM, "Dismiss")
 		self.packageOwed = true
 		self:OnTick()
 	end
@@ -17,8 +17,8 @@ return function(C)
 	function C:OnTick()
 		split_tick(self)
 		if not self.packageOwed then return end
-		if rt.cast(self.MM.DialogueFollower, "DialogueFollowerScript"):GetState() == "Dismissing" then return end
+		if rt.call(rt.cast(rt.get(self.MM, "DialogueFollower"), "DialogueFollowerScript"), "GetState") == "Dismissing" then return end
 		self.packageOwed = false
-		self.Alias_Serana:TryToEvaluatePackage()
+		rt.call(self.Alias_Serana, "TryToEvaluatePackage")
 	end
 end

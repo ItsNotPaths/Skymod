@@ -6,6 +6,7 @@
 -- Each wait is a timer and the poll is OnTick, all in the Active state, left when all three end.
 -- OnLoad needs no change: it calls Appear, which now returns at once.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local CROSSFADE_DISTANCE = 1500
 
@@ -20,22 +21,22 @@ return function(C)
 	C.__vars.crossFaded = rt.bool(false)
 	local Active = rt.state(C, "Active")
 
-	local function trace(self, s) rt.static("Debug", "Trace", tostring(self) .. s) end
+	local function trace(self, s) world.Debug.Trace(tostring(self) .. s) end
 
 	function C:Appear(MoveToAppearAtRef, UseIMOD)
 		if self.appearing then return end
 		trace(self, "Appear()")
 		self.Appeared = true
 		if MoveToAppearAtRef and self.AppearAtRef then
-			self:MoveTo(self.AppearAtRef, 200)
+			world.ObjectReference.MoveTo(self, self.AppearAtRef, 200)
 		end
-		if self:IsDisabled() then
-			self:Enable(true)
+		if world.ObjectReference.IsDisabled(self) then
+			world.ObjectReference.Enable(self, true)
 		end
-		self:setAlpha(0)
-		self:PlaceAtMe(self.DLC2MiraakTeleportExp)
+		world.Actor.SetAlpha(self, 0)
+		world.ObjectReference.PlaceAtMe(self, self.DLC2MiraakTeleportExp)
 		if UseIMOD then
-			self:RegisterForSingleUpdate(0.001)
+			world.Form.RegisterForSingleUpdate(self, 0.001)
 		end
 		trace(self, "Waiting...")
 		self.appearing = true
@@ -46,8 +47,8 @@ return function(C)
 	function C:Disappear()
 		if self.disappearing then return end
 		self.Appeared = false
-		self:PlaceAtMe(self.DLC2MiraakTeleportReturnExp)
-		self.DLC2MiraakTeleportReturnFXS:Play(self)
+		world.ObjectReference.PlaceAtMe(self, self.DLC2MiraakTeleportReturnExp)
+		world.EffectShader.Play(self.DLC2MiraakTeleportReturnFXS, self)
 		self.disappearing = true
 		self.disappearT = 0.5
 		self:GotoState("Active")
@@ -66,13 +67,13 @@ return function(C)
 			self.crossFading = false
 			return
 		end
-		local near = self:GetDistance(rt.static("Game", "GetPlayer")) <= CROSSFADE_DISTANCE
+		local near = world.ObjectReference.GetDistance(self, world.Game.GetPlayer()) <= CROSSFADE_DISTANCE
 		if near and not self.crossFaded then
 			self.crossFaded = true
-			self.DLC2MiraakTeleportIMODStatic:ApplyCrossFade(3)
+			world.ImageSpaceModifier.ApplyCrossFade(self.DLC2MiraakTeleportIMODStatic, 3)
 		elseif not near and self.crossFaded then
 			self.crossFaded = false
-			rt.static("ImageSpaceModifier", "RemoveCrossFade", 3)
+			world.ImageSpaceModifier.RemoveCrossFade(3)
 		end
 	end
 
@@ -80,17 +81,17 @@ return function(C)
 		if split_tick then split_tick(self) end
 		if self.appearing and self.appearT <= 0 then
 			self.appearing = false
-			self:setAlpha(1, true)
-			self.DLC2MiraakTeleportStartFXS:Play(self)
+			world.Actor.SetAlpha(self, 1, true)
+			world.EffectShader.Play(self.DLC2MiraakTeleportStartFXS, self)
 			trace(self, "setAlpha(1, true)")
 		end
 		if self.disappearing and self.disappearT <= 0 then
 			self.disappearing = false
-			rt.static("ImageSpaceModifier", "RemoveCrossFade", 3)
-			self:setAlpha(0, true)
-			self:Disable(true)
+			world.ImageSpaceModifier.RemoveCrossFade(3)
+			world.Actor.SetAlpha(self, 0, true)
+			world.ObjectReference.Disable(self, true)
 			if self.DisappearToRef then
-				self:MoveTo(self.DisappearToRef)
+				world.ObjectReference.MoveTo(self, self.DisappearToRef)
 			end
 		end
 		if self.crossFading then crossfade_poll(self) end

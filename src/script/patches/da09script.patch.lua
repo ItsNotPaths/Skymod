@@ -4,6 +4,7 @@
 -- moves. Now two stage fields, each with its own stopwatch, read from the class's OnTick (which
 -- already ticks for the S6-split TeleportPlayerToSky; that runs first, unchanged).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local split_tick = C.__fn.ontick
@@ -24,22 +25,22 @@ return function(C)
 	function C:MovePlayerToEarth()
 		if self.fall ~= C.Fall.Idle then return end -- a second start is dropped
 		self:ForceCameraAndDisableControls()
-		self.DA09SkyPlaneCollision:disable()
+		world.ObjectReference.Disable(self.DA09SkyPlaneCollision)
 		self.fall = C.Fall.Falling
 		self.fallClock = 0.0
 	end
 
 	function C:MovePlayerToSky()
 		if self.sky ~= C.Sky.Idle then return end
-		rt.static("Game", "EnableFastTravel", false)
+		world.Game.EnableFastTravel(false)
 		self:ForceCameraAndDisableControls()
 		self:SafeGuardAgainstDragons(true)
-		self.DA09MeridiaStatueFXRef:PlayAnimation("playanim01")
-		self.DA09SkyPlaneCollision:enable()
-		self.DA09MeridiaRef:MoveTo(self.DA09MeridiaStartMarker)
-		self.DA09MeridiaRef:enable()
-		self.skyPlayer = rt.static("Game", "GetPlayer")
-		self.DA09SkyFadeInOut:apply()
+		world.ObjectReference.PlayAnimation(self.DA09MeridiaStatueFXRef, "playanim01")
+		world.ObjectReference.Enable(self.DA09SkyPlaneCollision)
+		world.ObjectReference.MoveTo(self.DA09MeridiaRef, self.DA09MeridiaStartMarker)
+		world.ObjectReference.Enable(self.DA09MeridiaRef)
+		self.skyPlayer = world.Game.GetPlayer()
+		world.ImageSpaceModifier.Apply(self.DA09SkyFadeInOut)
 		self.sky = C.Sky.Fading
 		self.skyClock = 0.0
 	end
@@ -48,49 +49,49 @@ return function(C)
 		split_tick(self)
 
 		if self.fall == C.Fall.Falling and self.fallClock >= PRE_EFFECT_TIME then
-			self.DA09BloomIMOD:ApplyCrossFade(BLOOM_TIME)
+			world.ImageSpaceModifier.ApplyCrossFade(self.DA09BloomIMOD, BLOOM_TIME)
 			self.fall = C.Fall.Bloom
 			self.fallClock = self.fallClock - PRE_EFFECT_TIME
 		end
 		if self.fall == C.Fall.Bloom and self.fallClock >= BLOOM_TIME then
-			self.DA09WhiteIMOD:ApplyCrossFade(FADE_TIME)
+			world.ImageSpaceModifier.ApplyCrossFade(self.DA09WhiteIMOD, FADE_TIME)
 			self.fall = C.Fall.White
 			self.fallClock = self.fallClock - BLOOM_TIME
 		end
 		if self.fall == C.Fall.White and self.fallClock >= FADE_TIME then
-			local player = rt.static("Game", "GetPlayer")
-			player:MoveTo(self.DA09StatueMarker)
-			self.DA09SkyBeam2:disable()
-			self.DA09MeridiaRef:disable()
-			rt.static("ImageSpaceModifier", "RemoveCrossFade", FALL_TIME)
-			if self:GetStage() > 300 then
-				self.DA09FXBeamSkyRef:Disable()
-				self.DA09MeridiaStatueFXRef:PlayAnimation("playanim02")
-				self.QSTBeamMeridiaStatueLPRef:disable()
+			local player = world.Game.GetPlayer()
+			world.ObjectReference.MoveTo(player, self.DA09StatueMarker)
+			world.ObjectReference.Disable(self.DA09SkyBeam2)
+			world.ObjectReference.Disable(self.DA09MeridiaRef)
+			world.ImageSpaceModifier.RemoveCrossFade(FALL_TIME)
+			if world.Quest.GetCurrentStageID(self) > 300 then
+				world.ObjectReference.Disable(self.DA09FXBeamSkyRef)
+				world.ObjectReference.PlayAnimation(self.DA09MeridiaStatueFXRef, "playanim02")
+				world.ObjectReference.Disable(self.QSTBeamMeridiaStatueLPRef)
 			end
-			rt.static("Game", "EnablePlayerControls")
-			rt.static("Game", "EnableFastTravel", true)
+			world.Game.EnablePlayerControls()
+			world.Game.EnableFastTravel(true)
 			self:SafeGuardAgainstDragons(false)
 			self.fall = C.Fall.Idle
 		end
 
 		if self.sky == C.Sky.Fading and self.skyClock >= 1.0 then
-			self.skyPlayer:TranslateToRef(self.DA09FloatMarker1, 150)
+			rt.call(self.skyPlayer, "TranslateToRef", self.DA09FloatMarker1, 150, 0.0)
 			self.sky = C.Sky.Float1
 			self.skyClock = self.skyClock - 1.0
 		end
 		if self.sky == C.Sky.Float1 and self.skyClock >= 2.5 then
-			self.skyPlayer:TranslateToRef(self.DA09SkyMarker, 4000)
+			rt.call(self.skyPlayer, "TranslateToRef", self.DA09SkyMarker, 4000, 0.0)
 			self.sky = C.Sky.Float2
 			self.skyClock = self.skyClock - 2.5
 		end
 		if self.sky == C.Sky.Float2 and self.skyClock >= 4.5 then
-			self.skyPlayer:StopTranslation()
-			self.DA09SkyBeam2:enable()
-			self.QSTBeamMeridiaStatueLPRef:enable()
-			self.skyPlayer:moveto(self.DA09SkyMarker)
-			rt.static("Game", "EnableFastTravel", false)
-			rt.static("Game", "EnablePlayerControls", { abFighting = false, abCamSwitch = false })
+			world.ObjectReference.StopTranslation(self.skyPlayer)
+			world.ObjectReference.Enable(self.DA09SkyBeam2)
+			world.ObjectReference.Enable(self.QSTBeamMeridiaStatueLPRef)
+			world.ObjectReference.MoveTo(self.skyPlayer, self.DA09SkyMarker)
+			world.Game.EnableFastTravel(false)
+			world.Game.EnablePlayerControls(true, false, false)
 			self.sky = C.Sky.Idle
 		end
 	end

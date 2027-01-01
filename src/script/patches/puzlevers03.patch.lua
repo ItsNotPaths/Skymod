@@ -3,30 +3,31 @@
 -- event (two moves from 2 back to 0), then told the controller. Now `moving` is the move under
 -- way and the events step it; a pull during a move is dropped.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Move = rt.sequence("Idle", "To1", "To2", "To0a", "To0b")
 	local M = C.Move
 	C.__vars.moving = M.Idle
-	local function msg(s) rt.static("Debug", "MessageBox", s) end
+	local function msg(s) world.Debug.MessageBox(s) end
 
 	local function play(self, move, anim, done)
 		self.moving = move
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	local function report_solution(self)
 		local m = self.mainScript
-		msg("Puzzle Solution: A = " .. tostring(m.lever01Solution) .. " B = " .. tostring(m.lever02Solution) .. " C = "
-			.. tostring(m.lever03Solution) .. " D = " .. tostring(m.lever04Solution) .. " E = " .. tostring(m.lever05Solution))
+		msg("Puzzle Solution: A = " .. tostring(rt.get(m, "lever01Solution")) .. " B = " .. tostring(rt.get(m, "lever02Solution")) .. " C = "
+			.. tostring(rt.get(m, "lever03Solution")) .. " D = " .. tostring(rt.get(m, "lever04Solution")) .. " E = " .. tostring(rt.get(m, "lever05Solution")))
 	end
 
 	local function settle(self, state)
 		self.moving = M.Idle
 		msg("State to " .. state)
 		self.leverState = state
-		self.mainScript:CheckSolution()
+		rt.call(self.mainScript, "CheckSolution")
 		report_solution(self)
 	end
 
@@ -39,7 +40,7 @@ return function(C)
 		elseif self.leverState == 2 then
 			play(self, M.To0a, "PullUp", "UnPulled")
 		else
-			self.mainScript:CheckSolution()
+			rt.call(self.mainScript, "CheckSolution")
 			report_solution(self)
 		end
 	end

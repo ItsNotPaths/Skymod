@@ -5,6 +5,7 @@
 -- second call while waiting updates it instead of being dropped, since it is a value (the wanted
 -- open state), not a one-shot action.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.doorWaiting = rt.bool(false)
@@ -13,10 +14,10 @@ return function(C)
 	rt.params(C, "OpenExitDoor", { { "bOpen" }, { "bWaitForPlayerToExitTrigger", true } })
 
 	local function finish(self, bOpen)
-		local ref = self.Alias_PartyExitDoor:GetReference()
+		local ref = world.ReferenceAlias.GetReference(self.Alias_PartyExitDoor)
 		if ref then
-			ref:Lock(not bOpen)
-			ref:SetOpen(bOpen)
+			world.ObjectReference.Lock(ref, not bOpen)
+			rt.call(ref, "SetOpen", bOpen)
 		end
 	end
 

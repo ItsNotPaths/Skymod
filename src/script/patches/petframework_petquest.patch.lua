@@ -3,8 +3,9 @@
 -- warp) become one timer and a two-step sequence. Message.Show at the end is not rewritten: it
 -- yields transparently (script-rewrite.md, "Menus that pause the world").
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(msg) rt.static("Debug", "Trace", "PetFramework: " .. msg) end
+local function trace(msg) world.Debug.Trace("PetFramework: " .. msg) end
 
 return function(C)
 	C.Home = rt.sequence("Idle", "Toggling", "Warping")
@@ -16,9 +17,9 @@ return function(C)
 	rt.params(C, "SetNewHome", { { "newLocation" }, { "dismiss", true }, { "doWarp", false } })
 
 	local function finish(self)
-		self.PetFramework_PetDismissMessage:Show()
-		self.PetFramework_ParentQuest:DecrementPetCount()
-		trace("Pet Count: " .. tostring(self.PetFramework_ParentQuest:GetCurrentPetCount()))
+		world.Message.Show(self.PetFramework_PetDismissMessage)
+		rt.call(self.PetFramework_ParentQuest, "DecrementPetCount")
+		trace("Pet Count: " .. tostring(rt.call(self.PetFramework_ParentQuest, "GetCurrentPetCount")))
 	end
 
 	function C:SetNewHome(newLocation, dismiss, doWarp)
@@ -29,11 +30,11 @@ return function(C)
 		trace("Set New Home called from actor proxy")
 		self:WaitForPlayer(false)
 		self.MovingTogglePackageOn = true
-		self.PetRefAlias:TryToEvaluatePackage()
-		self.PetHomeMarker:ForceRefTo(newLocation:GetReference())
+		rt.call(self.PetRefAlias, "TryToEvaluatePackage")
+		world.ReferenceAlias.ForceRefTo(self.PetHomeMarker, world.ReferenceAlias.GetReference(newLocation))
 		if dismiss then
-			local who = self.PetRefAlias:GetActorReference()
-			if who then who:SetFactionRank(self.PetFramework_PetFollowingFaction, 0) end
+			local who = world.ReferenceAlias.GetReference(self.PetRefAlias)
+			if who then world.Actor.SetFactionRank(who, self.PetFramework_PetFollowingFaction, 0) end
 		end
 		self.pendingHome, self.pendingWarp = newLocation, doWarp
 		self.homeStage = S.Toggling
@@ -44,7 +45,7 @@ return function(C)
 		if self.homeStage == S.Idle or self.homeT > 0 then return end
 		if self.homeStage == S.Toggling then
 			self.MovingTogglePackageOn = false
-			self.PetRefAlias:TryToEvaluatePackage()
+			rt.call(self.PetRefAlias, "TryToEvaluatePackage")
 			if self.pendingWarp then
 				self.homeStage = S.Warping
 				self.homeT = self.homeT + 0.01
@@ -53,8 +54,8 @@ return function(C)
 			self.homeStage = S.Idle
 			return finish(self)
 		end
-		local ref = self.PetRefAlias:GetReference()
-		if ref then ref:MoveTo(self.pendingHome:GetReference(), 0.0, 0.0, 0.0, false) end
+		local ref = world.ReferenceAlias.GetReference(self.PetRefAlias)
+		if ref then world.ObjectReference.MoveTo(ref, world.ReferenceAlias.GetReference(self.pendingHome), 0.0, 0.0, 0.0, false) end
 		self.homeStage = S.Idle
 		finish(self)
 	end

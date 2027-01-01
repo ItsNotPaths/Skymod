@@ -2,6 +2,7 @@
 -- OnBeginState(FireLoop) looped: roll a wait, wait it out, fire (or check the quest stage) once,
 -- then loop. Now a timer plus a bool for whether the next tick should fire or reroll the wait.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -11,7 +12,7 @@ return function(C)
 
 	local function roll(self)
 		self.needsroll = true
-		self.waittimer = rt.static("Utility", "RandomFloat", self.minwaittime, self.maxwaittime)
+		self.waittimer = world.Utility.RandomFloat(self.minwaittime, self.maxwaittime)
 		self.t = self.waittimer
 	end
 
@@ -26,12 +27,12 @@ return function(C)
 			return
 		end
 		if self.myquest then
-			if self.myquest:IsRunning() then
-				if self.myquest:GetStage() >= self.stagetostopfire then
+			if world.Quest.IsRunning(self.myquest) then
+				if world.Quest.GetCurrentStageID(self.myquest) >= self.stagetostopfire then
 					self.looping = false
-				elseif self.myquest:GetStage() >= self.stagetostartfire then
+				elseif world.Quest.GetCurrentStageID(self.myquest) >= self.stagetostartfire then
 					if self:IsEnabled() then
-						if self.weapontype then self.weapontype:Fire(self, self.ammotype) end
+						if self.weapontype then world.Weapon.Fire(self.weapontype, self, self.ammotype) end
 						self.timesfired = self.timesfired + 1
 					end
 					if self.timestofire ~= -1 and self.timesfired == self.timestofire then
@@ -45,7 +46,7 @@ return function(C)
 			end
 		else
 			if self:IsEnabled() then
-				if self.weapontype then self.weapontype:Fire(self, self.ammotype) end
+				if self.weapontype then world.Weapon.Fire(self.weapontype, self, self.ammotype) end
 				self.timesfired = self.timesfired + 1
 			else
 				self.looping = false

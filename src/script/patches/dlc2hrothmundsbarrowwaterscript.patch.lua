@@ -4,16 +4,17 @@
 -- sequential if-blocks, not an else). Now a stopwatch plus a step index walk the same list in
 -- OnTick; the tail calls MoveWater() again, which is a no-op unless the flags changed mid-run.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function shake(self, amount) rt.static("Game", "ShakeCamera", self, amount, 2.0) end
+local function shake(self, amount) world.Game.ShakeCamera(self, amount, 2.0) end
 
 local function translate_to(self, what, to)
-	what:TranslateTo(to:GetPositionX(), to:GetPositionY(), to:GetPositionZ(),
-		to:GetAngleX(), to:GetAngleY(), to:GetAngleZ(), 40.0)
+	world.ObjectReference.TranslateTo(what, world.ObjectReference.GetPositionX(to), world.ObjectReference.GetPositionY(to), world.ObjectReference.GetPositionZ(to),
+		world.ObjectReference.GetAngleX(to), world.ObjectReference.GetAngleY(to), world.ObjectReference.GetAngleZ(to), 40.0)
 end
 
 local function start_rumble(self)
-	self.rumbleID = self.QSTUstengravRumble2DLPM:Play(self)
+	self.rumbleID = world.Sound.Play(self.QSTUstengravRumble2DLPM, self)
 	self:RampRumble(1.0, 10, 1600.0)
 end
 
@@ -26,15 +27,15 @@ local DOWN = {
 	function(self) start_rumble(self); shake(self, 0.3) end,
 	function(self) translate_to(self, self.WaterDynamic, self.WaterLower) end,
 	function(self) shake(self, 0.4) end,
-	function(self) self.LightMarker01:EnableNoWait() end,
+	function(self) world.ObjectReference.EnableNoWait(self.LightMarker01) end,
 	function(self) shake(self, 0.4) end,
-	function(self) self.LightMarker02:EnableNoWait() end,
+	function(self) world.ObjectReference.EnableNoWait(self.LightMarker02) end,
 	function(self) shake(self, 0.4) end,
-	function(self) self.LightMarker03:EnableNoWait() end,
+	function(self) world.ObjectReference.EnableNoWait(self.LightMarker03) end,
 	function(self) shake(self, 0.3) end,
-	function(self) self.LightMarker04:EnableNoWait() end,
+	function(self) world.ObjectReference.EnableNoWait(self.LightMarker04) end,
 	function(self)
-		rt.static("Sound", "StopInstance", self.rumbleID)
+		world.Sound.StopInstance(self.rumbleID)
 		shake(self, 0.2)
 		self.bCurrentlyMoving = false
 		self.bCurrentlyUp = false
@@ -45,17 +46,17 @@ local DOWN = {
 local UP_T = { 0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 15 }
 local UP = {
 	function(self)
-		for i = 1, 4 do ring(self, i):MoveTo(ring_start(self, i)) end
-		for i = 1, 4 do ring(self, i):EnableNoWait() end
-		self.LightMarker04:DisableNoWait()
+		for i = 1, 4 do world.ObjectReference.MoveTo(ring(self, i), ring_start(self, i)) end
+		for i = 1, 4 do world.ObjectReference.EnableNoWait(ring(self, i)) end
+		world.ObjectReference.DisableNoWait(self.LightMarker04)
 	end,
 	function(self)
-		self.WaterfallMarker01:EnableNoWait()
-		self.LightMarker03:DisableNoWait()
+		world.ObjectReference.EnableNoWait(self.WaterfallMarker01)
+		world.ObjectReference.DisableNoWait(self.LightMarker03)
 	end,
-	function(self) self.LightMarker02:DisableNoWait() end,
+	function(self) world.ObjectReference.DisableNoWait(self.LightMarker02) end,
 	function(self)
-		self.LightMarker01:DisableNoWait()
+		world.ObjectReference.DisableNoWait(self.LightMarker01)
 		start_rumble(self)
 		shake(self, 0.3)
 	end,
@@ -68,9 +69,9 @@ local UP = {
 	function(self) shake(self, 0.4) end,
 	function(self) shake(self, 0.3) end,
 	function(self)
-		self.WaterfallMarker01:DisableNoWait(false)
-		for i = 1, 4 do ring(self, i):DisableNoWait(false) end
-		rt.static("Sound", "StopInstance", self.rumbleID)
+		world.ObjectReference.DisableNoWait(self.WaterfallMarker01, false)
+		for i = 1, 4 do world.ObjectReference.DisableNoWait(ring(self, i), false) end
+		world.Sound.StopInstance(self.rumbleID)
 		shake(self, 0.2)
 	end,
 	function(self)

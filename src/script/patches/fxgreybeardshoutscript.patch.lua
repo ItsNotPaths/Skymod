@@ -3,6 +3,7 @@
 -- animation, and waited 1.5s before removing the crossfade. Both waits are now timers on the
 -- class's existing OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local split_tick = C.__fn.ontick
@@ -20,13 +21,13 @@ return function(C)
 		if self.goAwayPending and self:GetState() ~= "playing" then
 			self.goAwayPending = false
 			self:GotoState("goingaway")
-			if self.learnwordfadeloop02 then self.learnwordfadeloop02:ApplyCrossfade(0.5) end
-			self:PlayAnimation("Away")
+			if self.learnwordfadeloop02 then world.ImageSpaceModifier.ApplyCrossFade(self.learnwordfadeloop02, 0.5) end
+			world.ObjectReference.PlayAnimation(self, "Away")
 			self.crossfadeT = 1.5
 			return
 		end
 		if self.crossfadeT == nil or self.crossfadeT > 0 then return end
 		self.crossfadeT = nil
-		rt.static("ImageSpaceModifier", "RemoveCrossFade", 0.5)
+		world.ImageSpaceModifier.RemoveCrossFade(0.5)
 	end
 end

@@ -2,6 +2,7 @@
 -- OnActivate stayed Busy while the linked catapult's Fire ran. The catapult now returns at once and
 -- is Busy until its run ends; this trigger stays Busy until then (OnTick in Busy).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.catapult = rt.form("ccBGSSSE001_CatapultCtrlScript")
@@ -10,13 +11,13 @@ return function(C)
 
 	function Ready:OnActivate(akActionRef)
 		self:GotoState("Busy")
-		self.catapult = self:GetLinkedRef()
-		if self.catapult then self.catapult:Fire(akActionRef) end
+		self.catapult = world.ObjectReference.GetLinkedRef(self)
+		if self.catapult then rt.call(self.catapult, "Fire", akActionRef) end
 		self:OnTick()
 	end
 
 	function Busy:OnTick()
-		if self.catapult and self.catapult:GetState() == "Busy" then return end
+		if self.catapult and rt.call(self.catapult, "GetState") == "Busy" then return end
 		self.catapult = nil
 		self:GotoState("Ready")
 	end

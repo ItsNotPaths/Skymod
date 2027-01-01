@@ -3,6 +3,7 @@
 -- siege quest, and for a finale also polled CWSiege, CWFortSiege and CWFinale stages. Now `quick`
 -- steps through those waits; the siege being set up is kept as facts (qs*).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Quick = rt.sequence("Idle", "AwaitInit", "AwaitGarrisons", "AwaitSiege", "AwaitFinale", "AwaitFinaleStage")
@@ -27,57 +28,57 @@ return function(C)
 	-- CW started on the player's side; a hold the attacker owns goes back to the defender (true).
 	local function start_war(self)
 		local cws, attacker = self.CWs, self.qsAttacker
-		cws.debugOn:SetValue(self.qsDebugOn)
-		cws.CW00A:Stop()
-		cws.CW00B:Stop()
-		cws.CW01A:Stop()
-		cws.CW01B:Stop()
-		cws.CWAlliesS:MakeHadvarAndRalofPotentialAllies()
-		cws:SetStage(self.qsAllegiance)
-		local hold = cws:getLocationForHold(self.qsHold)
-		if hold:GetKeywordData(cws.CWOwner) ~= attacker then return false end
-		local defender = cws:GetOppositeFactionInt(attacker)
-		hold:SetKeywordData(cws.CWOwner, defender)
-		cws:SetOwner(cws:GetCapitalLocationForHold(hold), defender)
-		cws:SetOwner(cws:GetCampLocationForHold(hold, attacker), attacker)
+		world.GlobalVariable.SetValue(rt.get(cws, "debugOn"), self.qsDebugOn)
+		world.Quest.Stop(rt.get(cws, "CW00A"))
+		world.Quest.Stop(rt.get(cws, "CW00B"))
+		world.Quest.Stop(rt.get(cws, "CW01A"))
+		world.Quest.Stop(rt.get(cws, "CW01B"))
+		rt.call(rt.get(cws, "CWAlliesS"), "MakeHadvarAndRalofPotentialAllies")
+		world.Quest.SetCurrentStageID(cws, self.qsAllegiance)
+		local hold = rt.call(cws, "getLocationForHold", self.qsHold)
+		if world.Location.GetKeywordData(hold, rt.get(cws, "CWOwner")) ~= attacker then return false end
+		local defender = rt.call(cws, "GetOppositeFactionInt", attacker)
+		world.Location.SetKeywordData(hold, rt.get(cws, "CWOwner"), defender)
+		rt.call(cws, "SetOwner", rt.call(cws, "GetCapitalLocationForHold", hold), defender)
+		rt.call(cws, "SetOwner", rt.call(cws, "GetCampLocationForHold", hold, attacker), attacker)
 		return true
 	end
 
 	local function start_siege(self)
 		local cws = self.CWs
-		local hold = cws:getLocationForHold(self.qsHold)
+		local hold = rt.call(cws, "getLocationForHold", self.qsHold)
 		if self.qsHold == 4 then
-			cws.CW03:SetStage(100)
-			cws.CW03:Stop()
+			world.Quest.SetCurrentStageID(rt.get(cws, "CW03"), 100)
+			world.Quest.Stop(rt.get(cws, "CW03"))
 		end
 		if self.qsAttacker == self.qsAllegiance then
-			self.qsFieldCO = cws:GetReferenceCampFieldCOForHold(hold, self.qsAllegiance)
+			self.qsFieldCO = rt.call(cws, "GetReferenceCampFieldCOForHold", hold, self.qsAllegiance)
 		else
-			self.qsFieldCO = cws:GetReferenceHQFieldCOForHold(hold, self.qsAllegiance)
+			self.qsFieldCO = rt.call(cws, "GetReferenceHQFieldCOForHold", hold, self.qsAllegiance)
 		end
 		self.quick = Q.AwaitSiege
-		cws:CreateMissions(hold, self.qsFieldCO, true, self.qsFieldCO)
+		rt.call(cws, "CreateMissions", hold, self.qsFieldCO, true, self.qsFieldCO)
 	end
 
 	local function siege_running(self)
-		if self.qsMinorHold then return self.CWFortSiege:IsRunning() end
-		return self.CWSiege:IsRunning()
+		if self.qsMinorHold then return world.Quest.IsRunning(self.CWFortSiege) end
+		return world.Quest.IsRunning(self.CWSiege)
 	end
 
 	local function join_siege(self)
 		local cws = self.CWs
 		self.quick = self.qsFinale and Q.AwaitFinale or Q.Idle
-		rt.static("Game", "GetPlayer"):MoveTo(self.qsFieldCO)
-		if not cws:GetStageDone(50) then
-			cws:SetStage(50)
-			cws.CW03:SetStage(210)
-			cws.CWSiegeS:SetStage(1)
+		world.ObjectReference.MoveTo(world.Game.GetPlayer(), self.qsFieldCO)
+		if not world.Quest.IsStageDone(cws, 50) then
+			world.Quest.SetCurrentStageID(cws, 50)
+			world.Quest.SetCurrentStageID(rt.get(cws, "CW03"), 210)
+			world.Quest.SetCurrentStageID(rt.get(cws, "CWSiegeS"), 1)
 		end
 	end
 
 	function QuickStarting:OnTick()
 		if self.quick == Q.AwaitInit then
-			if self.CWs.Init == 0 then return end
+			if rt.get(self.CWs, "Init") == 0 then return end
 			self.quick = Q.AwaitGarrisons
 			if not start_war(self) then start_siege(self) end
 		end
@@ -90,14 +91,14 @@ return function(C)
 			join_siege(self)
 		end
 		if self.quick == Q.AwaitFinale then
-			if not (self.CWSiege:GetStageDone(1) and self.CWFortSiege:GetStageDone(10) and self.CWFinale:IsRunning()) then return end
+			if not (world.Quest.IsStageDone(self.CWSiege, 1) and world.Quest.IsStageDone(self.CWFortSiege, 10) and world.Quest.IsRunning(self.CWFinale)) then return end
 			self.quick = Q.AwaitFinaleStage
-			self.CWFinale:SetStage(10)
+			world.Quest.SetCurrentStageID(self.CWFinale, 10)
 		end
 		if self.quick == Q.AwaitFinaleStage then
-			if not self.CWFinale:GetStageDone(10) then return end
+			if not world.Quest.IsStageDone(self.CWFinale, 10) then return end
 			self.quick = Q.Idle
-			rt.static("Game", "GetPlayer"):MoveTo(self.CWFinaleLeaderAlias:GetReference())
+			world.ObjectReference.MoveTo(world.Game.GetPlayer(), world.ReferenceAlias.GetReference(self.CWFinaleLeaderAlias))
 		end
 		if self.quick == Q.Idle then self:GotoState("") end
 	end

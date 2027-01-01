@@ -4,8 +4,9 @@
 -- set. Now a Spinup/Cooldown sequence; the class already has a split OnTick (the "pause" state
 -- timer), so this one calls it first.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(self, msg) rt.static("Debug", "Trace", "magictrap " .. tostring(self.form) .. ": " .. msg) end
+local function trace(self, msg) world.Debug.Trace("magictrap " .. tostring(self.form) .. ": " .. msg) end
 
 return function(C)
 	local tick_before = C.__fn.ontick -- the S6 split's class-level OnTick (pause.onbeginstate timer)
@@ -19,7 +20,7 @@ return function(C)
 	end
 
 	local function alive(self)
-		return self.isloaded and self.mysoulgem and self.mysoulgem:isEnabled()
+		return self.isloaded and self.mysoulgem and rt.call(self.mysoulgem, "isEnabled")
 	end
 
 	local function stop_firing(self)
@@ -33,9 +34,9 @@ return function(C)
 	function C:FireTrap()
 		self.isfiring = true
 		self.overrideloop = false
-		local gem = self:GetLinkedRef()
-		if not self.gemtested and gem and gem:IsEnabled() then
-			self:TestRefIsSoulGem(self.trapself and self.trapself:GetLinkedRef())
+		local gem = world.ObjectReference.GetLinkedRef(self)
+		if not self.gemtested and gem and rt.call(gem, "IsEnabled") then
+			self:TestRefIsSoulGem(self.trapself and world.ObjectReference.GetLinkedRef(self.trapself))
 		end
 		self:ResetLimiter() -- finishedFiring = false
 		if not alive(self) then
@@ -53,7 +54,7 @@ return function(C)
 			trace(self, "unloaded, stopping early")
 			if concentration(self) then
 				self.concentrationcastloop = false
-				self:InterruptCast()
+				world.ObjectReference.InterruptCast(self)
 			end
 			return stop_firing(self)
 		end
@@ -76,7 +77,7 @@ return function(C)
 		elseif self.fire == C.Fire.Cooldown then
 			if concentration(self) then
 				self.concentrationcastloop = false
-				self:InterruptCast()
+				world.ObjectReference.InterruptCast(self)
 			end
 			if self.loop then
 				self:ResetLimiter()

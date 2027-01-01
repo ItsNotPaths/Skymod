@@ -6,6 +6,7 @@
 -- spider array. The 1 s is now `clear_t`, which the class OnTick counts down after the S6 split's
 -- tick. OnAnimationEvent needs no change: ClearRefFrom no longer waits.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.clear_t = rt.timer_off() -- time until the dead spider leaves the array
@@ -13,7 +14,7 @@ return function(C)
 	local split_tick = C.__fn.ontick
 
 	local function explosion(self)
-		local level = rt.static("Game", "GetPlayer"):GetLevel()
+		local level = world.Actor.GetLevel(world.Game.GetPlayer())
 		for i = 1, 5 do
 			if level < i * 10 then return self["SpiderExplosion" .. i] end
 		end
@@ -21,18 +22,18 @@ return function(C)
 	end
 
 	local function vanish(self)
-		self:SetAlpha(0)
-		self:DisableNoWait()
+		world.Actor.SetAlpha(self, 0)
+		world.ObjectReference.DisableNoWait(self)
 	end
 
 	function C:SpiderExplode()
-		self:PlaceAtMe(explosion(self), 1)
-		if self.SpiderExplosionHazard then self:PlaceAtMe(self.SpiderExplosionHazard, 1) end
+		world.ObjectReference.PlaceAtMe(self, explosion(self), 1)
+		if self.SpiderExplosionHazard then world.ObjectReference.PlaceAtMe(self, self.SpiderExplosionHazard, 1) end
 		vanish(self)
 	end
 
 	function C:SpiderCrumble()
-		self:PlaceAtMe(self.SpiderCrumbleExplosion, 1)
+		world.ObjectReference.PlaceAtMe(self, self.SpiderCrumbleExplosion, 1)
 		vanish(self)
 	end
 
@@ -50,6 +51,6 @@ return function(C)
 		split_tick(self)
 		if self.clear_t == nil or self.clear_t > 0 then return end
 		self.clear_t = nil
-		rt.cast(self, "DLC2EncExpSpiderGenericControlSCRIPT"):ClearActor()
+		rt.call(rt.cast(self, "DLC2EncExpSpiderGenericControlSCRIPT"), "ClearActor")
 	end
 end

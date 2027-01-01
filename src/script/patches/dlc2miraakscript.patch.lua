@@ -7,6 +7,7 @@
 -- field (kept as-is; not pinned here). Each function now starts its own timer and returns; the
 -- class already has OnTick from that split, so ours calls it first, then checks the new timers.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.daT = rt.timer(0.0)
@@ -18,12 +19,12 @@ return function(C)
 
 	function C:DelayedAppear()
 		if self.SoulStealInternalState ~= 0 then return end -- a call while it waits is dropped
-		rt.static("Debug", "Trace", tostring(self) .. "DelayedAppear()")
-		self:setAlpha(0)
+		world.Debug.Trace(tostring(self) .. "DelayedAppear()")
+		world.Actor.SetAlpha(self, 0)
 		if self.LastMoveToAppearAtRef and self.AppearAtRef then
-			self:MoveTo(self.AppearAtRef, 200)
+			world.ObjectReference.MoveTo(self, self.AppearAtRef, 200)
 		end
-		self:PlaceAtMe(self.DLC2MiraakTeleportExp)
+		world.ObjectReference.PlaceAtMe(self, self.DLC2MiraakTeleportExp)
 		self.SoulStealInternalState = -1 -- before the wait, as Papyrus does
 		self.daPending = true
 		self.daT = 2.0
@@ -41,15 +42,15 @@ return function(C)
 	function C:DelayedDisappear()
 		if self.ddPending then return end
 		self:HandleReturnTeleportExplodeExp()
-		self.DLC2MiraakTeleportReturnFXS:Play(self, -1.0)
+		world.EffectShader.Play(self.DLC2MiraakTeleportReturnFXS, self, -1.0)
 		self.ddPending = true
 		self.ddT = 0.5
 	end
 
 	function C:StartMiraakFadeOut()
 		if self.sfPending then return end
-		rt.static("ImageSpaceModifier", "RemoveCrossFade", 3.0)
-		self:setAlpha(0.1, true)
+		world.ImageSpaceModifier.RemoveCrossFade(3.0)
+		world.Actor.SetAlpha(self, 0.1, true)
 		self.SoulStealInternalState = -1
 		self.sfPending = true
 		self.sfT = 0.3
@@ -60,9 +61,9 @@ return function(C)
 		split_tick(self)
 		if self.daPending and self.daT <= 0 then
 			self.daPending = false
-			rt.static("Debug", "Trace", tostring(self) .. "DelayedAppear() - setAlpha (1, true)")
-			self:setAlpha(1, true)
-			self.DLC2MiraakTeleportStartFXS:Play(self, -1.0)
+			world.Debug.Trace(tostring(self) .. "DelayedAppear() - setAlpha (1, true)")
+			world.Actor.SetAlpha(self, 1, true)
+			world.EffectShader.Play(self.DLC2MiraakTeleportStartFXS, self, -1.0)
 		end
 		if self.ddPending and self.ddT <= 0 then
 			self.ddPending = false

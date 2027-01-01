@@ -3,27 +3,28 @@
 -- The busy loop is now a drop-while-busy guard; the 1 s wait is a timer read in OnTick, which
 -- keeps calling the class's already-split OnTick (closeportal.t) first.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.openT = rt.timer_off()
 	C.__vars.quickOpen = rt.bool(false)
 	C.__vars.TickRate = rt.float(0.1)
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	function C:OpenPortal(triggerRef, abOpen, abQuickOpen)
 		if self:GetState() == "busy" then return end -- dropped, not queued: Papyrus's own call also gets stuck busy here
 		self:GotoState("busy")
 		if abOpen and (not self.isOpen or abQuickOpen) then
-			if self.myStaff then self.myStaff:Enable() end
-			if triggerRef == player() then player():RemoveItem(self.MQ303DragonPriestStaff, 1) end
-			self.QSTSovengardePortalOpenRef:Enable()
+			if self.myStaff then world.ObjectReference.Enable(self.myStaff) end
+			if triggerRef == player() then world.ObjectReference.RemoveItem(player(), self.MQ303DragonPriestStaff, 1) end
+			world.ObjectReference.Enable(self.QSTSovengardePortalOpenRef)
 			self.quickOpen = abQuickOpen
 			self.openT = 1.0
 		elseif not abOpen and self.isOpen then
-			if self.myStaff then self.myStaff:Disable() end
-			if triggerRef == player() then player():AddItem(self.MQ303DragonPriestStaff, 1) end
-			self:RegisterForAnimationEvent(self.seal, "done") -- ClosePortal (converted) finishes the close
+			if self.myStaff then world.ObjectReference.Disable(self.myStaff) end
+			if triggerRef == player() then world.ObjectReference.AddItem(player(), self.MQ303DragonPriestStaff, 1) end
+			world.Form.RegisterForAnimationEvent(self, self.seal, "done") -- ClosePortal (converted) finishes the close
 		elseif not abOpen and not self.isOpen and abQuickOpen then
 			self:GotoState("waiting")
 		end
@@ -35,13 +36,13 @@ return function(C)
 		split_tick(self)
 		if self.openT == nil or self.openT > 0 then return end
 		self.openT = nil
-		self.QSTSovengardePortalOn2DLPMREF:Enable()
-		self.QSTSovengardePortalFarLPMREF:Enable()
-		self.QSTSovengardePortalOnMonoLPMREF:Enable()
-		self:PlayAnimation("PlayAnim02")
-		if self.seal then self.seal:PlayAnimation(self.quickOpen and "StartOpen" or "Open") end
-		self.myLight:Enable()
-		if self.myDoor then self.myDoor:Enable() end
+		world.ObjectReference.Enable(self.QSTSovengardePortalOn2DLPMREF)
+		world.ObjectReference.Enable(self.QSTSovengardePortalFarLPMREF)
+		world.ObjectReference.Enable(self.QSTSovengardePortalOnMonoLPMREF)
+		world.ObjectReference.PlayAnimation(self, "PlayAnim02")
+		if self.seal then world.ObjectReference.PlayAnimation(self.seal, self.quickOpen and "StartOpen" or "Open") end
+		world.ObjectReference.Enable(self.myLight)
+		if self.myDoor then world.ObjectReference.Enable(self.myDoor) end
 		self.isOpen = true
 		self:GotoState("waiting")
 	end

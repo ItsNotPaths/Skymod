@@ -5,6 +5,7 @@
 -- run and `light_at` the next light. When a run ends, CheckBoilerState runs again, so a cube moved
 -- during a run is not lost (a desired state, settled when busy ends).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Boiler = rt.sequence("Idle", "Starting", "Lighting", "Stopping", "Dimming")
@@ -15,33 +16,33 @@ return function(C)
 	C.__vars.TickRate = rt.float(0.05)
 	local Running = rt.state(C, "Running") -- OnTick only while a start/stop run is under way
 
-	local function light(self, n) return self:GetLinkedRef(self["LinkCustom0" .. n]) end
+	local function light(self, n) return world.ObjectReference.GetLinkedRef(self, self["LinkCustom0" .. n]) end
 
 	function C:StartBoiler()
 		if self.boiler ~= B.Idle then return end
 		self.boiler = B.Starting
 		self:GotoState("Running")
-		self:RegisterForAnimationEvent(self, "ToLoop")
-		self:PlayAnimation("Start")
+		world.Form.RegisterForAnimationEvent(self, self, "ToLoop")
+		world.ObjectReference.PlayAnimation(self, "Start")
 	end
 
 	function C:StopBoiler()
 		if self.boiler ~= B.Idle then return end
 		self.boiler = B.Stopping
 		self:GotoState("Running")
-		self:RegisterForAnimationEvent(self, "ToStopped")
-		self:PlayAnimation("Stop")
+		world.Form.RegisterForAnimationEvent(self, self, "ToStopped")
+		world.ObjectReference.PlayAnimation(self, "Stop")
 	end
 
 	function C:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self then return end
 		if self.boiler == B.Starting and asEventName == "ToLoop" then
 			self.boilerIsRunning = true
-			self.myInstance = self.QSTNchardakBoilerLPM:Play(self)
+			self.myInstance = world.Sound.Play(self.QSTNchardakBoilerLPM, self)
 			self.boiler = B.Lighting
 		elseif self.boiler == B.Stopping and asEventName == "ToStopped" then
 			self.boilerIsRunning = false
-			if self.myInstance >= 0 then rt.static("Sound", "StopInstance", self.myInstance) end
+			if self.myInstance >= 0 then world.Sound.StopInstance(self.myInstance) end
 			self.boiler = B.Dimming
 		else
 			return
@@ -54,7 +55,7 @@ return function(C)
 	function Running:OnTick()
 		if (self.boiler ~= B.Lighting and self.boiler ~= B.Dimming) or self.boiler_t > 0 then return end
 		local l = light(self, self.light_at)
-		if l and self.boiler == B.Lighting then l:EnableNoWait(true) elseif l then l:DisableNoWait(true) end
+		if l and self.boiler == B.Lighting then world.ObjectReference.EnableNoWait(l, true) elseif l then world.ObjectReference.DisableNoWait(l, true) end
 		if self.light_at < 6 then
 			self.light_at = self.light_at + 1
 			self.boiler_t = self.boiler_t + 0.25

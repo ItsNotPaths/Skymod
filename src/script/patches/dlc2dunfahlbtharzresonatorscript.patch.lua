@@ -7,6 +7,7 @@
 -- Inactive. A reset closed it and waited for Trans02. Now `run` is the resonator's own move and
 -- `resetting` the reset's; the controller publishes `steam`, Idle when its work is done.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "Opening", "Closing", "Venting", "Adding")
@@ -20,15 +21,15 @@ return function(C)
 	local Inactive, Active, Reset = rt.state(C, "Inactive"), rt.state(C, "Active"), rt.state(C, "Reset")
 
 	local function start(self, run, anim, to)
-		if self.SteamController then self.SteamController:SetIsBusy(true) end
+		if self.SteamController then rt.call(self.SteamController, "SetIsBusy", true) end
 		self:GotoState("Busy")
 		self.run, self.going_to = run, to
-		self:RegisterForAnimationEvent(self, run == R.Opening and "Trans01" or "Trans02")
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, run == R.Opening and "Trans01" or "Trans02")
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	local function busy(self)
-		return self.run ~= R.Idle or (self.SteamController and self.SteamController:GetIsBusy())
+		return self.run ~= R.Idle or (self.SteamController and rt.call(self.SteamController, "GetIsBusy"))
 	end
 
 	function Inactive:OnActivate(akActivator)
@@ -46,8 +47,8 @@ return function(C)
 		self:GotoState("Busy")
 		self.wasReset = true
 		self.resetting = true
-		self:RegisterForAnimationEvent(self, "Trans02")
-		self:PlayAnimation("Close")
+		world.Form.RegisterForAnimationEvent(self, self, "Trans02")
+		world.ObjectReference.PlayAnimation(self, "Close")
 	end
 
 	function C:ActivateSteamChain(SteamChargeChange)
@@ -74,7 +75,7 @@ return function(C)
 		if self.run == R.Venting and self.run_t <= 0 then
 			if not self.SteamController then return self:finish() end
 			self.run = R.Adding
-			self.SteamController:AddSteam(self.charge, self)
+			rt.call(self.SteamController, "AddSteam", self.charge, self)
 		end
 		local controller = self.SteamController
 		if self.run == R.Adding and controller and controller.steam.name == "Idle" then self:finish() end

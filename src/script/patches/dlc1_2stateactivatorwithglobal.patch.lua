@@ -3,6 +3,7 @@
 -- collision, the state and the global. Now the event finishes it; `moving` is "open" or "close"
 -- while it runs, and a set during a run is kept in `want` and settled when the run ends.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.moving = rt.string("")
@@ -10,7 +11,7 @@ return function(C)
 
 	local function collision(self, opened)
 		if opened == not self.zInvertCollision then
-			self:DisableLinkChain(self.TwoStateCollisionKeyword)
+			self:DisableLinkChain(self.TwoStateCollisionKeyword, false)
 		else
 			self:EnableLinkChain(self.TwoStateCollisionKeyword)
 		end
@@ -19,7 +20,7 @@ return function(C)
 	local function finish(self, open)
 		self.busy = false
 		self.vars["currentopenstate"] = open
-		self.myGlobalVar:SetValue(open and 1 or 0)
+		world.GlobalVariable.SetValue(self.myGlobalVar, open and 1 or 0)
 		if self.want ~= -1 then
 			local w = self.want == 1
 			self.want = -1
@@ -32,7 +33,7 @@ return function(C)
 	function C:SetOpen(abOpen)
 		if abOpen == nil then abOpen = true end
 		self.isOpen = abOpen
-		if self.moving == "" then self.myGlobalVar:SetValue(abOpen and 1 or 0) end
+		if self.moving == "" then world.GlobalVariable.SetValue(self.myGlobalVar, abOpen and 1 or 0) end
 	end
 
 	C.__fn["__propset_isopen"] = function(self, newOpenState)
@@ -41,7 +42,7 @@ return function(C)
 			return
 		end
 		self.busy = true
-		local g = self.myGlobalVar:GetValue()
+		local g = world.GlobalVariable.GetValue(self.myGlobalVar)
 		local open
 		if newOpenState and g == 0 then
 			open = true
@@ -51,14 +52,14 @@ return function(C)
 			return finish(self, newOpenState)
 		end
 		local anim = open and self.openAnim or self.closeAnim
-		if self.bAllowInterrupt or not self:Is3DLoaded() then
-			self:PlayAnimation(anim)
+		if self.bAllowInterrupt or not world.ObjectReference.Is3DLoaded(self) then
+			world.ObjectReference.PlayAnimation(self, anim)
 			collision(self, open)
 			return finish(self, newOpenState)
 		end
 		self.moving = open and "open" or "close"
-		self:RegisterForAnimationEvent(self, open and self.openEvent or self.closeEvent)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, open and self.openEvent or self.closeEvent)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function C:OnAnimationEvent(akSource, asEventName)

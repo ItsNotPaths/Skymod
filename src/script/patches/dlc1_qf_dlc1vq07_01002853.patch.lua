@@ -8,6 +8,7 @@
 -- with its prelate, and (all but 40) waited 5 s before enabling fast travel again. Now a stage
 -- per fragment, stepped by OnTick after the split fragments' ticks.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local SHRINES = {
 	fragment_17 = { "pDLC1Lightbeam00Ref", "pDLC1VQ07Wayshrine00Ref", "Alias_DLC1VQ07Prelate00Alias", true },
@@ -28,15 +29,15 @@ return function(C)
 		C.__vars[frag .. "_t"] = rt.timer(0.0)
 		C.__fn[frag] = function(self)
 			if self.vars[frag .. "_step"] ~= S.Idle then return end
-			self[s[1]]:PlayAnimation("playanim01")
+			world.ObjectReference.PlayAnimation(self[s[1]], "playanim01")
 			self.vars[frag .. "_step"] = S.Beam
 		end
 	end
 
 	local function shrine_tick(self, frag, s)
 		local step = self.vars[frag .. "_step"]
-		if step == S.Beam and not self[s[1]]:IsAnimRunning("playanim01") then
-			self[s[2]]:Activate(self[s[3]]:GetActorRef())
+		if step == S.Beam and not world.ObjectReference.IsAnimRunning(self[s[1]], "playanim01") then
+			world.ObjectReference.Activate(self[s[2]], world.ReferenceAlias.GetReference(self[s[3]]))
 			if not s[4] then
 				self.vars[frag .. "_step"] = S.Idle
 				return
@@ -45,7 +46,7 @@ return function(C)
 			self.vars[frag .. "_t"] = 5.0
 		elseif step == S.Travel and self.vars[frag .. "_t"] <= 0 then
 			self.vars[frag .. "_step"] = S.Idle
-			rt.static("Game", "EnableFastTravel")
+			world.Game.EnableFastTravel()
 		end
 	end
 

@@ -14,6 +14,7 @@
 -- 1-30 s between steps, or (36, 38) blocked in setOwner before its "DONE" box. Each fragment is
 -- now its own run of named stages; the quest ticks in "Waiting" until every run is Idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 -- Force a campaign, start a siege, move the player. `where` nil: the war start brings the siege.
 local SIEGES = {
@@ -47,26 +48,26 @@ return function(C)
 
 	local function kmy(self) return rt.cast(self, "CWFunctions") end
 	local function cw(q) return rt.cast(q.CW, "CWScript") end
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	local function force(q, attacker, hold)
 		local cws = cw(q)
-		cws.CWDebugForceAttacker:SetValue(attacker)
-		cws.CWDebugForceHold:SetValue(hold)
+		world.GlobalVariable.SetValue(cws.CWDebugForceAttacker, attacker)
+		world.GlobalVariable.SetValue(cws.CWDebugForceHold, hold)
 	end
 
 	local function forced(q)
 		local cws = cw(q)
-		return cws.CWDebugForceAttacker:GetValue() ~= 0 and cws.CWDebugForceHold:GetValue() ~= 0
+		return world.GlobalVariable.GetValue(cws.CWDebugForceAttacker) ~= 0 and world.GlobalVariable.GetValue(cws.CWDebugForceHold) ~= 0
 	end
 
 	local function arrive(q, spec)
 		if spec.alikir then
-			q.MS08AlikirWarrior1Ref:Disable()
-			q.MS08AlikirWarrior2Ref:Disable()
+			world.ObjectReference.Disable(q.MS08AlikirWarrior1Ref)
+			world.ObjectReference.Disable(q.MS08AlikirWarrior2Ref)
 		end
-		player():MoveTo(q[spec.marker])
-		if spec.dusk then q.GameHour:SetValue(17) end
+		world.ObjectReference.MoveTo(player(), q[spec.marker])
+		if spec.dusk then world.GlobalVariable.SetValue(q.GameHour, 17) end
 	end
 
 	local function siege_tick(self, f)
@@ -75,23 +76,23 @@ return function(C)
 		if self[f] == S.Forcing then
 			if not forced(q) then return end
 			self[f] = spec.where and S.Campaign or S.Running
-			q.CW:SetStage(spec.war)
+			world.Quest.SetCurrentStageID(q.CW, spec.war)
 		end
 		if self[f] == S.Campaign then
 			if cw(q).countCampaigns == 0 then return end
 			self[f] = S.Running
-			q.CWSiegeStart:SendStoryEvent(q[spec.where])
+			world.Keyword.SendStoryEvent(q.CWSiegeStart, q[spec.where])
 		end
 		if self[f] == S.Running then
 			local siege = q[spec.quest]
-			if not siege:IsRunning() then return end
+			if not world.Quest.IsRunning(siege) then return end
 			if not spec.marker then
 				self[f] = S.Idle
-				rt.static("Debug", "MessageBox", "CWFunctions CWFortSiege quest isRunning! ")
+				world.Debug.MessageBox("CWFunctions CWFortSiege quest isRunning! ")
 			elseif spec.settle then
 				self[f] = S.Settling
 				self[f .. "T"] = 1.0
-				siege:SetStage(1)
+				world.Quest.SetCurrentStageID(siege, 1)
 			else
 				self[f] = S.Idle
 				arrive(q, spec)
@@ -108,24 +109,24 @@ return function(C)
 		local spec, q = CITY[f], kmy(self)
 		if self[f] == Y.Running then
 			local siege = q[spec.quest]
-			if not siege:IsRunning() then return end
+			if not world.Quest.IsRunning(siege) then return end
 			self[f] = Y.Settling
 			self[f .. "T"] = spec.settle -- NPCs settle into position
-			if not spec.prepare then siege:SetStage(50) end
+			if not spec.prepare then world.Quest.SetCurrentStageID(siege, 50) end
 		end
 		if self[f] == Y.Settling then
 			if self[f .. "T"] > 0 then return end
 			if spec.prepare then
 				self[f] = Y.Preparing
-				q.CWPrepareCityStart:SendStoryEvent(q.WhiterunLocation)
+				world.Keyword.SendStoryEvent(q.CWPrepareCityStart, q.WhiterunLocation)
 			else
 				self[f] = Y.Idle
-				player():MoveTo(q.COCMarkerWhiterun)
+				world.ObjectReference.MoveTo(player(), q.COCMarkerWhiterun)
 			end
 		end
-		if self[f] == Y.Preparing and q.CWPrepareCity:IsRunning() then
+		if self[f] == Y.Preparing and world.Quest.IsRunning(q.CWPrepareCity) then
 			self[f] = Y.Idle
-			rt.static("Debug", "MessageBox", "CWDefend Quest Ready")
+			world.Debug.MessageBox("CWDefend Quest Ready")
 		end
 	end
 
@@ -139,7 +140,7 @@ return function(C)
 			self.f20 = W.Forcing
 			cws.TutorialMissionComplete = 1
 			cws.debugSkipSetOwnerCalls = 1
-			cws.DebugOn:SetValue(1)
+			world.GlobalVariable.SetValue(cws.DebugOn, 1)
 			force(q, 2, 4)
 		end
 		if self.f20 == W.Forcing then
@@ -147,7 +148,7 @@ return function(C)
 			cws.debugStartingCampaignPhase = 4
 			self.f20 = W.Starting
 			self.f20T = 30.0
-			q.CW:SetStage(1)
+			world.Quest.SetCurrentStageID(q.CW, 1)
 		end
 		if self.f20 == W.Starting and self.f20T <= 0 then
 			self.f20 = W.Idle
@@ -160,7 +161,7 @@ return function(C)
 		if self.holdsGivenTo == 0 or cw(kmy(self)).resettingGarrisons then return end
 		local side = self.holdsGivenTo == 1 and "Imperials" or "Stormcloaks"
 		self.holdsGivenTo = 0
-		rt.static("Debug", "MessageBox", "CWFunctions DONE setting everything owned by the " .. side .. ".")
+		world.Debug.MessageBox("CWFunctions DONE setting everything owned by the " .. side .. ".")
 	end
 
 	local function busy(self)
@@ -187,23 +188,23 @@ return function(C)
 	local function quick_siege(self, f)
 		if not run(self, f, S.Forcing) then return end
 		local spec, q = SIEGES[f], kmy(self)
-		cw(q).DebugOn:SetValue(1.0)
+		world.GlobalVariable.SetValue(cw(q).DebugOn, 1.0)
 		force(q, spec.attacker, spec.hold)
 		self:OnTick()
 	end
 
 	local function quick_city(self, f)
 		if not run(self, f, Y.Running) then return end
-		self:SetStage(CITY[f].stage)
+		world.Quest.SetCurrentStageID(self, CITY[f].stage)
 		self:OnTick()
 	end
 
 	local function give_all_holds(self, side)
 		local q = kmy(self)
-		q.CWDebugOn:SetValue(1)
+		world.GlobalVariable.SetValue(q.CWDebugOn, 1)
 		self.holdsGivenTo = side
 		self:GotoState("Waiting")
-		for hold = 1, 9 do cw(q):SetHoldOwnerByInt(hold, side, false) end
+		for hold = 1, 9 do rt.call(cw(q), "SetHoldOwnerByInt", hold, side, false) end
 		self:OnTick()
 	end
 

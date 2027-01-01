@@ -3,6 +3,7 @@
 -- Each activation played an animation and waited for "End" before changing state. Now the event
 -- changes it; `turning_to` is the state the statue is going to, "" when at rest.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.turning_to = rt.string("")
@@ -11,8 +12,8 @@ return function(C)
 	local function play(self, anim, to)
 		if self.turning_to ~= "" then return end -- a run happens once
 		self.turning_to = to
-		self:RegisterForAnimationEvent(self, "End")
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, "End")
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Waiting:OnActivate(akActivator) play(self, "playAnim02", "Done") end

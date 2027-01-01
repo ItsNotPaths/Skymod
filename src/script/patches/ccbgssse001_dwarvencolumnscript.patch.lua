@@ -4,6 +4,7 @@
 -- of rt.sequence plus one timer walks the steps in OnTick; riseStage reaching Done is the fact
 -- fragment_0 reads to know Rise finished.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.RiseStage = rt.sequence("Ready", "Churn", "Move", "Settle", "Hold", "Done")
@@ -13,9 +14,9 @@ return function(C)
 
 	function C:Rise()
 		if self.riseStage ~= S.Ready then return end -- a second start while rising is dropped
-		self.loopingsoundid = self.rumble:Play(self)
-		rt.static("Game", "ShakeCamera")
-		rt.static("Game", "ShakeController", 0.5, 0.5, 2.0)
+		self.loopingsoundid = world.Sound.Play(self.rumble, self)
+		world.Game.ShakeCamera()
+		world.Game.ShakeController(0.5, 0.5, 2.0)
 		self.riseStage = S.Churn
 		self.riseT = 0.25
 	end
@@ -26,27 +27,27 @@ return function(C)
 		if self.riseStage == S.Ready or self.riseStage == S.Done then return end
 		if self.riseT > 0 then return end
 		if self.riseStage == S.Churn then
-			self.mywaterchurn:Enable(true)
+			world.ObjectReference.Enable(self.mywaterchurn, true)
 			self.riseStage = S.Move
 			self.riseT = self.riseT + 0.25
 		elseif self.riseStage == S.Move then
-			self.rumble2:Play(self)
-			local objectOnColumn = self:GetLinkedRef()
+			world.Sound.Play(self.rumble2, self)
+			local objectOnColumn = world.ObjectReference.GetLinkedRef(self)
 			local objectTargetZPos
 			if objectOnColumn then
-				objectTargetZPos = (objectOnColumn:GetPositionZ() - self:GetPositionZ()) + self.targetzpos
-				objectOnColumn:BlockActivation(true)
+				objectTargetZPos = (world.ObjectReference.GetPositionZ(objectOnColumn) - world.ObjectReference.GetPositionZ(self)) + self.targetzpos
+				world.ObjectReference.BlockActivation(objectOnColumn, true)
 			end
-			self:TranslateTo(self:GetPositionX(), self:GetPositionY(), self.targetzpos,
-				self:GetAngleX(), self:GetAngleY(), self:GetAngleZ(), 50.0)
+			world.ObjectReference.TranslateTo(self, world.ObjectReference.GetPositionX(self), world.ObjectReference.GetPositionY(self), self.targetzpos,
+				world.ObjectReference.GetAngleX(self), world.ObjectReference.GetAngleY(self), world.ObjectReference.GetAngleZ(self), 50.0)
 			if objectOnColumn then
-				objectOnColumn:TranslateTo(objectOnColumn:GetPositionX(), objectOnColumn:GetPositionY(), objectTargetZPos,
-					objectOnColumn:GetAngleX(), objectOnColumn:GetAngleY(), objectOnColumn:GetAngleZ(), 50.0)
+				world.ObjectReference.TranslateTo(objectOnColumn, world.ObjectReference.GetPositionX(objectOnColumn), world.ObjectReference.GetPositionY(objectOnColumn), objectTargetZPos,
+					world.ObjectReference.GetAngleX(objectOnColumn), world.ObjectReference.GetAngleY(objectOnColumn), world.ObjectReference.GetAngleZ(objectOnColumn), 50.0)
 			end
 			self.riseStage = S.Settle
 			self.riseT = self.riseT + 2.0
 		elseif self.riseStage == S.Settle then
-			self.rumble3:Play(self)
+			world.Sound.Play(self.rumble3, self)
 			self.riseStage = S.Hold
 			self.riseT = self.riseT + 2.0 -- Papyrus's trailing Wait(2) before the function returned
 		elseif self.riseStage == S.Hold then

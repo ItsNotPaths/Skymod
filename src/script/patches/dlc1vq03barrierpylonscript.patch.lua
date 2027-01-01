@@ -3,23 +3,24 @@
 -- 2, 0.5, 0.3 and 0.2 s apart, the barrier's fade 0.4 s later, its removal 1 s after that and the
 -- light 0.6 s after. Now the event starts the chain and OnTick in Lowering walks it on a stopwatch.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 -- each stage's wait from the step before it, and what it does when due
 local CHAIN = {
-	Stone01 = { 2.0, function(self) self.DLC1VQ03BarrierStone01:Activate(self) end },
-	Stone03 = { 0.5, function(self) self.DLC1VQ03BarrierStone03:Activate(self) end },
-	Stone02 = { 0.3, function(self) self.DLC1VQ03BarrierStone02:Activate(self) end },
-	Stone04 = { 0.2, function(self) self.DLC1VQ03BarrierStone04:Activate(self) end },
+	Stone01 = { 2.0, function(self) world.ObjectReference.Activate(self.DLC1VQ03BarrierStone01, self) end },
+	Stone03 = { 0.5, function(self) world.ObjectReference.Activate(self.DLC1VQ03BarrierStone03, self) end },
+	Stone02 = { 0.3, function(self) world.ObjectReference.Activate(self.DLC1VQ03BarrierStone02, self) end },
+	Stone04 = { 0.2, function(self) world.ObjectReference.Activate(self.DLC1VQ03BarrierStone04, self) end },
 	Fade = { 0.4, function(self)
-		rt.static("Sound", "StopInstance", self.barrierSoundInstance)
-		self.DLC1VQ03Barrier:PlayGamebryoAnimation("AnimTrans01")
-		self:RegisterForSingleUpdate(0.1)
+		world.Sound.StopInstance(self.barrierSoundInstance)
+		world.ObjectReference.PlayGamebryoAnimation(self.DLC1VQ03Barrier, "AnimTrans01")
+		world.Form.RegisterForSingleUpdate(self, 0.1)
 	end },
 	Remove = { 1.0, function(self)
-		self.DLC1VQ03Barrier:DisableNoWait()
-		self.DLC1VQ03BarrierLight:Disable(true)
+		world.ObjectReference.DisableNoWait(self.DLC1VQ03Barrier)
+		world.ObjectReference.Disable(self.DLC1VQ03BarrierLight, true)
 	end },
-	Light = { 0.6, function(self) self.DLC1VQ03LightActivateParent:Activate(self) end },
+	Light = { 0.6, function(self) world.ObjectReference.Activate(self.DLC1VQ03LightActivateParent, self) end },
 }
 
 return function(C)
@@ -34,15 +35,15 @@ return function(C)
 		if self.step ~= S.Idle then return end
 		self.step = S.Animating
 		self:GotoState("Lowering")
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation("Activate01")
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, "Activate01")
 	end
 
 	function Lowering:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= "Done" or self.step ~= S.Animating then return end
-		self.AMBEvernightCryptRumbleSD:Play(self.DLC1VQ03Barrier)
-		rt.static("Game", "ShakeController", self.rumbleAmount1, self.rumbleAmount1, self.rumbleDuration)
-		rt.static("Game", "ShakeCamera", nil, self.cameraShakeAmount1, self.rumbleDuration)
+		world.Sound.Play(self.AMBEvernightCryptRumbleSD, self.DLC1VQ03Barrier)
+		world.Game.ShakeController(self.rumbleAmount1, self.rumbleAmount1, self.rumbleDuration)
+		world.Game.ShakeCamera(nil, self.cameraShakeAmount1, self.rumbleDuration)
 		self.step = S.Stone01
 		self.sw = 0.0
 	end

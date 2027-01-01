@@ -3,6 +3,7 @@
 -- FillMeter played the next light stage and waited for "Done" before changing state. Now the
 -- event changes it; `filling` is the state it is going to, "" at rest (the controller reads it).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.filling = rt.string("")
@@ -11,8 +12,8 @@ return function(C)
 	local function fill(self, anim, to)
 		if self.filling ~= "" then return end
 		self.filling = to
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Off:FillMeter() fill(self, "Trigger01", "On") end

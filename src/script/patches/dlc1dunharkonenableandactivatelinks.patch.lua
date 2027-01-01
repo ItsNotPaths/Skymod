@@ -4,13 +4,14 @@
 -- The link index is a fact about which link is next (script-api.md "a loop index over data"), not
 -- a resume step. Re-activating while a run is under way is dropped.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local IDX_MAX = 10
 
 	local function link_target(self, i)
-		if i == 0 then return self:GetLinkedRef() end
-		return self:GetLinkedRef(self["linkcustom" .. string.format("%02d", i)])
+		if i == 0 then return world.ObjectReference.GetLinkedRef(self) end
+		return world.ObjectReference.GetLinkedRef(self, self["linkcustom" .. string.format("%02d", i)])
 	end
 
 	C.__vars.TickRate = rt.float(0.1)
@@ -35,16 +36,16 @@ return function(C)
 			self.actWaiting = false
 			local target = link_target(self, self.actIdx)
 			if target ~= nil then
-				target:Enable()
-				target:Activate(self.actObj)
+				world.ObjectReference.Enable(target)
+				world.ObjectReference.Activate(target, self.actObj)
 			end
 			self.actIdx = self.actIdx + 1
 		end
 		while self.actIdx <= IDX_MAX do
 			local target = link_target(self, self.actIdx)
 			local actor = rt.cast(target, "Actor")
-			if target ~= nil and not (actor and actor:IsDead()) then
-				self.actT = rt.static("Utility", "RandomFloat", 0.0, 0.5)
+			if target ~= nil and not (actor and world.Actor.IsDead(actor)) then
+				self.actT = world.Utility.RandomFloat(0.0, 0.5)
 				self.actWaiting = true
 				return
 			end

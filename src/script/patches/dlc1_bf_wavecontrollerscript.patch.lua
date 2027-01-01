@@ -4,6 +4,7 @@
 -- had died, waited to set the quest stage and again to wake the next wave. Now OnTick walks
 -- both: `next_link` is the next statue to wake, `counting` the stage of the count's ending.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Count = rt.sequence("Idle", "SettingStage", "NextWave")
@@ -34,11 +35,11 @@ return function(C)
 	local function spawn_tick(self)
 		if not self.spawning or self.spawn_t > 0 then return end
 		while self.next_link <= 8 do
-			local link = self:GetLinkedRef(self["LinkCustom0" .. self.next_link])
+			local link = world.ObjectReference.GetLinkedRef(self, self["LinkCustom0" .. self.next_link])
 			self.next_link = self.next_link + 1
 			if link then
 				self:ActivateActors(link)
-				self.spawn_t = self.spawn_t + rt.static("Utility", "RandomFloat", self.SpawnTimeMin, self.SpawnTimeMax)
+				self.spawn_t = self.spawn_t + world.Utility.RandomFloat(self.SpawnTimeMin, self.SpawnTimeMax)
 				return
 			end
 		end
@@ -48,8 +49,8 @@ return function(C)
 	local function count_tick(self)
 		if self.counting == S.Idle or self.count_t > 0 then return end
 		if self.counting == S.SettingStage then
-			if self.myQuest then self.myQuest:SetStage(self.myQuestStage) end
-			if not self:GetLinkedRef() then
+			if self.myQuest then world.Quest.SetCurrentStageID(self.myQuest, self.myQuestStage) end
+			if not world.ObjectReference.GetLinkedRef(self) then
 				self.counting = S.Idle
 				return
 			end
@@ -58,8 +59,8 @@ return function(C)
 			return
 		end
 		self.counting = S.Idle
-		local ref = self:GetLinkedRef()
-		if ref then ref:Activate(self) end
+		local ref = world.ObjectReference.GetLinkedRef(self)
+		if ref then world.ObjectReference.Activate(ref, self) end
 	end
 
 	function C:OnTick()

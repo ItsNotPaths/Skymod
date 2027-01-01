@@ -8,6 +8,7 @@
 -- (no wait there, so no ticking needed for that half). The three burst helpers are plain methods,
 -- not OnTick, so dunFolgunthurBossBattle and its subclasses (their own OnTick) can call them too.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.05)
@@ -67,14 +68,14 @@ return function(C)
 					self.initialenemyactivated = true
 				end
 				if self.usesmallrandomdelay then
-					self.burstT = self.burstT + rt.static("Utility", "RandomFloat", 0.0, 0.5)
+					self.burstT = self.burstT + world.Utility.RandomFloat(0.0, 0.5)
 				end
 				self:ActivateNextEnemy()
 			else
 				self.busy = false
 				self.isactive = self:CountActiveEnemies(self.battlemanager, self.currentenemylink) ~= 0
 				if not self.isactive then
-					if self.refactivateoncomplete then self.refactivateoncomplete:Activate(self:GetReference(), false) end
+					if self.refactivateoncomplete then world.ObjectReference.Activate(self.refactivateoncomplete, world.ReferenceAlias.GetReference(self), false) end
 				end
 			end
 		end
@@ -89,9 +90,9 @@ return function(C)
 			return
 		end
 		for i = 0, self.totalenemies - 1 do
-			local link = self.battlemanager:GetNthLinkedRef(i)
-			local ref = link and rt.cast(link:GetLinkedRef(self.enemylinkkeyword), "Actor")
-			if ref then ref:Kill() end
+			local link = world.ObjectReference.GetNthLinkedRef(self.battlemanager, i)
+			local ref = link and rt.cast(world.ObjectReference.GetLinkedRef(link, self.enemylinkkeyword), "Actor")
+			if ref then world.Actor.Kill(ref) end
 		end
 		self.killing = false
 	end

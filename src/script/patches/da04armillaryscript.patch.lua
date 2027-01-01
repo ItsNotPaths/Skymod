@@ -6,6 +6,7 @@
 -- armillary one step and waited for Trans0N. Now `target_pos` is where the armillary should
 -- point; OnTick in busy waits for the stand to settle, then turns, and the event ends each turn.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.target_pos = rt.int(-1)
@@ -16,8 +17,8 @@ return function(C)
 	function C:OnLoad()
 		if self.vars["__initted"] then return end
 		self.vars["__initted"] = true
-		self:RegisterForAnimationEvent(self, "Trans00")
-		self:PlayAnimation("Engage")
+		world.Form.RegisterForAnimationEvent(self, self, "Trans00")
+		world.ObjectReference.PlayAnimation(self, "Engage")
 	end
 
 	function C:OnAnimationEvent(akSource, asEventName)
@@ -40,9 +41,9 @@ return function(C)
 			nextPos = nextPos - 1
 		end
 		if nextPos == 5 then
-			rt.cast(self.LexiconStand, "DA04LexiconStand"):OpenUp()
+			rt.call(rt.cast(self.LexiconStand, "DA04LexiconStand"), "OpenUp")
 		else
-			rt.cast(self.LexiconStand, "DA04LexiconStand"):CloseDown()
+			rt.call(rt.cast(self.LexiconStand, "DA04LexiconStand"), "CloseDown")
 		end
 		if TriggerRef == self.ForwardLever or TriggerRef == self.ReverseLever then turn_to(self, nextPos) end
 	end
@@ -52,12 +53,12 @@ return function(C)
 
 	function Busy:OnTick()
 		if self.turning_to ~= -1 then return end
-		if rt.cast(self.LexiconStand, "DA04LexiconStand"):GetState() == "busy" then return end
+		if rt.call(rt.cast(self.LexiconStand, "DA04LexiconStand"), "GetState") == "busy" then return end
 		if self.currentPos == self.target_pos then return self:GotoState("ready") end
 		local fwd = self.target_pos > self.currentPos
 		self.turning_to = self.currentPos + (fwd and 1 or -1)
-		self:RegisterForAnimationEvent(self, (fwd and "Trans0" or "TransRev0") .. self.turning_to)
-		self:PlayAnimation((fwd and "Pos0" or "Rev0") .. self.turning_to)
+		world.Form.RegisterForAnimationEvent(self, self, (fwd and "Trans0" or "TransRev0") .. self.turning_to)
+		world.ObjectReference.PlayAnimation(self, (fwd and "Pos0" or "Rev0") .. self.turning_to)
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)

@@ -3,6 +3,7 @@
 -- taking the next pull. Now WaitingForLever polls that lever's animation; `lever` and
 -- `lever_anim` are the move under way.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.lever = rt.form("ObjectReference")
@@ -18,11 +19,11 @@ return function(C)
 		for n = 1, 4 do
 			local lever = self["Lever" .. n]
 			if triggerRef == lever then
-				for _, g in ipairs(GATES[n]) do self["Gate" .. g]:Activate(self) end
+				for _, g in ipairs(GATES[n]) do world.ObjectReference.Activate(self["Gate" .. g], self) end
 				local up = self["Lever" .. n .. "Up"]
 				self["Lever" .. n .. "Up"] = not up
 				self.lever, self.lever_anim = lever, up and "FullPull" or "FullPush"
-				lever:PlayAnimation(self.lever_anim)
+				world.ObjectReference.PlayAnimation(lever, self.lever_anim)
 				return self:OnTick()
 			end
 		end
@@ -30,7 +31,7 @@ return function(C)
 	end
 
 	function Lever:OnTick()
-		if self.lever_anim == "" or self.lever:IsAnimRunning(self.lever_anim) then return end
+		if self.lever_anim == "" or world.ObjectReference.IsAnimRunning(self.lever, self.lever_anim) then return end
 		self.lever_anim = ""
 		self:GotoState("WaitingForPlayer")
 	end

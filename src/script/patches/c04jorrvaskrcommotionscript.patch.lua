@@ -3,32 +3,33 @@
 -- which sits in the latent closure elsewhere. Nothing after that call in Setup depends on its
 -- result, so Setup is a faithful copy: the call is now start-and-return, everything else unchanged.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	function C:Setup()
-		self.FragmentTracking:AllFragmentsStolen()
+		rt.call(self.FragmentTracking, "AllFragmentsStolen")
 
-		self.MeleeTreeCompanion:ForceRefTo(self.Aela)
-		if not self.Torvar:IsDead() then
-			self.RangedGateCompanion:ForceRefTo(self.Torvar)
-		elseif not self.Athis:IsDead() then
-			self.RangedGateCompanion:ForceRefTo(self.Athis)
+		world.ReferenceAlias.ForceRefTo(self.MeleeTreeCompanion, self.Aela)
+		if not world.Actor.IsDead(self.Torvar) then
+			world.ReferenceAlias.ForceRefTo(self.RangedGateCompanion, self.Torvar)
+		elseif not world.Actor.IsDead(self.Athis) then
+			world.ReferenceAlias.ForceRefTo(self.RangedGateCompanion, self.Athis)
 		end
 
-		self.RangedGateCompanion:TryToMoveTo(self.GateSpot)
-		self.MeleeTreeCompanion:TryToMoveTo(self.TreeSpot)
+		rt.call(self.RangedGateCompanion, "TryToMoveTo", self.GateSpot)
+		rt.call(self.MeleeTreeCompanion, "TryToMoveTo", self.TreeSpot)
 
-		if self.Gawker1:GetReference() then self.Gawker1:GetReference():MoveTo(self.Gawker1Spot) end
-		if self.Gawker2:GetReference() then self.Gawker2:GetReference():MoveTo(self.Gawker2Spot) end
-		if self.Gawker3:GetReference() then self.Gawker3:GetReference():MoveTo(self.Gawker3Spot) end
-		if self.Gawker4:GetReference() then self.Gawker4:GetReference():MoveTo(self.Gawker4Spot) end
+		if world.ReferenceAlias.GetReference(self.Gawker1) then world.ObjectReference.MoveTo(world.ReferenceAlias.GetReference(self.Gawker1), self.Gawker1Spot) end
+		if world.ReferenceAlias.GetReference(self.Gawker2) then world.ObjectReference.MoveTo(world.ReferenceAlias.GetReference(self.Gawker2), self.Gawker2Spot) end
+		if world.ReferenceAlias.GetReference(self.Gawker3) then world.ObjectReference.MoveTo(world.ReferenceAlias.GetReference(self.Gawker3), self.Gawker3Spot) end
+		if world.ReferenceAlias.GetReference(self.Gawker4) then world.ObjectReference.MoveTo(world.ReferenceAlias.GetReference(self.Gawker4), self.Gawker4Spot) end
 
-		self.KodlakHammer:Disable()
+		world.ObjectReference.Disable(self.KodlakHammer)
 
-		local actor = self.Vilkas:GetActorReference()
+		local actor = world.ReferenceAlias.GetReference(self.Vilkas)
 		if actor then
-			actor:AddItem(self.VilkasHelmet, 1)
-			actor:EquipItem(self.VilkasHelmet)
+			world.ObjectReference.AddItem(actor, self.VilkasHelmet, 1)
+			world.Actor.EquipItem(actor, self.VilkasHelmet)
 		end
 	end
 end

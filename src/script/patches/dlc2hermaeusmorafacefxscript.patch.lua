@@ -6,6 +6,7 @@
 -- the same 8 faces on a stage index plus a timer. WaitFor3D itself had no side effect besides the
 -- wait (no field it sets is read), so a direct call to it is a no-op; the real delay is inlined below.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Phase = rt.sequence("Idle", "Disabling", "Polling")
@@ -29,29 +30,29 @@ return function(C)
 				if not face then
 					self.hmFace = idx + 1
 				elseif idx % 2 == 0 then
-					face:SetAnimationVariableFloat("fToggleBlend", 1.0)
+					world.ObjectReference.SetAnimationVariableFloat(face, "fToggleBlend", 1.0)
 					self.hmFace = idx + 1
 				else
-					face:Disable()
+					world.ObjectReference.Disable(face)
 					self.hmPhase = P.Disabling
-					self.hmT = self.hmT + rt.static("Utility", "RandomFloat", 0.2, 0.5)
+					self.hmT = self.hmT + world.Utility.RandomFloat(0.2, 0.5)
 					return
 				end
 			elseif self.hmPhase == P.Disabling then
 				if self.hmT > 0 then return end
-				face:Enable()
+				world.ObjectReference.Enable(face)
 				self.hmPhase = P.Polling
 				self.hmCount = 0
 				self.hmT = 0.0 -- Papyrus checks Is3DLoaded before the first poll wait
 			else -- Polling
 				if self.hmT > 0 then return end
-				if face:Is3DLoaded() or self.hmCount >= self.iMaxCount then
-					face:SetAnimationVariableFloat("fToggleBlend", 1.0)
+				if world.ObjectReference.Is3DLoaded(face) or self.hmCount >= self.iMaxCount then
+					world.ObjectReference.SetAnimationVariableFloat(face, "fToggleBlend", 1.0)
 					self.hmPhase = P.Idle
 					self.hmFace = idx + 1
 				else
 					self.hmCount = self.hmCount + 1
-					self.hmT = self.hmT + rt.static("Utility", "RandomFloat", 0.2, 0.5)
+					self.hmT = self.hmT + world.Utility.RandomFloat(0.2, 0.5)
 					return
 				end
 			end
@@ -73,15 +74,15 @@ return function(C)
 			if not face then
 				self.hmFace = idx + 1
 			elseif idx % 2 == 0 then
-				face:SetAnimationVariableFloat("fToggleBlend", 0.0)
+				world.ObjectReference.SetAnimationVariableFloat(face, "fToggleBlend", 0.0)
 				self.hmFace = idx + 1
 			elseif self.hmPhase == P.Idle then
 				self.hmPhase = P.Disabling -- reused only as "waiting" here
-				self.hmT = self.hmT + rt.static("Utility", "RandomFloat", 0.2, 0.5)
+				self.hmT = self.hmT + world.Utility.RandomFloat(0.2, 0.5)
 				return
 			else
 				if self.hmT > 0 then return end
-				face:SetAnimationVariableFloat("fToggleBlend", 0.0)
+				world.ObjectReference.SetAnimationVariableFloat(face, "fToggleBlend", 0.0)
 				self.hmPhase = P.Idle
 				self.hmFace = idx + 1
 			end

@@ -4,6 +4,7 @@
 -- wedding party into place, Fragment_3 started the FIN quest. Each rest now waits in OnTick, beside
 -- the split Fragment_17 tick, until DialogueFollower leaves "Dismissing".
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -12,35 +13,35 @@ return function(C)
 	local split_tick = C.__fn.ontick
 
 	local function dismiss_love_interest(self, iMessage)
-		local lover = self.Alias_LoveInterest:GetActorRef()
-		if lover and lover:IsInFaction(self.CurrentFollowerFaction) then
-			self.DialogueFollower:DismissFollower(iMessage)
+		local lover = world.ReferenceAlias.GetReference(self.Alias_LoveInterest)
+		if lover and world.Actor.IsInFaction(lover, self.CurrentFollowerFaction) then
+			rt.call(self.DialogueFollower, "DismissFollower", iMessage)
 		end
 	end
 
 	function C:Fragment_0()
-		self.RelationshipMarriage:SetObjectiveDisplayed(20, true, true)
+		world.Quest.SetObjectiveDisplayed(self.RelationshipMarriage, 20, true, true)
 		self.positionsOwed = true
 		dismiss_love_interest(self, 1)
 		self:OnTick()
 	end
 
 	function C:Fragment_3()
-		local lover = self.Alias_LoveInterest:GetActorReference()
-		local player = rt.static("Game", "GetPlayer")
-		rt.static("Game", "AddAchievement", 33)
-		self.RelationshipMarriage:SetStage(100)
+		local lover = world.ReferenceAlias.GetReference(self.Alias_LoveInterest)
+		local player = world.Game.GetPlayer()
+		world.Game.AddAchievement(33)
+		world.Quest.SetCurrentStageID(self.RelationshipMarriage, 100)
 		if lover then
-			lover:RemoveFromFaction(self.RelationshipCourtingFaction)
-			lover:RemoveFromFaction(self.PotentialHireling)
-			lover:SetRelationshipRank(player, 4)
-			lover:AddToFaction(self.PlayerFaction)
-			lover:AddToFaction(self.PlayerMarriedFaction)
+			world.Actor.RemoveFromFaction(lover, self.RelationshipCourtingFaction)
+			world.Actor.RemoveFromFaction(lover, self.PotentialHireling)
+			world.Actor.SetRelationshipRank(lover, player, 4)
+			rt.call(lover, "AddToFaction", self.PlayerFaction)
+			rt.call(lover, "AddToFaction", self.PlayerMarriedFaction)
 		end
-		player:AddToFaction(self.PlayerMarriedFaction)
-		player:AddItem(self.MarriageRingBondsofMatrimony, 1)
-		if lover then lover:AddItem(self.MarriageRingBondsofMatrimony, 1) end
-		rt.cast(self, "RelationshipMarriageWeddingScript"):UnregisterForUpdate()
+		rt.call(player, "AddToFaction", self.PlayerMarriedFaction)
+		world.ObjectReference.AddItem(player, self.MarriageRingBondsofMatrimony, 1)
+		if lover then world.ObjectReference.AddItem(lover, self.MarriageRingBondsofMatrimony, 1) end
+		world.Form.UnregisterForUpdate(rt.cast(self, "RelationshipMarriageWeddingScript"))
 		self.finOwed = true
 		dismiss_love_interest(self, 0)
 		self:OnTick()
@@ -54,28 +55,28 @@ return function(C)
 	local function take_places(self)
 		for _, p in ipairs(places) do
 			local alias = self["Alias_" .. p[1]]
-			local guest = alias:GetActorRef()
-			if guest and not guest:IsInLocation(self.RiftenTempleofMaraLocation) then
-				alias:TryToMoveTo(self[p[2]])
+			local guest = world.ReferenceAlias.GetReference(alias)
+			if guest and not rt.call(guest, "IsInLocation", self.RiftenTempleofMaraLocation) then
+				rt.call(alias, "TryToMoveTo", self[p[2]])
 			end
 		end
-		self.Alias_TemplePriest:TryToEvaluatePackage()
-		self.Alias_Briehl:TryToEvaluatePackage()
-		self.Alias_Dinya:TryToEvaluatePackage()
-		if self:GetStage() < 100 then self.WeddingScene:Start() end
+		rt.call(self.Alias_TemplePriest, "TryToEvaluatePackage")
+		rt.call(self.Alias_Briehl, "TryToEvaluatePackage")
+		rt.call(self.Alias_Dinya, "TryToEvaluatePackage")
+		if world.Quest.GetCurrentStageID(self) < 100 then world.Scene.Start(self.WeddingScene) end
 	end
 
 	local function start_fin(self)
-		local lover = self.Alias_LoveInterest:GetActorRef()
-		self.RelationshipMarriageFIN:SendStoryEvent{ akRef1 = lover }
-		if lover then lover:EvaluatePackage() end
-		self:SetStage(500)
+		local lover = world.ReferenceAlias.GetReference(self.Alias_LoveInterest)
+		world.Keyword.SendStoryEvent(self.RelationshipMarriageFIN, nil, lover)
+		if lover then world.Actor.EvaluatePackage(lover) end
+		world.Quest.SetCurrentStageID(self, 500)
 	end
 
 	function C:OnTick()
 		split_tick(self)
 		if not (self.positionsOwed or self.finOwed) then return end
-		if self.DialogueFollower:GetState() == "Dismissing" then return end
+		if rt.call(self.DialogueFollower, "GetState") == "Dismissing" then return end
 		if self.positionsOwed then
 			self.positionsOwed = false
 			take_places(self)

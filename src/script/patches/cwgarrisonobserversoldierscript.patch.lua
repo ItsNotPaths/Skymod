@@ -2,6 +2,7 @@
 -- OnDeath waited a second at a time until the garrison quest finished its first count, then reported
 -- the death. The wait is now a state entered only then, so a soldier ticks only while it waits.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__fn.ontick = nil
@@ -9,9 +10,9 @@ return function(C)
 
 	-- true once the quest took the death
 	local function report(self)
-		local observers = rt.cast(self:GetOwningQuest(), "cwgarrisonobserverscript")
+		local observers = rt.cast(world.Alias.GetOwningQuest(self), "cwgarrisonobserverscript")
 		if not (observers and observers.DoneSettingInitialCount) then return false end
-		observers:ProcessSoldierDeath(self:GetActorReference())
+		rt.call(observers, "ProcessSoldierDeath", world.ReferenceAlias.GetReference(self))
 		return true
 	end
 

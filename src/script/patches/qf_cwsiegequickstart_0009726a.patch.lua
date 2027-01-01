@@ -6,6 +6,7 @@
 -- QuickStartSiege returned. QuickStartSiege now runs on (CWSiegeQuickStartScript `quick`), so the
 -- clean-up is owed until that run is Idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.companionsHomeOwed = rt.bool(false) -- the player's side keeps the Companions in Whiterun
@@ -18,23 +19,23 @@ return function(C)
 		if not (self.companionsHomeOwed or self.companionsGoneOwed) then return end
 		local q = quick_start(self)
 		if q.quick ~= q.quick.seq.Idle then return end
-		q.C00GiantAttack:SetStage(200)
+		world.Quest.SetCurrentStageID(q.C00GiantAttack, 200)
 		local companions = { q.AelaTheHuntressREF, q.FarkasREF, q.AthisREF, q.RiaREF }
 		if self.companionsHomeOwed then
 			self.companionsHomeOwed = false
-			for _, c in ipairs(companions) do c:MoveToMyEditorLocation() end
+			for _, c in ipairs(companions) do world.ObjectReference.MoveToMyEditorLocation(c) end
 			return
 		end
 		self.companionsGoneOwed = false
-		for _, c in ipairs(companions) do c:Disable() end
-		q.MQ103:Stop()
-		q.C00GiantREF:Disable()
-		q.C00GiantREF:MoveTo(q.RunilREF) -- he would not disable
+		for _, c in ipairs(companions) do world.ObjectReference.Disable(c) end
+		world.Quest.Stop(q.MQ103)
+		world.ObjectReference.Disable(q.C00GiantREF)
+		world.ObjectReference.MoveTo(q.C00GiantREF, q.RunilREF) -- he would not disable
 	end
 
 	local function whiterun(self, attacker, allegiance, owed)
 		self[owed] = true
-		quick_start(self):QuickStartSiege(4, attacker, allegiance, 1, false, false)
+		rt.call(quick_start(self), "QuickStartSiege", 4, attacker, allegiance, 1, false, false)
 		cleanup_tick(self)
 	end
 

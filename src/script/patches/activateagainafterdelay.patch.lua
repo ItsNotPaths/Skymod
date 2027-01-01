@@ -3,6 +3,7 @@
 -- again, pulled (waiting for FullPulledDown), and after 0.5 s re-enabled the blocker. Now the two
 -- events and two timers walk those steps in busy.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Pushing", "Holding", "Pulling", "Blocking")
@@ -13,15 +14,15 @@ return function(C)
 	local Busy = rt.state(C, "busy")
 
 	rt.state(C, "pulledPosition").OnActivate = function(self, triggerRef)
-		local sister = self:GetLinkedRef(self.linkSisterSwitch)
-		if sister and sister:GetState() == "busy" then return end -- the other switch is busy: act busy too
-		self:Activate(self, true)
-		if self.blocker then self.blocker:Disable() end
+		local sister = world.ObjectReference.GetLinkedRef(self, self.linkSisterSwitch)
+		if sister and rt.call(sister, "GetState") == "busy" then return end -- the other switch is busy: act busy too
+		world.ObjectReference.Activate(self, self, true)
+		if self.blocker then world.ObjectReference.Disable(self.blocker) end
 		self:GotoState("busy")
 		self.step = S.Pushing
-		self:RegisterForAnimationEvent(self, "FullPushedUp")
-		self:RegisterForAnimationEvent(self, "FullPulledDown")
-		self:PlayAnimation("FullPush")
+		world.Form.RegisterForAnimationEvent(self, self, "FullPushedUp")
+		world.Form.RegisterForAnimationEvent(self, self, "FullPulledDown")
+		world.ObjectReference.PlayAnimation(self, "FullPush")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
@@ -43,11 +44,11 @@ return function(C)
 		if self.t > 0 then return end
 		if self.step == S.Holding then
 			self.step = S.Pulling
-			self:Activate(self, true)
-			self:PlayAnimation("FullPull")
+			world.ObjectReference.Activate(self, self, true)
+			world.ObjectReference.PlayAnimation(self, "FullPull")
 		elseif self.step == S.Blocking then
 			self.step = S.Idle
-			self.blocker:Enable()
+			world.ObjectReference.Enable(self.blocker)
 			self:GotoState("pulledPosition")
 		end
 	end

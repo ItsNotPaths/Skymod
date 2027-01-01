@@ -4,17 +4,18 @@
 -- (a second animation that sends the same OpenEvent) and whose close brings the endcap back
 -- first. Now `hall` says which animation is playing; the events step it, as in the base patch.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.hall = rt.string("") -- "opening", "endcap", "closing", "default_open", "default_endcap", "default_closed"
 	local Busy = rt.state(C, "busy")
 	rt.params(C, "SetOpen", { { "abOpen", true } })
 
-	local function endcap(self) return self:GetLinkedRef(self.LinkCustom01) end
+	local function endcap(self) return world.ObjectReference.GetLinkedRef(self, self.LinkCustom01) end
 
 	local function collide(self, open)
 		if open ~= self.zInvertCollision then
-			self:DisableLinkChain(self.TwoStateCollisionKeyword)
+			self:DisableLinkChain(self.TwoStateCollisionKeyword, false)
 		else
 			self:EnableLinkChain(self.TwoStateCollisionKeyword)
 		end
@@ -22,8 +23,8 @@ return function(C)
 
 	local function play(self, step, anim, event)
 		self.hall = step
-		self:RegisterForAnimationEvent(self, event)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, event)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	local function settle(self, open)
@@ -55,18 +56,18 @@ return function(C)
 		if abOpen == self.isOpen then return end
 		self.isAnimating = true
 		self:GotoState("busy")
-		local quick = self.bAllowInterrupt or not self:Is3DLoaded()
+		local quick = self.bAllowInterrupt or not world.ObjectReference.Is3DLoaded(self)
 		if abOpen then
 			if quick then
-				self:PlayAnimation(self.openAnim)
+				world.ObjectReference.PlayAnimation(self, self.openAnim)
 				return opened(self)
 			end
 			return play(self, "opening", self.openAnim, self.openEvent)
 		end
 		local cap = endcap(self)
-		if cap then cap:Enable(true) end
+		if cap then world.ObjectReference.Enable(cap, true) end
 		if quick then
-			self:PlayAnimation(self.closeAnim)
+			world.ObjectReference.PlayAnimation(self, self.closeAnim)
 			return settle(self, false)
 		end
 		play(self, "closing", self.closeAnim, self.closeEvent)
@@ -87,14 +88,14 @@ return function(C)
 			opened(self)
 		elseif h == "endcap" and asEventName == self.OpenEvent then
 			local ref = endcap(self)
-			if ref then ref:Disable(true) end
+			if ref then world.ObjectReference.Disable(ref, true) end
 			settle(self, true)
 		elseif h == "closing" and asEventName == self.closeEvent then
 			settle(self, false)
 		elseif h == "default_open" and asEventName == self.openEvent then
 			local cap = endcap(self)
 			if cap then
-				cap:Disable(false)
+				world.ObjectReference.Disable(cap, false)
 				return play(self, "default_endcap", self.fadeoutEndcapAnim, self.OpenEvent)
 			end
 			self.hall = ""
@@ -107,7 +108,7 @@ return function(C)
 		elseif h == "default_closed" and asEventName == self.closeEvent then
 			self.hall = ""
 			local cap = endcap(self)
-			if cap then cap:Enable(false) end
+			if cap then world.ObjectReference.Enable(cap, false) end
 			collide(self, false)
 			self.myState = 1
 		end

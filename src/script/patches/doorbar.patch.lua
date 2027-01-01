@@ -6,6 +6,7 @@
 -- the state it ends in. SetBarPosition(false) in up waited 0.5 s and called itself again until
 -- the door was closed; now `lowerWanted` is that request and OnTick in up retries it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.moving = rt.string("")
@@ -16,29 +17,29 @@ return function(C)
 
 	local function move(self, to)
 		self.lowerWanted = false
-		self.doorScript.busy = true
+		rt.set(self.doorScript, "busy", true)
 		self:GotoState("busy")
-		if to == "up" then self.myNavCutLink:Disable() else self.myNavCutLink:Enable() end
+		if to == "up" then world.ObjectReference.Disable(self.myNavCutLink) else world.ObjectReference.Enable(self.myNavCutLink) end
 		self.moving = to
-		self:RegisterForAnimationEvent(self, "done")
-		self:PlayAnimation(to)
+		world.Form.RegisterForAnimationEvent(self, self, "done")
+		world.ObjectReference.PlayAnimation(self, to)
 	end
 
 	function Down:OnActivate(actronaut) move(self, "up") end
 
 	function Up:OnActivate(actronaut)
-		if self.myLink:GetOpenState() ~= 3 then return end -- can't drop a bar while the door is open
+		if world.ObjectReference.GetOpenState(self.myLink) ~= 3 then return end -- can't drop a bar while the door is open
 		move(self, "down")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self or asEventName ~= "done" or self.moving == "" then return end
 		local barred = self.moving == "down"
-		self.doorScript.barred = barred
-		self.myLink:BlockActivation(barred)
+		rt.set(self.doorScript, "barred", barred)
+		world.ObjectReference.BlockActivation(self.myLink, barred)
 		self:GotoState(self.moving)
 		self.moving = ""
-		self.doorScript.busy = false
+		rt.set(self.doorScript, "busy", false)
 	end
 
 	function Down:SetBarPosition(setBarUp)
@@ -54,9 +55,9 @@ return function(C)
 
 	function Up:OnTick()
 		if not self.lowerWanted or self.retry > 0 then return end
-		local open = self.myLink:GetOpenState()
+		local open = world.ObjectReference.GetOpenState(self.myLink)
 		if open == 1 then
-			self.myLink:Activate(self)
+			world.ObjectReference.Activate(self.myLink, self)
 			self.retry = 0.5
 		elseif open == 2 or open == 4 then
 			self.retry = 0.5

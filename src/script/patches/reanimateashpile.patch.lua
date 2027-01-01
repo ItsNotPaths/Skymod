@@ -5,6 +5,7 @@
 -- after that; its callers then set AshPileCreated. Now AshPileCreated is set when the burn
 -- starts, and OnTick in Burning walks the two steps.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Burning", "Ending")
@@ -16,9 +17,9 @@ return function(C)
 
 	function C:TurnToAsh()
 		local v = self.victim
-		v:SetCriticalStage(v.CritStage_DisintegrateStart)
-		if self.MagicEffectShader then self.MagicEffectShader:Play(v, self.ShaderDuration) end
-		if self.bSetAlphaToZeroEarly then v:SetAlpha(0.0, true) end
+		world.Actor.SetCriticalStage(v, rt.get(v, "CritStage_DisintegrateStart"))
+		if self.MagicEffectShader then world.EffectShader.Play(self.MagicEffectShader, v, self.ShaderDuration) end
+		if self.bSetAlphaToZeroEarly then world.Actor.SetAlpha(v, 0.0, true) end
 		self.step = S.Burning
 		self.step_t = self.fDelay
 		self:GotoState("Burning")
@@ -37,14 +38,14 @@ return function(C)
 		if self.step_t > 0 then return end
 		local v = self.victim
 		if self.step == S.Burning then
-			v:AttachAshPile(self.AshPileObject)
+			world.Actor.AttachAshPile(v, self.AshPileObject)
 			self.step = S.Ending
 			self.step_t = self.step_t + self.fDelayEnd
 		else
 			self.step = S.Idle
-			if self.MagicEffectShader then self.MagicEffectShader:Stop(v) end
-			if self.bSetAlphaZero then v:SetAlpha(0.0, true) end
-			v:SetCriticalStage(v.CritStage_DisintegrateEnd)
+			if self.MagicEffectShader then world.EffectShader.Stop(self.MagicEffectShader, v) end
+			if self.bSetAlphaZero then world.Actor.SetAlpha(v, 0.0, true) end
+			world.Actor.SetCriticalStage(v, rt.get(v, "CritStage_DisintegrateEnd"))
 			self:GotoState("")
 		end
 	end

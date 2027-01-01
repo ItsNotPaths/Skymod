@@ -3,6 +3,7 @@
 -- side's flame and, with both sides out, opened the door. Now the event and a timer walk it in a
 -- Busy state.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Pushing", "Sounding")
@@ -16,8 +17,8 @@ return function(C)
 		if not self.doOnce then return end
 		self:GotoState("Busy")
 		self.step = S.Pushing
-		self:RegisterForAnimationEvent(self, "FullPushedUp")
-		self:PlayAnimation("FullPush")
+		world.Form.RegisterForAnimationEvent(self, self, "FullPushedUp")
+		world.ObjectReference.PlayAnimation(self, "FullPush")
 	end
 
 	function Busy:OnActivate(trigRef) end -- a run happens once
@@ -32,7 +33,7 @@ return function(C)
 		if self.step ~= S.Pushing or akSource ~= self or asEventName ~= "FullPushedUp" then return end
 		local side = self.leftLever and "left" or self.rightLever and "right"
 		if not side then return finish(self) end
-		self[side .. "Sound"]:Enable()
+		world.ObjectReference.Enable(self[side .. "Sound"])
 		self.step = S.Sounding
 		self.t = 0.4
 	end
@@ -41,11 +42,11 @@ return function(C)
 		if self.step ~= S.Sounding or self.t > 0 then return end
 		local mine, other = "Left", "Right"
 		if not self.leftLever then mine, other = "Right", "Left" end
-		self[string.lower(mine) .. "Flame"]:Disable()
-		self["brightLight" .. mine]:Disable()
-		if not self[string.lower(other) .. "Sound"]:IsDisabled() then
-			if self.brightLightBack then self.brightLightBack:Disable() end
-			if self.puzzDoor then self.puzzDoor:Activate(self.doorMarker) end
+		world.ObjectReference.Disable(self[string.lower(mine) .. "Flame"])
+		world.ObjectReference.Disable(self["brightLight" .. mine])
+		if not world.ObjectReference.IsDisabled(self[string.lower(other) .. "Sound"]) then
+			if self.brightLightBack then world.ObjectReference.Disable(self.brightLightBack) end
+			if self.puzzDoor then world.ObjectReference.Activate(self.puzzDoor, self.doorMarker) end
 		end
 		finish(self)
 	end

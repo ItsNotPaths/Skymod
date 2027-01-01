@@ -3,8 +3,9 @@
 -- fTotalTime). A sequence stage plus one timer now walks them in OnTick. The class already ticks
 -- for another mechanical split; call it first.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(self, msg) rt.static("Debug", "Trace", tostring(self) .. " " .. msg) end
+local function trace(self, msg) world.Debug.Trace(tostring(self) .. " " .. msg) end
 
 return function(C)
 	-- each stage names the step that runs when speechWait runs out; Idle is the fact callers read
@@ -14,7 +15,7 @@ return function(C)
 	C.__vars.speechTime = rt.float(2.0) -- fTotalTime, carried across the waits
 	rt.params(C, "GreybeardSpeakingEffect", { { "fTotalTime", 2.0 } })
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	function C:GreybeardSpeakingEffect(fTotalTime)
 		if self.speech ~= C.Speech.Idle then
@@ -23,12 +24,12 @@ return function(C)
 		end
 		self.speech, self.speechWait, self.speechTime = C.Speech.Dust2, 0.4 * fTotalTime, fTotalTime
 		trace(self, "GreybeardSpeakingEffect(" .. fTotalTime .. ")")
-		self.AMBRumbleShakeGreybeards:Play(player())
-		self.GreybeardOutroIMOD:Apply(1.0)
-		self.OutroDust1:Activate(player(), false)
-		self.OutroTrigger:KnockAreaEffect(0.25, 250.0)
-		rt.static("Game", "ShakeController", 0.5, 0.5, fTotalTime)
-		rt.static("Game", "ShakeCamera", { afStrength = 0.1 * fTotalTime })
+		world.Sound.Play(self.AMBRumbleShakeGreybeards, player())
+		world.ImageSpaceModifier.Apply(self.GreybeardOutroIMOD, 1.0)
+		world.ObjectReference.Activate(self.OutroDust1, player(), false)
+		world.ObjectReference.KnockAreaEffect(self.OutroTrigger, 0.25, 250.0)
+		world.Game.ShakeController(0.5, 0.5, fTotalTime)
+		world.Game.ShakeCamera(nil, 0.1 * fTotalTime)
 	end
 
 	local split_tick = C.__fn.ontick
@@ -38,19 +39,19 @@ return function(C)
 		local S, step, t = C.Speech, self.speech, self.speechTime
 		if step == S.Dust2 then
 			self.speech, self.speechWait = S.Dust3, 0.2 * t
-			self.OutroDust2:Activate(player(), false)
+			world.ObjectReference.Activate(self.OutroDust2, player(), false)
 		elseif step == S.Dust3 then
 			self.speech, self.speechWait = S.Dust4, 0.1 * t
-			self.OutroDust3:Activate(player(), false)
+			world.ObjectReference.Activate(self.OutroDust3, player(), false)
 		elseif step == S.Dust4 then
 			self.speech, self.speechWait = S.Settle, 0.3 * t
-			self.OutroTrigger:KnockAreaEffect(0.2, 250.0)
-			self.OutroDust4:Activate(player(), false)
+			world.ObjectReference.KnockAreaEffect(self.OutroTrigger, 0.2, 250.0)
+			world.ObjectReference.Activate(self.OutroDust4, player(), false)
 		else
 			self.speech = S.Idle
-			self.OutroTrigger:KnockAreaEffect(0.2, 250.0)
-			rt.static("Game", "ShakeCamera", { afStrength = 0.01 * t })
-			self.OutroDust1:Activate(player(), false)
+			world.ObjectReference.KnockAreaEffect(self.OutroTrigger, 0.2, 250.0)
+			world.Game.ShakeCamera(nil, 0.01 * t)
+			world.ObjectReference.Activate(self.OutroDust1, player(), false)
 		end
 		trace(self, "GreybeardSpeakingEffect step " .. tostring(step))
 	end

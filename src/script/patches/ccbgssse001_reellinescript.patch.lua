@@ -3,15 +3,16 @@
 -- calls now return at once, so the activator stays Busy until the system's `cast` and `handling`
 -- runs are Idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
 	local Waiting, Busy = rt.state(C, "Waiting"), rt.state(C, "Busy")
 
 	function Waiting:OnActivate(akActivatorRef)
-		if akActivatorRef ~= rt.static("Game", "GetPlayer") then return end -- Busy and back at once in Papyrus
+		if akActivatorRef ~= world.Game.GetPlayer() then return end -- Busy and back at once in Papyrus
 		self:GotoState("Busy")
-		self.FishingSystem:OnFishingTriggerActivated()
+		rt.call(self.FishingSystem, "OnFishingTriggerActivated")
 		self:OnTick()
 	end
 

@@ -4,6 +4,7 @@
 -- the checks, and the events end the turns. TrapBase's trigger states change during a run, so
 -- OnTick is on the class.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Run = rt.sequence("Idle", "Windup", "Attacking", "Holding", "Resetting")
@@ -16,15 +17,15 @@ return function(C)
 
 	local pass
 	local function finish(self)
-		hit(self):GotoState("CannotHit")
+		rt.call(hit(self), "GotoState", "CannotHit")
 		if not self.isLoaded then
 			self.run = R.Idle -- isFiring stays set: OnCellAttach fires again
 			return
 		end
 		self.isFiring = false
 		self.run = R.Resetting
-		self:RegisterForAnimationEvent(self, "Trans02")
-		self:PlayAnimation("Reset01")
+		world.Form.RegisterForAnimationEvent(self, self, "Trans02")
+		world.ObjectReference.PlayAnimation(self, "Reset01")
 	end
 
 	local function end_pass(self)
@@ -44,15 +45,15 @@ return function(C)
 		end
 		self.hasPlayedAttackAnimOnce = true
 		self.run = R.Attacking
-		self:RegisterForAnimationEvent(self, "Trans01")
-		self:PlayAnimation("Trigger01")
+		world.Form.RegisterForAnimationEvent(self, self, "Trans01")
+		world.ObjectReference.PlayAnimation(self, "Trigger01")
 	end
 
 	function C:fireTrap()
 		if self.run ~= R.Idle then return end -- a run happens once
 		self.isFiring = true
-		hit(self):GotoState("CanHitLocal")
-		if self.WindupSound then self.WindupSound:Play(self) end
+		rt.call(hit(self), "GotoState", "CanHitLocal")
+		if self.WindupSound then world.Sound.Play(self.WindupSound, self) end
 		self.hasPlayedAttackAnimOnce = false
 		self.run = R.Windup
 		self.t = self.initialDelay

@@ -3,6 +3,7 @@
 -- openEvent; the door always ended open and done. A call while busy therefore changes nothing:
 -- the run under way already ends open. Now the event ends the opening.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Busy = rt.state(C, "busy")
@@ -18,8 +19,8 @@ return function(C)
 		self.isAnimating = true
 		if self.isOpen then return opened(self) end
 		self:GotoState("busy")
-		self:RegisterForAnimationEvent(self, self.openEvent)
-		self:PlayAnimation(self.openAnim)
+		world.Form.RegisterForAnimationEvent(self, self, self.openEvent)
+		world.ObjectReference.PlayAnimation(self, self.openAnim)
 	end
 	rt.params(C, "SetOpen", { { "abOpen", true } })
 

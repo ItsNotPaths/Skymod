@@ -2,25 +2,26 @@
 -- Sleeping in a jail bed read the pick from Show(jailTime) at once. The event now asks; OnTick
 -- reads the answer and serves the time.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.asking = rt.bool(false)
 
-	local function player() return rt.static("Game", "GetPlayer") end
+	local function player() return world.Game.GetPlayer() end
 
 	function C:OnActivate(akActivateRef)
 		if akActivateRef ~= player() then return end
 		self.JailTime = 10
 		self.asking = true
-		self.JailBedMsg:Show(self.JailTime)
+		world.Message.Show(self.JailBedMsg, self.JailTime)
 	end
 
 	function C:OnTick()
 		if not self.asking then return end
-		local choice = self.JailBedMsg:Answer()
-		if choice < 0 then return self.JailBedMsg:Show(self.JailTime) end
+		local choice = world.Message.Answer(self.JailBedMsg)
+		if choice < 0 then return world.Message.Show(self.JailBedMsg, self.JailTime) end
 		self.asking = false
 		if choice ~= 0 then return end
-		rt.static("Game", "ServeTime")
+		world.Game.ServeTime()
 	end
 end

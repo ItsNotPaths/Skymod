@@ -5,6 +5,7 @@
 -- Every other caller of removeMyHazard already calls it last (nothing follows), so they are
 -- unchanged: they call the same name, which this patch now makes start-and-return.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Remove = rt.sequence("Idle", "Waiting")
 local Attach = rt.sequence("Idle", "AwaitRemove")
@@ -21,8 +22,8 @@ local remove_steps = {
     [Remove.Waiting] = function(self)
         local ref = self.removeTarget
         if ref then
-            ref:Disable(false)
-            ref:Delete()
+            world.ObjectReference.Disable(ref, false)
+            world.ObjectReference.Delete(ref)
         end
         return Remove.Idle
     end,
@@ -31,7 +32,7 @@ local remove_steps = {
 local function finish_attach(self)
     if self.objectsInTrigger == 0 then
         self:GotoState("Inactive")
-        self:PlayAnimation("Up")
+        world.ObjectReference.PlayAnimation(self, "Up")
     else
         self:GotoState("Active")
     end
@@ -59,7 +60,7 @@ return function(C)
 
     function C:OnCellAttach()
         if self.attachStage ~= Attach.Idle then return end -- a run happens once
-        self.objectsInTrigger = self:GetTriggerObjectCount()
+        self.objectsInTrigger = world.ObjectReference.GetTriggerObjectCount(self)
         if not self.weaponResolved then self:ResolveLeveledHazard() end
         if self.myHazardRef then
             self:removeMyHazard()

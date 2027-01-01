@@ -6,12 +6,13 @@
 -- where RITUAL means "wait for the ritual-light fact, not a clock". The class already ticks (S6
 -- split, for ondying.t); we call that first.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Ritual = rt.sequence("Idle", "Waiting")
 local RITUAL = "ritual" -- sentinel: this step waits on the ritual-light fact, not bpT
 
 local function alert(self)
-	if self.player then self.player:CreateDetectionEvent(self.player, 75) end
+	if self.player then world.ObjectReference.CreateDetectionEvent(self.player, self.player, 75) end
 end
 
 local phase_steps = {
@@ -20,31 +21,31 @@ local phase_steps = {
 		{ 0.0, function(self) self:EnableRitualLights(self.dlc2dungyldenhulritual01, 0.2) end },
 		{ RITUAL, function() end },
 		{ 1.0, function(self)
-			self:SetAV("Variable07", 1); self:EvaluatePackage()
-			self:MoveTo(self.dlc2dungyldenhulhaknirspawn01, 0.0, 0.0, 0.0, true)
-			self.dlc2dungyldenhulhaknirspawn01:PlaceAtMe(self.summonvalortargetfxactivator, 1, false, false)
+			world.Actor.SetActorValue(self, "Variable07", 1); world.Actor.EvaluatePackage(self)
+			world.ObjectReference.MoveTo(self, self.dlc2dungyldenhulhaknirspawn01, 0.0, 0.0, 0.0, true)
+			world.ObjectReference.PlaceAtMe(self.dlc2dungyldenhulhaknirspawn01, self.summonvalortargetfxactivator, 1, false, false)
 		end },
 		{ 1.0, function(self)
-			self:MoveTo(self.dlc2dungyldenhulhaknirspawn01, 0.0, 0.0, 0.0, true)
-			self:EnableNoWait(true)
+			world.ObjectReference.MoveTo(self, self.dlc2dungyldenhulhaknirspawn01, 0.0, 0.0, 0.0, true)
+			world.ObjectReference.EnableNoWait(self, true)
 		end },
 		{ 1.0, function(self)
-			self:SetAV("Variable07", 0); self:EvaluatePackage()
-			self:StartCombat(self.player)
+			world.Actor.SetActorValue(self, "Variable07", 0); world.Actor.EvaluatePackage(self)
+			world.Actor.StartCombat(self, self.player)
 			alert(self)
 		end },
 	},
 	[2] = { -- newPhase 1
 		{ 0.0, function(self)
-			self:SetGhost(true); self:DispelAllSpells()
-			self:SetAV("Variable07", 1); self:EvaluatePackage()
-			self:PlaceAtMe(self.summonvalortargetfxactivator, 1, false, false)
+			world.Actor.SetGhost(self, true); world.Actor.DispelAllSpells(self)
+			world.Actor.SetActorValue(self, "Variable07", 1); world.Actor.EvaluatePackage(self)
+			world.ObjectReference.PlaceAtMe(self, self.summonvalortargetfxactivator, 1, false, false)
 		end },
 		{ 1.0, function(self)
-			self:SetAlpha(0, true)
-			self:MoveTo(self.dlc2dungyldenhulhaknirsafety, 0.0, 0.0, 0.0, true)
+			world.Actor.SetAlpha(self, 0, true)
+			world.ObjectReference.MoveTo(self, self.dlc2dungyldenhulhaknirsafety, 0.0, 0.0, 0.0, true)
 		end },
-		{ 1.0, function(self) self.dlc2dungyldenhulbattlemanager01:Activate(self, false) end },
+		{ 1.0, function(self) world.ObjectReference.Activate(self.dlc2dungyldenhulbattlemanager01, self, false) end },
 		{ 1.0, alert },
 	},
 	[3] = { -- newPhase 2
@@ -52,48 +53,48 @@ local phase_steps = {
 		{ RITUAL, function() end },
 		{ 0.0, function(self) self:EnableRitualLights(self.dlc2dungyldenhulritual03, 0.1) end },
 		{ RITUAL, function(self)
-			self:SetGhost(false)
-			if self:GetAVPercentage("Health") < 0.5 then
-				local h = self:GetAV("Health")
-				self:RestoreAV("Health", h / 2 - (h * self:GetAVPercentage("Health")) / 2)
+			world.Actor.SetGhost(self, false)
+			if world.Actor.GetActorValuePercentage(self, "Health") < 0.5 then
+				local h = world.Actor.GetActorValue(self, "Health")
+				world.Actor.RestoreActorValue(self, "Health", h / 2 - (h * world.Actor.GetActorValuePercentage(self, "Health")) / 2)
 			end
-			self:MoveTo(self.dlc2dungyldenhulhaknirspawn04, 0.0, 0.0, 0.0, true)
-			self:PlaceAtMe(self.summonvalortargetfxactivator, 1, false, false)
+			world.ObjectReference.MoveTo(self, self.dlc2dungyldenhulhaknirspawn04, 0.0, 0.0, 0.0, true)
+			world.ObjectReference.PlaceAtMe(self, self.summonvalortargetfxactivator, 1, false, false)
 		end },
 		{ 1.0, function(self)
-			self.dlc2dungyldenhulbattlemanager02:Activate(self, false)
-			self:SetAlpha(0.33, true)
+			world.ObjectReference.Activate(self.dlc2dungyldenhulbattlemanager02, self, false)
+			world.Actor.SetAlpha(self, 0.33, true)
 		end },
 		{ 1.0, function(self)
-			self:SetAV("Variable07", 0); self:EvaluatePackage()
-			self:StartCombat(self.player)
+			world.Actor.SetActorValue(self, "Variable07", 0); world.Actor.EvaluatePackage(self)
+			world.Actor.StartCombat(self, self.player)
 			alert(self)
 		end },
 	},
 	[4] = { -- newPhase 3, no wait at all
 		{ 0.0, function(self)
-			self:SetGhost(true); self:DispelAllSpells()
-			self:SetAV("Variable07", 1); self:EvaluatePackage()
-			self:PlaceAtMe(self.summonvalortargetfxactivator, 1, false, false)
-			self:SetAlpha(0, true)
-			self:MoveTo(self.dlc2dungyldenhulhaknirsafety, 0.0, 0.0, 0.0, true)
+			world.Actor.SetGhost(self, true); world.Actor.DispelAllSpells(self)
+			world.Actor.SetActorValue(self, "Variable07", 1); world.Actor.EvaluatePackage(self)
+			world.ObjectReference.PlaceAtMe(self, self.summonvalortargetfxactivator, 1, false, false)
+			world.Actor.SetAlpha(self, 0, true)
+			world.ObjectReference.MoveTo(self, self.dlc2dungyldenhulhaknirsafety, 0.0, 0.0, 0.0, true)
 		end },
 	},
 	[5] = { -- newPhase 4
-		{ 2.0, function(self) self.dlc2dungyldenhulbattlemanager03:Activate(self, false) end },
+		{ 2.0, function(self) world.ObjectReference.Activate(self.dlc2dungyldenhulbattlemanager03, self, false) end },
 		{ 1.0, alert },
 	},
 	[6] = { -- newPhase 5
 		{ 2.0, function(self)
-			self:SetGhost(false)
-			self:MoveTo(self.dlc2dungyldenhulhaknirspawn01, 0.0, 0.0, 0.0, true)
-			self:PlaceAtMe(self.summonvalortargetfxactivator, 1, false, false)
+			world.Actor.SetGhost(self, false)
+			world.ObjectReference.MoveTo(self, self.dlc2dungyldenhulhaknirspawn01, 0.0, 0.0, 0.0, true)
+			world.ObjectReference.PlaceAtMe(self, self.summonvalortargetfxactivator, 1, false, false)
 		end },
-		{ 1.0, function(self) self:SetAlpha(0.33, true) end },
+		{ 1.0, function(self) world.Actor.SetAlpha(self, 0.33, true) end },
 		{ 1.0, function(self)
-			self:SetAV("Variable07", 0); self:EvaluatePackage()
-			self.dlc2dunhaknirbuff:Cast(self, self)
-			self:StartCombat(self.player)
+			world.Actor.SetActorValue(self, "Variable07", 0); world.Actor.EvaluatePackage(self)
+			world.Spell.Cast(self.dlc2dunhaknirbuff, self, self)
+			world.Actor.StartCombat(self, self.player)
 			alert(self)
 		end },
 	},
@@ -115,7 +116,7 @@ local function tick_battle(self)
 		self.bpIdx = self.bpIdx + 1
 	end
 	self.phase = self.bpPhase
-	self:RegisterForSingleUpdate(1)
+	world.Form.RegisterForSingleUpdate(self, 1)
 	self.bpRunning = false
 end
 
@@ -132,8 +133,8 @@ return function(C)
 
 	function C:EnableRitualLights(RitualLight, delay)
 		if self.ritual ~= Ritual.Idle then return end -- a run happens once
-		self.magflamesimpact:Play(RitualLight)
-		RitualLight:EnableNoWait(true)
+		world.Sound.Play(self.magflamesimpact, RitualLight)
+		world.ObjectReference.EnableNoWait(RitualLight, true)
 		self.ritual, self.ritualLink, self.ritualDelay, self.ritualT = Ritual.Waiting, RitualLight, delay, delay
 	end
 
@@ -148,7 +149,7 @@ return function(C)
 		split_tick(self)
 		if self.ritual == Ritual.Waiting and self.ritualT <= 0 then
 			local link = self.ritualLink
-			local nxt = link:GetLinkedRef()
+			local nxt = world.ObjectReference.GetLinkedRef(link)
 			self.ritual = Ritual.Idle
 			if nxt then self:EnableRitualLights(nxt, self.ritualDelay) end
 		end

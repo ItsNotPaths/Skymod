@@ -2,6 +2,7 @@
 -- The finale faded the bard out (0.1 s) and then turned off the mist and the beam. Now OnTick in
 -- Fading waits for the ghost's fade before the two activations.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.ghost = rt.form("dunDeadMensBardGhostScript")
@@ -10,18 +11,18 @@ return function(C)
 
 	function C:Fragment_4()
 		if self:GetState() == "Fading" then return end
-		self.ghost = self.Bard:GetActorRef()
-		if self.ghost then self.ghost:FadeOut() end
+		self.ghost = world.ReferenceAlias.GetReference(self.Bard)
+		if self.ghost then rt.call(self.ghost, "FadeOut") end
 		self:GotoState("Fading")
 	end
 
 	function Fading:OnTick()
-		if self.ghost and self.ghost.fading ~= nil then return end
+		if self.ghost and rt.cast(self.ghost, "dunDeadMensBardGhostScript").fading ~= nil then return end
 		self:GotoState("")
-		local player = rt.static("Game", "GetPlayer")
-		local ref = self.BardScene10MistOffMarker:GetReference()
-		if ref then ref:Activate(player) end
-		ref = self.BardScene10BeamOffMarker:GetReference()
-		if ref then ref:Activate(player) end
+		local player = world.Game.GetPlayer()
+		local ref = world.ReferenceAlias.GetReference(self.BardScene10MistOffMarker)
+		if ref then world.ObjectReference.Activate(ref, player) end
+		ref = world.ReferenceAlias.GetReference(self.BardScene10BeamOffMarker)
+		if ref then world.ObjectReference.Activate(ref, player) end
 	end
 end

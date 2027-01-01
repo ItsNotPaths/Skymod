@@ -8,6 +8,7 @@
 -- the list is an index, not a stored plan. Commented-out per-alias delays in the source are
 -- dropped as in the original (they never ran).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local split_tick = C.__fn.ontick
@@ -29,12 +30,12 @@ return function(C)
 
 	function C:ansilvundSummonEffect(myAlias)
 		if self.summonBusy then return end -- a run happens once
-		local aliasRef = myAlias:GetReference()
+		local aliasRef = world.ReferenceAlias.GetReference(myAlias)
 		if aliasRef then
-			local from = aliasRef:GetLinkedRef()
-			self.trailfx:Play(aliasRef, self.fdelay, from)
-			self.trailfx02:Play(from, self.fdelay, aliasRef)
-			self.summonsound:Play(aliasRef)
+			local from = world.ObjectReference.GetLinkedRef(aliasRef)
+			world.VisualEffect.Play(self.trailfx, aliasRef, self.fdelay, from)
+			world.VisualEffect.Play(self.trailfx02, from, self.fdelay, aliasRef)
+			world.Sound.Play(self.summonsound, aliasRef)
 		end
 		self.summonBusy = true
 		self.summonAlias = myAlias
@@ -44,9 +45,9 @@ return function(C)
 	local function start_fragment(self, n)
 		if self.frag ~= 0 or self.summonBusy then return end -- a run happens once
 		local f = FRAGS[n]
-		if self.dunansilvundsummonismd then self.dunansilvundsummonismd:ApplyCrossFade(1.5) end
-		rt.static("Game", "ShakeCamera", nil, f.shake, 0.0)
-		rt.static("Game", "ShakeController", self[f.l], self[f.r], self[f.dur])
+		if self.dunansilvundsummonismd then world.ImageSpaceModifier.ApplyCrossFade(self.dunansilvundsummonismd, 1.5) end
+		world.Game.ShakeCamera(nil, f.shake, 0.0)
+		world.Game.ShakeController(self[f.l], self[f.r], self[f.dur])
 		self.frag = n
 		self.fragIdx = 0
 		self:ansilvundSummonEffect(self[f.aliases[1]])
@@ -60,8 +61,8 @@ return function(C)
 		split_tick(self)
 		if self.summonBusy and self.summonT <= 0 then
 			self.summonBusy = false
-			local aliasRef = self.summonAlias:GetReference()
-			if aliasRef then aliasRef:Activate(aliasRef) end
+			local aliasRef = world.ReferenceAlias.GetReference(self.summonAlias)
+			if aliasRef then world.ObjectReference.Activate(aliasRef, aliasRef) end
 			if self.frag ~= 0 then
 				local f = FRAGS[self.frag]
 				self.fragIdx = self.fragIdx + 1
@@ -75,7 +76,7 @@ return function(C)
 		end
 		if self.frag ~= 0 and not self.summonBusy and self.summonT <= 0
 			and self.fragIdx >= #FRAGS[self.frag].aliases then
-			rt.static("ImageSpaceModifier", "RemoveCrossFade", 1.5)
+			world.ImageSpaceModifier.RemoveCrossFade(1.5)
 			self.frag = 0
 			self.fragIdx = 0
 		end

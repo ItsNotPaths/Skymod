@@ -7,6 +7,7 @@
 -- OnTick from dunFolgunthurBossBattle (the S6 split's timer, RunUpdate's cadence, the two bursts);
 -- call it first, then drain both of this class's own stages.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.BeginStage = rt.sequence("Idle", "Ghost", "Summon")
@@ -16,37 +17,37 @@ return function(C)
 
 	local beginSteps = {}
 	beginSteps[Begin.Ghost] = function(self)
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:Disable(false)
-			actor:MoveTo(self.mikrulstartpoint)
-			actor:PlaceAtMe(self.summonfx)
+			world.ObjectReference.Disable(actor, false)
+			world.ObjectReference.MoveTo(actor, self.mikrulstartpoint)
+			world.ObjectReference.PlaceAtMe(actor, self.summonfx)
 		end
 		self.beginT = self.beginT + 1.0
 		return Begin.Summon
 	end
 	beginSteps[Begin.Summon] = function(self)
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:SetAV("Variable06", 0.0)
-			actor:Enable(true)
-			actor:Activate(rt.static("Game", "GetPlayer"))
-			actor:SetGhost(false)
+			world.Actor.SetActorValue(actor, "Variable06", 0.0)
+			world.ObjectReference.Enable(actor, true)
+			world.ObjectReference.Activate(actor, world.Game.GetPlayer())
+			world.Actor.SetGhost(actor, false)
 		end
 		rt.parent(self, "dunReachwaterRockMikrulBossBattle", "OnLoad")
 		self.isactive = true
-		self:RegisterForSingleUpdate(1.0)
+		world.Alias.RegisterForSingleUpdate(self, 1.0)
 		return Begin.Idle
 	end
 
 	function C:BeginMikrulBattle()
 		if self.beginStage ~= Begin.Idle then return end -- a second start during a run is dropped
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:SetAV("Variable06", 1.0)
-			actor:EvaluatePackage()
-			actor:SetGhost(true)
-			actor:PlaceAtMe(self.banishfx)
+			world.Actor.SetActorValue(actor, "Variable06", 1.0)
+			world.Actor.EvaluatePackage(actor)
+			world.Actor.SetGhost(actor, true)
+			world.ObjectReference.PlaceAtMe(actor, self.banishfx)
 		end
 		self.beginStage = Begin.Ghost
 		self.beginT = 0.5
@@ -63,38 +64,38 @@ return function(C)
 			self.endT = 0.0 -- still activating/killing the enemies; hold, don't drift
 			return nil
 		end
-		self.ally1alias:TryToKill()
-		self.ally2alias:TryToKill()
-		self.ally3alias:TryToKill()
-		local actor = self:GetActorRef()
-		if actor then actor:PlaceAtMe(self.summonfx) end
+		rt.call(self.ally1alias, "TryToKill")
+		rt.call(self.ally2alias, "TryToKill")
+		rt.call(self.ally3alias, "TryToKill")
+		local actor = world.ReferenceAlias.GetReference(self)
+		if actor then world.ObjectReference.PlaceAtMe(actor, self.summonfx) end
 		self.endT = self.endT + 1.0
 		return End.Finish
 	end
 	endSteps[End.Finish] = function(self)
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:Enable(true)
-			actor:SetAlpha(0.33, false)
-			actor:GetActorBase():SetEssential(true)
-			actor:SetNoBleedoutRecovery(true)
-			actor:DamageAV("Health", 10000.0)
+			world.ObjectReference.Enable(actor, true)
+			world.Actor.SetAlpha(actor, 0.33, false)
+			world.ActorBase.SetEssential(world.Actor.GetActorBase(actor), true)
+			world.Actor.SetNoBleedoutRecovery(actor, true)
+			world.Actor.DamageActorValue(actor, "Health", 10000.0)
 		end
-		self.dungauldursonqst:SetStage(119)
+		world.Quest.SetCurrentStageID(self.dungauldursonqst, 119)
 		return "done"
 	end
 
 	function C:EndMikrulBattle()
 		if self.endStage ~= End.Idle then return end -- a second start during a run is dropped
 		self.isactive = false
-		local actor = self:GetActorRef()
+		local actor = world.ReferenceAlias.GetReference(self)
 		if actor then
-			actor:SetGhost(true)
-			actor:PlaceAtMe(self.banishfx)
-			actor:Disable(false)
-			actor:Resurrect()
-			actor:SetAV("Health", 10.0)
-			actor:MoveTo(actor:GetLinkedRef(self.linkcustom02))
+			world.Actor.SetGhost(actor, true)
+			world.ObjectReference.PlaceAtMe(actor, self.banishfx)
+			world.ObjectReference.Disable(actor, false)
+			world.Actor.Resurrect(actor)
+			world.Actor.SetActorValue(actor, "Health", 10.0)
+			world.ObjectReference.MoveTo(actor, world.ObjectReference.GetLinkedRef(actor, self.linkcustom02))
 		end
 		self.breakloop = true
 		self:ActivateAndKillAllEnemies()

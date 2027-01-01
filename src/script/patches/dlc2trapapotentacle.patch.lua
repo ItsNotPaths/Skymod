@@ -4,6 +4,7 @@
 -- The loop runs once unless a trigger resets the limiter. Now `fire` is the step, the windup a
 -- timer, the events the rest. A cell detach ends the run, as the unloaded wait did.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Fire = rt.sequence("Idle", "Windup", "Loop", "Start", "Stop", "Done")
@@ -17,7 +18,7 @@ return function(C)
 		if self.fire ~= S.Idle then return end
 		self:ResolveLeveledDamage()
 		self.isFiring = true
-		if self.WindupSound then self.WindupSound:Play(self) end
+		if self.WindupSound then world.Sound.Play(self.WindupSound, self) end
 		self.fire = S.Windup
 		self.fire_t = self.initialDelay
 	end
@@ -31,10 +32,10 @@ return function(C)
 		if self.fire ~= S.Loop then return end
 		if not self.finishedPlaying and self.isLoaded then
 			self.fire = S.Start
-			self:RegisterForAnimationEvent(self, self.startDamage)
-			self:RegisterForAnimationEvent(self, self.stopDamage)
-			self:RegisterForAnimationEvent(self, "done")
-			self:PlayAnimation("Trigger01")
+			world.Form.RegisterForAnimationEvent(self, self, self.startDamage)
+			world.Form.RegisterForAnimationEvent(self, self, self.stopDamage)
+			world.Form.RegisterForAnimationEvent(self, self, "done")
+			world.ObjectReference.PlayAnimation(self, "Trigger01")
 			return
 		end
 		self.fire = S.Idle
@@ -47,11 +48,11 @@ return function(C)
 	function C:OnAnimationEvent(akSource, asEventName)
 		if akSource ~= self then return end
 		if self.fire == S.Start and asEventName == self.startDamage then
-			if self.hitBase then self.hitBase:GotoState("CanHit") end
+			if self.hitBase then rt.call(self.hitBase, "GotoState", "CanHit") end
 			self.finishedPlaying = true
 			self.fire = S.Stop
 		elseif self.fire == S.Stop and asEventName == self.stopDamage then
-			if self.hitBase then self.hitBase:GotoState("CannotHit") end
+			if self.hitBase then rt.call(self.hitBase, "GotoState", "CannotHit") end
 			self.fire = S.Done
 		elseif self.fire == S.Done and asEventName == "done" then
 			if self.Loop then self:ResetLimiter() end

@@ -2,6 +2,7 @@
 -- OnLoad waited 10 s, then spawned 25 fish 0.2 s apart. The 25-count is a fact (a loop index over
 -- data), not a resume point; OnTick advances it when the clock is due.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.2)
@@ -21,11 +22,11 @@ return function(C)
 			self.spawning = false
 			return
 		end
-		local fishRef = self:PlaceAtMe(self.FishType)
+		local fishRef = world.ObjectReference.PlaceAtMe(self, self.FishType)
 		local fish = rt.cast(fishRef, "TestFish")
 		if fish then
 			fish.Spawner = self
-			fish:Start()
+			rt.call(fish, "Start")
 		end
 		self.count = self.count + 1
 		self.wait = 0.2

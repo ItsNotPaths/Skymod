@@ -5,6 +5,7 @@
 -- (0.7 + 0.1 s before the sweet roll's ash, 0.1 s after the gold's). Now `ash` and `step` are
 -- the two runs, stepped by OnTick after the split functions' ticks.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "SweetFlash", "SweetMarker", "SweetAsh", "GoldAsh", "GoldDrop")
@@ -20,21 +21,21 @@ return function(C)
 	local function immune(self)
 		local list = self.pDisintegrationMainImmunityList
 		if not list then return false end
-		local base = rt.cast(self.victim:GetBaseObject(), "ActorBase")
+		local base = rt.cast(world.ObjectReference.GetBaseObject(self.victim), "ActorBase")
 		if not base then return false end
-		self.VictimRace = base:GetRace()
-		return list:HasForm(self.VictimRace) or list:HasForm(base)
+		self.VictimRace = world.ActorBase.GetRace(base)
+		return world.FormList.HasForm(list, self.VictimRace) or world.FormList.HasForm(list, base)
 	end
 
 	function C:createAshPile()
 		self.TargetIsImmune = immune(self)
 		if self.TargetIsImmune then return end
 		local v = self.victim
-		v:Kill(rt.static("Game", "GetPlayer"))
-		v:SetCriticalStage(v.CritStage_DisintegrateStart)
-		if self.pGhostDeathFXShader then self.pGhostDeathFXShader:Play(v, self.ShaderDuration) end
-		v:SetAlpha(0.0, true)
-		v:AttachAshPile(self.pDefaultAshPileGhost)
+		world.Actor.Kill(v, world.Game.GetPlayer())
+		world.Actor.SetCriticalStage(v, rt.get(v, "CritStage_DisintegrateStart"))
+		if self.pGhostDeathFXShader then world.EffectShader.Play(self.pGhostDeathFXShader, v, self.ShaderDuration) end
+		world.Actor.SetAlpha(v, 0.0, true)
+		world.Actor.AttachAshPile(v, self.pDefaultAshPileGhost)
 		self.ash = A.Burning
 		self.ash_t = self.fDelayEnd
 	end
@@ -43,20 +44,20 @@ return function(C)
 		if self.ash ~= A.Burning or self.ash_t > 0 then return end
 		self.ash = A.Idle
 		local v = self.victim
-		if self.pGhostDeathFXShader then self.pGhostDeathFXShader:Stop(v) end
-		if self.bSetAlphaZero then v:SetAlpha(0.0, true) end
-		v:SetCriticalStage(v.CritStage_DisintegrateEnd)
+		if self.pGhostDeathFXShader then world.EffectShader.Stop(self.pGhostDeathFXShader, v) end
+		if self.bSetAlphaZero then world.Actor.SetAlpha(v, 0.0, true) end
+		world.Actor.SetCriticalStage(v, rt.get(v, "CritStage_DisintegrateEnd"))
 	end
 
 	local function raise_marker(self, dz)
 		local t = self.target
-		self.explosionMarker:SetPosition(t.x, t.y, t.z + dz)
+		world.ObjectReference.SetPosition(self.explosionMarker, world.ObjectReference.GetPositionX(t), world.ObjectReference.GetPositionY(t), world.ObjectReference.GetPositionZ(t) + dz)
 	end
 
 	function C:spawnSweetRoll(targ)
 		if self.step ~= S.Idle then return end
 		self.target = targ
-		targ:PlaceAtMe(self.visualExplosion)
+		world.ObjectReference.PlaceAtMe(targ, self.visualExplosion)
 		self.step = S.SweetFlash
 		self.step_t = 0.7
 	end
@@ -64,7 +65,7 @@ return function(C)
 	function C:spawnGold(targ)
 		if self.step ~= S.Idle then return end
 		self.target = targ
-		targ:PlaceAtMe(self.visualExplosion)
+		world.ObjectReference.PlaceAtMe(targ, self.visualExplosion)
 		self.step = S.GoldAsh
 		self:createAshPile()
 	end
@@ -80,15 +81,15 @@ return function(C)
 			self:createAshPile()
 		elseif st == S.SweetAsh and self.ash == A.Idle then
 			self.step = S.Idle
-			self.explosionMarker:PlaceAtMe(self.sweetRoll)
+			world.ObjectReference.PlaceAtMe(self.explosionMarker, self.sweetRoll)
 		elseif st == S.GoldAsh and self.ash == A.Idle then
 			raise_marker(self, 100)
 			self.step = S.GoldDrop
 			self.step_t = 0.1
 		elseif st == S.GoldDrop and self.step_t <= 0 then
 			self.step = S.Idle
-			self.explosionMarker:PlaceAtMe(self.gold, 50)
-			self.explosionMarker:PlaceAtMe(self.forceExplosion)
+			world.ObjectReference.PlaceAtMe(self.explosionMarker, self.gold, 50)
+			world.ObjectReference.PlaceAtMe(self.explosionMarker, self.forceExplosion)
 		else
 			return false
 		end

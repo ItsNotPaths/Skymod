@@ -5,6 +5,7 @@
 -- The pillar turned and waited for Turned0N; the caller then set localState, the control's two
 -- solution flags and the new position. The event now does all of it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	local Busy = rt.state(C, "busy")
@@ -13,8 +14,8 @@ return function(C)
 
 	function C:RotatePillarToState(stateNumber, animEventNumber)
 		self:GotoState("busy")
-		self:RegisterForAnimationEvent(self, "Turned0" .. animEventNumber)
-		self:PlayAnimation("Trigger0" .. animEventNumber)
+		world.Form.RegisterForAnimationEvent(self, self, "Turned0" .. animEventNumber)
+		world.ObjectReference.PlayAnimation(self, "Trigger0" .. animEventNumber)
 	end
 
 	for i, a in ipairs(AFTER) do
@@ -29,8 +30,8 @@ return function(C)
 			if asEventName == "Turned0" .. n then
 				local a = AFTER[n]
 				self.localState = a[1]
-				self.myLinkedRef.puzzleSolved = a[2]
-				self.myLinkedRef.altSolution = a[3]
+				rt.set(self.myLinkedRef, "puzzleSolved", a[2])
+				rt.set(self.myLinkedRef, "altSolution", a[3])
 				return self:GotoState("position0" .. a[1])
 			end
 		end

@@ -6,6 +6,7 @@
 -- then the normal lists unless the Sigil scan already found something; `oaStage` carries which
 -- scan is in flight. The class already ticks (S6 split, FillDynamicList's timer); call it first.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local OA = rt.sequence("Idle", "Sigil", "SigilGap", "Regular")
 
@@ -22,9 +23,9 @@ return function(C)
 
 	function C:ScanForRecipes(Recipes, Results)
 		if self.scanBusy then return end -- a run happens once
-		local i, t, foundIdx = 0, Recipes:GetSize(), nil
+		local i, t, foundIdx = 0, world.FormList.GetSize(Recipes), nil
 		while i < t do
-			local currentRecipe = rt.cast(Recipes:GetAt(i), "formlist")
+			local currentRecipe = rt.cast(world.FormList.GetAt(Recipes, i), "formlist")
 			if currentRecipe ~= nil and self:scanSubList(currentRecipe) then
 				self:removeIngredients(currentRecipe)
 				foundIdx = i
@@ -55,25 +56,25 @@ return function(C)
 	local function finish_scan(self)
 		self.scanBusy = false
 		local i, Results = self.scanI, self.scanResults
-		local player = rt.static("Game", "GetPlayer")
-		local resultList = rt.cast(Results:GetAt(i), "formlist")
+		local player = world.Game.GetPlayer()
+		local resultList = rt.cast(world.FormList.GetAt(Results, i), "formlist")
 		if resultList ~= nil then
-			player:AddItem(resultList:GetAt(0), resultList:GetSize())
+			world.ObjectReference.AddItem(player, world.FormList.GetAt(resultList, 0), world.FormList.GetSize(resultList))
 		else
-			player:AddItem(Results:GetAt(i))
+			world.ObjectReference.AddItem(player, world.FormList.GetAt(Results, i))
 		end
-		local book = self.recipebookliststatic:GetAt(i)
-		local box = self:GetLinkedRef()
-		if box and box:GetItemCount(book) > 0 then
-			box:RemoveItem(book)
-			player:AddItem(book)
+		local book = world.FormList.GetAt(self.recipebookliststatic, i)
+		local box = world.ObjectReference.GetLinkedRef(self)
+		if box and world.ObjectReference.GetItemCount(box, book) > 0 then
+			world.ObjectReference.RemoveItem(box, book)
+			world.ObjectReference.AddItem(player, book)
 		end
 		if self.lastsummonedobject then
 			local last = rt.cast(self.lastsummonedobject, "actor")
-			if last and last:IsDead() then
-				self.lastsummonedobject:RemoveAllItems(self.dropbox, false, true)
-				self.lastsummonedobject:Disable()
-				self.lastsummonedobject:Delete()
+			if last and world.Actor.IsDead(last) then
+				world.ObjectReference.RemoveAllItems(self.lastsummonedobject, self.dropbox, false, true)
+				world.ObjectReference.Disable(self.lastsummonedobject)
+				world.ObjectReference.Delete(self.lastsummonedobject)
 			end
 		end
 		self.scanFound = true

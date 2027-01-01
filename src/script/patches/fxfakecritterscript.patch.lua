@@ -3,6 +3,7 @@
 -- later, disabled itself 0.1 s after that and was ready to reset hoursBeforeReset game hours
 -- later. Now `hit` walks those steps; the reset wait is a game timer.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Hit = rt.sequence("Idle", "Placed", "Shown", "Resetting")
@@ -15,18 +16,18 @@ return function(C)
 
 	local function show(self, r)
 		if not r then return end
-		r:Enable(false)
-		r:MoveToNode(self, self.myLocationOffset)
+		world.ObjectReference.Enable(r, false)
+		world.ObjectReference.MoveToNode(r, self, self.myLocationOffset)
 	end
 
 	function C:OnHit(akAggressor, akSource, akProjectile, abPowerAttack, abSneakAttack, abBashAttack, abHitBlocked)
-		if akAggressor ~= rt.static("Game", "GetPlayer") or self.doOnce ~= 0 then return end
+		if akAggressor ~= world.Game.GetPlayer() or self.doOnce ~= 0 then return end
 		self.doOnce = 1
-		if self.myContainer then self.myContainerRef = self:PlaceAtMe(self.myContainer, 1, false, true) end
-		if self.myFlora then self.myFloraRef = self:PlaceAtMe(self.myFlora, 1, false, true) end
+		if self.myContainer then self.myContainerRef = world.ObjectReference.PlaceAtMe(self, self.myContainer, 1, false, true) end
+		if self.myFlora then self.myFloraRef = world.ObjectReference.PlaceAtMe(self, self.myFlora, 1, false, true) end
 		if self.myIngredient then
-			self.myIngredientRef = self:PlaceAtMe(self.myIngredient)
-			if self.myIngredientRef then self.myIngredientRef:MoveToNode(self, self.myLocationOffset) end
+			self.myIngredientRef = world.ObjectReference.PlaceAtMe(self, self.myIngredient)
+			if self.myIngredientRef then world.ObjectReference.MoveToNode(self.myIngredientRef, self, self.myLocationOffset) end
 		end
 		self.hit = S.Placed
 		self.hit_t = 0.01
@@ -48,7 +49,7 @@ return function(C)
 			self.hit = S.Shown
 			self.hit_t = self.hit_t + 0.1
 		else
-			self:Disable()
+			world.ObjectReference.Disable(self)
 			self.hit = S.Resetting
 			self.reset_t = self.hoursBeforeReset
 		end

@@ -4,6 +4,7 @@
 -- Papyrus spaced the shots far wider than firingDelay: each pass waited a frame per native call
 -- (the Wait, every link of GetNthLinkedRef, Fire), so 11 darts took 2-3 s. SHOT_EVERY keeps that.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 local SHOT_EVERY = 0.22
 
 return function(C)
@@ -16,7 +17,7 @@ return function(C)
 		if self.isfiring then return end -- a second start while firing is dropped
 		self.isfiring = true
 		self:ResolveLeveledWeapon()
-		if self.windupsound then self.windupsound:play(self) end
+		if self.windupsound then world.Sound.Play(self.windupsound, self) end
 		self.firestage = S.Windup
 		self.firesw = self.initialdelay
 	end
@@ -39,13 +40,13 @@ return function(C)
 				return
 			end
 			if self.firesw > 0 then return end
-			local firePort = rt.static("utility", "RandomInt", 0, self.numports)
+			local firePort = world.Utility.RandomInt(0, self.numports)
 			if firePort > 0 then
-				self.currentlink = self:GetNthLinkedRef(firePort)
+				self.currentlink = world.ObjectReference.GetNthLinkedRef(self, firePort)
 			else
 				self.currentlink = self
 			end
-			self.dartweapon:fire(self.currentlink, self.dartammo)
+			world.Weapon.Fire(self.dartweapon, self.currentlink, self.dartammo)
 			self.shotcount = self.shotcount + 1
 			if self.loop then self:ResetLimiter() end
 			self.firesw = math.max(self.firingdelay, SHOT_EVERY)

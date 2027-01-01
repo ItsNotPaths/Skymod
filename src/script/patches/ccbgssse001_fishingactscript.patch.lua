@@ -2,6 +2,7 @@
 -- OnActivate stayed Busy while StartPlayerInteraction set up and cast (about 5 s). That call now
 -- returns at once, so the supplies stay Busy until the system's `cast` run is Idle.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -9,7 +10,7 @@ return function(C)
 
 	function Waiting:OnActivate(akActivatorRef)
 		self:GotoState("Busy")
-		if akActivatorRef == rt.static("Game", "GetPlayer") then self.FishingSystem:StartPlayerInteraction(self) end
+		if akActivatorRef == world.Game.GetPlayer() then rt.call(self.FishingSystem, "StartPlayerInteraction", self, false) end
 		self:OnTick()
 	end
 

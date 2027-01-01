@@ -2,6 +2,7 @@
 -- Activating the book went Busy, read it through the controller (which waited for the whole
 -- read), then went back to Waiting. Now Busy waits in OnTick until the controller's read is over.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -10,9 +11,9 @@ return function(C)
 	local function controller(self) return rt.cast(self.DLC2BookDungeonController, "DLC2BookDungeonControllerScript") end
 
 	function Waiting:OnActivate(akActivator)
-		if akActivator ~= rt.static("Game", "GetPlayer") then return end
+		if akActivator ~= world.Game.GetPlayer() then return end
 		self:GotoState("Busy")
-		controller(self):ReadApocryphaBook(self, self.requireQuestStageToMove, false, false, false)
+		rt.call(controller(self), "ReadApocryphaBook", self, self.requireQuestStageToMove, false, false, false)
 		self:OnTick()
 	end
 

@@ -3,6 +3,7 @@
 -- StartCWGovernmentQuestIfCapital returned (a 1 s poll on the government's callback). Those last two
 -- steps now wait in state "AwaitingGovernment", polling WaitingForCallBackFromCWGovernment every 1 s.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -12,24 +13,24 @@ return function(C)
 	local function garrison(self) return rt.cast(self, "CWResetGarrisonScript") end
 
 	local function finish(self)
-		garrison(self):SetOwnershipKeywordData()
-		self:Stop()
+		rt.call(garrison(self), "SetOwnershipKeywordData")
+		world.Quest.Stop(self)
 	end
 
 	-- keyword data -2 on the garrison or fort keyword means: do not reset this place
-	local function kept(loc, kw) return loc:HasKeyword(kw) and loc:GetKeywordData(kw) == -2 end
+	local function kept(loc, kw) return world.Form.HasKeyword(loc, kw) and world.Location.GetKeywordData(loc, kw) == -2 end
 
 	function C:Fragment_0()
 		if self:GetState() == "AwaitingGovernment" then return end
-		local q, loc = garrison(self), self.Alias_Garrison:GetLocation()
-		if kept(loc, q.CWs.CWGarrison) or kept(loc, q.CWs.CWFort) then return finish(self) end
-		q:ToggleEnableMarkers(self.Alias_EnableMarkerImperial, self.Alias_EnableMarkerSons,
+		local q, loc = garrison(self), world.LocationAlias.GetLocation(self.Alias_Garrison)
+		if kept(loc, rt.get(q.CWs, "CWGarrison")) or kept(loc, rt.get(q.CWs, "CWFort")) then return finish(self) end
+		rt.call(q, "ToggleEnableMarkers", self.Alias_EnableMarkerImperial, self.Alias_EnableMarkerSons,
 			self.Alias_EnableMarkerImperialExterior, self.Alias_EnableMarkerSonsExterior, self.Alias_EnableMarkerMonster)
-		q:ProcessIfCamp(self.Alias_EnableMarkerImperial, self.Alias_EnableMarkerSons)
-		q:ProcessSoldierAliases()
+		rt.call(q, "ProcessIfCamp", self.Alias_EnableMarkerImperial, self.Alias_EnableMarkerSons)
+		rt.call(q, "ProcessSoldierAliases")
 		self:GotoState("AwaitingGovernment")
 		self.pollT = 0.0
-		q:StartCWGovernmentQuestIfCapital()
+		rt.call(q, "StartCWGovernmentQuestIfCapital")
 		self:OnTick()
 	end
 

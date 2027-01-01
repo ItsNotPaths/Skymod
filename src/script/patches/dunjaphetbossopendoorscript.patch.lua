@@ -13,7 +13,7 @@ return function(C)
 	function C:OnDeath(akKiller)
 		if self:GetState() == "Opening" then return end
 		self.pole_at = 1
-		pole(self, 1):SetOpen(true)
+		rt.call(pole(self, 1), "SetOpen", true)
 		self:GotoState("Opening")
 	end
 
@@ -21,6 +21,6 @@ return function(C)
 		if pole(self, self.pole_at).isAnimating then return end
 		if self.pole_at == 6 then return self:GotoState("") end
 		self.pole_at = self.pole_at + 1
-		pole(self, self.pole_at):SetOpen(true)
+		rt.call(pole(self, self.pole_at), "SetOpen", true)
 	end
 end

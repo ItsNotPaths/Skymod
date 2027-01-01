@@ -6,6 +6,7 @@
 -- waited 0.25 s before snapping the door open. Now `step` walks the moves, the lever's events
 -- end each animation and a timer the pauses; `closing` is where the door is going.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Loading", "FailPush", "FailPull", "Moving", "Settling")
@@ -19,14 +20,14 @@ return function(C)
 	local function solved(self) return self.numPillarsSolved == self.PillarCount end
 
 	local function fail(self)
-		self.FailSFX:Play(self)
-		for n = 1, 4 do self["refActOnFailure0" .. n]:Activate(self) end
+		world.Sound.Play(self.FailSFX, self)
+		for n = 1, 4 do world.ObjectReference.Activate(self["refActOnFailure0" .. n], self) end
 	end
 
 	local function play(self, step, anim, done)
 		self.step = step
-		self:RegisterForAnimationEvent(self, done)
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, done)
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function C:OnLoad()
@@ -35,15 +36,15 @@ return function(C)
 	end
 
 	function C:OnReset()
-		self.door01:PlayAnimation("SnapOpen")
-		self:PlayAnimation("FullPull")
+		world.ObjectReference.PlayAnimation(self.door01, "SnapOpen")
+		world.ObjectReference.PlayAnimation(self, "FullPull")
 	end
 
 	function C:OnTick()
 		if self.step == S.Loading and self.t <= 0 then
 			self.step = S.Idle
-			self.door01:PlayAnimation("SnapOpen")
-			self:PlayAnimation("FullPull")
+			world.ObjectReference.PlayAnimation(self.door01, "SnapOpen")
+			world.ObjectReference.PlayAnimation(self, "FullPull")
 		elseif self.step == S.Settling and self.t <= 0 then
 			self.step = S.Idle
 			self.doorClosed = self.closing
@@ -58,7 +59,7 @@ return function(C)
 		if solved(self) then
 			self.doorClosed = true
 			self:GotoState("Active")
-			return self:Activate(rt.static("Game", "GetPlayer"))
+			return world.ObjectReference.Activate(self, world.Game.GetPlayer())
 		end
 		fail(self)
 		play(self, S.FailPush, "FullPush", "FullPushedUp")
@@ -71,11 +72,11 @@ return function(C)
 				fail(self)
 				return self:GotoState("WaitingForPuzzle")
 			end
-			self.door01:PlayAnimation("RotateClosed")
+			world.ObjectReference.PlayAnimation(self.door01, "RotateClosed")
 			self.closing = false
 			play(self, S.Moving, "FullPush", "FullPushedUp")
 		else
-			self.door01:PlayAnimation("RotateOpen")
+			world.ObjectReference.PlayAnimation(self.door01, "RotateOpen")
 			self.closing = true
 			play(self, S.Moving, "FullPull", "FullPulledDown")
 		end

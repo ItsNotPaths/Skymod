@@ -5,8 +5,9 @@
 -- before vanishing once the count hit 0. Now one stage sequence in the "opened" state;
 -- anomalyDied stays callable (a mod or the poll can call it) and starts the vanish stage itself.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(self, msg) rt.static("Debug", "Trace", tostring(self) .. " " .. msg) end
+local function trace(self, msg) world.Debug.Trace(tostring(self) .. " " .. msg) end
 
 return function(C)
 	local split_tick = C.__fn.ontick -- this class's S6 split waits; an OnTick here must run them
@@ -18,8 +19,8 @@ return function(C)
 	local opened = rt.state(C, "opened")
 
 	local function spawn(self)
-		local a = self:PlaceActorAtMe(self.EncMagicAnomaly, 4, nil)
-		if a then a:SetScale(rt.static("Utility", "RandomFloat", 0.7, 1.25)) end
+		local a = world.ObjectReference.PlaceActorAtMe(self, self.EncMagicAnomaly, 4, nil)
+		if a then world.ObjectReference.SetScale(a, world.Utility.RandomFloat(0.7, 1.25)) end
 		return a
 	end
 
@@ -27,11 +28,11 @@ return function(C)
 		if self.portal ~= C.Portal.Closed then return end
 		self.portal, self.wait = C.Portal.Massive, 0.75
 		trace(self, "opened: light explosion")
-		self:PlaceAtMe(self.ExplosionIllusionLight01, 1, false, false)
+		world.ObjectReference.PlaceAtMe(self, self.ExplosionIllusionLight01, 1, false, false)
 	end
 
 	local function check(self, gate, anomaly)
-		if self[gate] == 0 and anomaly:IsDead() == true then
+		if self[gate] == 0 and world.Actor.IsDead(anomaly) == true then
 			self:anomalyDied()
 			self[gate] = self[gate] + 1
 		end
@@ -45,9 +46,9 @@ return function(C)
 		local step = self.portal
 		if step == C.Portal.Massive then
 			self.portal, self.wait = C.Portal.Spawn1, 0.5
-			self:PlaceAtMe(self.ExplosionIllusionMassiveLight01, 1, false, false)
-			self:KnockAreaEffect(1.0, 900.0)
-			self:SetAnimationVariableFloat("fToggleBlend", self.fToggleBlendFull)
+			world.ObjectReference.PlaceAtMe(self, self.ExplosionIllusionMassiveLight01, 1, false, false)
+			world.ObjectReference.KnockAreaEffect(self, 1.0, 900.0)
+			world.ObjectReference.SetAnimationVariableFloat(self, "fToggleBlend", self.fToggleBlendFull)
 		elseif step == C.Portal.Spawn1 then
 			self.portal, self.wait = C.Portal.Spawn2, 1.5
 			self.myEncMagicAnomaly01 = spawn(self)
@@ -60,8 +61,8 @@ return function(C)
 			self.numberOfEnemiesAlive = 3
 		elseif step == C.Portal.Settle then
 			self.portal, self.wait = C.Portal.Watch, 0.5
-			self:SetAnimationVariableFloat("fDampRate", 0.03)
-			self:SetAnimationVariableFloat("fToggleBlend", self.fToggleBlendOpen)
+			world.ObjectReference.SetAnimationVariableFloat(self, "fDampRate", 0.03)
+			world.ObjectReference.SetAnimationVariableFloat(self, "fToggleBlend", self.fToggleBlendOpen)
 		elseif step == C.Portal.Watch then
 			if self.numberOfEnemiesAlive <= 0 then return end
 			self.wait = 0.5
@@ -71,8 +72,8 @@ return function(C)
 			return
 		elseif step == C.Portal.Vanish then
 			self.portal = C.Portal.Gone
-			self:Disable(true)
-			if self.MGR30:IsRunning() == true then self.MGR30:SetStage(20) end
+			world.ObjectReference.Disable(self, true)
+			if world.Quest.IsRunning(self.MGR30) == true then world.Quest.SetCurrentStageID(self.MGR30, 20) end
 		else
 			return
 		end
@@ -81,8 +82,8 @@ return function(C)
 
 	-- start-and-return: the last death starts the 0.5 s vanish instead of waiting here
 	function C:anomalyDied()
-		self.myCurrentBlend = self:GetAnimationVariableFloat("fToggleBlend")
-		self:SetAnimationVariableFloat("fToggleBlend", self.myCurrentBlend - (self.fToggleBlendOpen / 3.0))
+		self.myCurrentBlend = world.ObjectReference.GetAnimationVariableFloat(self, "fToggleBlend")
+		world.ObjectReference.SetAnimationVariableFloat(self, "fToggleBlend", self.myCurrentBlend - (self.fToggleBlendOpen / 3.0))
 		self.numberOfEnemiesAlive = self.numberOfEnemiesAlive - 1
 		trace(self, "anomalyDied: " .. self.numberOfEnemiesAlive .. " left")
 		if self.numberOfEnemiesAlive == 0 then

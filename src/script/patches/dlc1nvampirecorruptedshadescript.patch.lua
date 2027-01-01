@@ -6,11 +6,12 @@
 -- OnDying called it at once. Both then waited 1 s and disabled. `life` tracks that outer wait,
 -- keyed off `ash` reaching Done, whichever caller started it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Ash = rt.sequence("Idle", "Burning", "Done")
 local Life = rt.sequence("Idle", "Lingering", "AwaitingAsh", "Ending", "Finished")
 
-local function trace(self, msg) rt.static("Debug", "Trace", tostring(self.form) .. " shade: " .. msg) end
+local function trace(self, msg) world.Debug.Trace(tostring(self.form) .. " shade: " .. msg) end
 
 return function(C)
 	C.__vars.ash = Ash.Idle
@@ -22,11 +23,11 @@ return function(C)
 	function C:createAshPile()
 		if self.ash ~= Ash.Idle then return end -- a run happens once
 		local list = self.pdisintegrationmainimmunitylist
-		local base = list and rt.cast(self.victim:GetBaseObject(), "actorbase")
+		local base = list and rt.cast(world.ObjectReference.GetBaseObject(self.victim), "actorbase")
 		local immune = false
 		if base then
-			self.victimrace = base:GetRace()
-			immune = list:HasForm(self.victimrace) or list:HasForm(base)
+			self.victimrace = world.ActorBase.GetRace(base)
+			immune = world.FormList.HasForm(list, self.victimrace) or world.FormList.HasForm(list, base)
 		end
 		self.targetisimmune = immune
 		if immune then
@@ -34,11 +35,11 @@ return function(C)
 			return
 		end
 		local victim = self.victim
-		victim:Kill(rt.static("Game", "GetPlayer"))
-		victim:SetCriticalStage(victim.CritStage_DisintegrateStart)
-		if self.pghostdeathfxshader then self.pghostdeathfxshader:Play(victim, self.shaderduration) end
-		victim:SetAlpha(0.0, true)
-		victim:AttachAshPile(self.pdefaultashpileghost)
+		world.Actor.Kill(victim, world.Game.GetPlayer())
+		world.Actor.SetCriticalStage(victim, rt.get(victim, "CritStage_DisintegrateStart"))
+		if self.pghostdeathfxshader then world.EffectShader.Play(self.pghostdeathfxshader, victim, self.shaderduration) end
+		world.Actor.SetAlpha(victim, 0.0, true)
+		world.Actor.AttachAshPile(victim, self.pdefaultashpileghost)
 		self.ash, self.ashT = Ash.Burning, self.fdelayend
 	end
 
@@ -50,7 +51,7 @@ return function(C)
 	function C:OnLoad()
 		self.victim = self.form
 		if self.life ~= Life.Idle then return end -- a run happens once
-		if not self:IsDead() or self.deathvar == false then
+		if not world.Actor.IsDead(self) or self.deathvar == false then
 			self.life, self.lifeT = Life.Lingering, 10.0
 			trace(self, "loaded, lingering 10 s")
 		end
@@ -66,9 +67,9 @@ return function(C)
 	function C:OnTick()
 		if self.ash == Ash.Burning and self.ashT <= 0 then
 			local victim = self.victim
-			if self.pghostdeathfxshader then self.pghostdeathfxshader:Stop(victim) end
-			if self.bsetalphazero then victim:SetAlpha(0.0, true) end
-			victim:SetCriticalStage(victim.CritStage_DisintegrateEnd)
+			if self.pghostdeathfxshader then world.EffectShader.Stop(self.pghostdeathfxshader, victim) end
+			if self.bsetalphazero then world.Actor.SetAlpha(victim, 0.0, true) end
+			world.Actor.SetCriticalStage(victim, rt.get(victim, "CritStage_DisintegrateEnd"))
 			self.ash = Ash.Done
 		end
 		if self.life == Life.Idle or self.life == Life.Finished then return end
@@ -81,7 +82,7 @@ return function(C)
 		elseif self.life == Life.Ending then
 			if self.lifeT > 0 then return end
 			self.life = Life.Finished
-			self:Disable()
+			world.ObjectReference.Disable(self)
 			trace(self, "disabled")
 		end
 	end

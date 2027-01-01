@@ -5,6 +5,7 @@
 -- button. OpenHub waited for the lexicon to be inscribed, for its own "Complete" and for the
 -- lens's "Lower", then showed the Elder Scroll. Now events and OnTick in busy walk those steps.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Turning", "Inscribing", "Completing", "Lowering")
@@ -26,25 +27,25 @@ return function(C)
 	function C:RotateHub()
 		self:GotoState("busy")
 		self.step = S.Turning
-		self:RegisterForAnimationEvent(self, "Trans0" .. self.currentPos)
-		self:PlayAnimation("Trigger0" .. self.currentPos)
+		world.Form.RegisterForAnimationEvent(self, self, "Trans0" .. self.currentPos)
+		world.ObjectReference.PlayAnimation(self, "Trigger0" .. self.currentPos)
 	end
 
 	function C:OpenHub()
 		self:GotoState("busy")
 		self.step = S.Inscribing
-		stand(self):Inscribe()
+		rt.call(stand(self), "Inscribe")
 		self:OnTick()
 	end
 
 	function Busy:OnTick()
-		if self.step == S.Inscribing and stand(self):GetState() ~= "busy" then
+		if self.step == S.Inscribing and rt.call(stand(self), "GetState") ~= "busy" then
 			self.step = S.Completing
-			self:RegisterForAnimationEvent(self, "Done")
-			self:PlayAnimation("Complete")
-		elseif self.step == S.Lowering and not self.Lens:IsAnimRunning("Lower") then
+			world.Form.RegisterForAnimationEvent(self, self, "Done")
+			world.ObjectReference.PlayAnimation(self, "Complete")
+		elseif self.step == S.Lowering and not world.ObjectReference.IsAnimRunning(self.Lens, "Lower") then
 			self.step = S.Idle
-			self.ElderScroll:Enable()
+			world.ObjectReference.Enable(self.ElderScroll)
 			rt.cast(self.DA04, "DA04QuestScript").AstrolabeOpened = true
 			self:GotoState("opened")
 		end
@@ -58,10 +59,10 @@ return function(C)
 			self.step = S.Idle
 			self:GotoState("ready")
 			local button = rt.cast(self.OpenLever, "DA04ButtonScript")
-			if self:ReadyToOpen() then button:Open() else button:Close() end
+			if self:ReadyToOpen() then rt.call(button, "Open") else rt.call(button, "Close") end
 		elseif self.step == S.Completing and asEventName == "Done" then
 			self.step = S.Lowering
-			self.Lens:PlayAnimation("Lower")
+			world.ObjectReference.PlayAnimation(self.Lens, "Lower")
 		end
 	end
 end

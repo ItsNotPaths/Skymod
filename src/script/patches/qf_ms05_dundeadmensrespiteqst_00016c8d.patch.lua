@@ -11,8 +11,9 @@
 -- stage 39 instead. They share one clock: a second fragment while one is settling is dropped
 -- (the safety stop still runs), which matches how the quest advances them one stage at a time.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
-local function trace(msg) rt.static("Debug", "Trace", "DeadMensRespite: " .. msg) end
+local function trace(msg) world.Debug.Trace("DeadMensRespite: " .. msg) end
 
 return function(C)
 	C.BardScene = rt.sequence("Idle", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09")
@@ -21,22 +22,22 @@ return function(C)
 	local S = C.BardScene
 
 	local function stop_ghosts(self)
-		for i = 1, 10 do self[string.format("BardGhost%02d", i)]:Stop() end
+		for i = 1, 10 do world.Scene.Stop(self[string.format("BardGhost%02d", i)]) end
 	end
 
 	local function move_and_start(self, n)
 		local pos = self[string.format("Alias_BardScene%02dPosition", n)]
-		self.Alias_Bard:TryToMoveTo(pos:GetReference())
-		self.Alias_Bard:TryToEnable()
-		local ref = rt.cast(self.Alias_Bard:GetActorRef(), "dundeadmensbardghostscript")
-		if ref then ref:PopIn() end
-		self[string.format("BardGhost%02d", n)]:Start()
-		self.Alias_Bard:TryToEvaluatePackage()
+		rt.call(self.Alias_Bard, "TryToMoveTo", world.ReferenceAlias.GetReference(pos))
+		rt.call(self.Alias_Bard, "TryToEnable")
+		local ref = rt.cast(world.ReferenceAlias.GetReference(self.Alias_Bard), "dundeadmensbardghostscript")
+		if ref then rt.call(ref, "PopIn") end
+		world.Scene.Start(self[string.format("BardGhost%02d", n)])
+		rt.call(self.Alias_Bard, "TryToEvaluatePackage")
 	end
 
 	local FINISH = {
 		[S.S02] = function(self)
-			if self:GetStageDone(30) then self:SetStage(39) return end
+			if world.Quest.IsStageDone(self, 30) then world.Quest.SetCurrentStageID(self, 39) return end
 			move_and_start(self, 2)
 		end,
 		[S.S03] = function(self) move_and_start(self, 3) end,
@@ -47,8 +48,8 @@ return function(C)
 		[S.S08] = function(self) move_and_start(self, 8) end,
 		[S.S09] = function(self)
 			move_and_start(self, 9)
-			local actor = self.Alias_Bard:GetActorRef()
-			if actor then actor:SetGhost(false) end
+			local actor = world.ReferenceAlias.GetReference(self.Alias_Bard)
+			if actor then world.Actor.SetGhost(actor, false) end
 		end,
 	}
 

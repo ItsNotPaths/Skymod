@@ -3,6 +3,7 @@
 -- With two pillars lit the button opened and waited for "Done" before going Open; a press played
 -- Trigger01 and stayed in waiting. Now the event ends the opening; `opening` tells it from a press.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.opening = rt.bool(false)
@@ -13,19 +14,19 @@ return function(C)
 		if self.PillarsLit < 2 then return end
 		self:GotoState("waiting")
 		self.opening = true
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation("Open")
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, "Open")
 	end
 
 	function Open:OnActivate(akActivator)
 		self:GotoState("waiting")
-		self:PlayAnimation("Trigger01") -- nothing followed the wait
+		world.ObjectReference.PlayAnimation(self, "Trigger01") -- nothing followed the wait
 	end
 
 	function Waiting:OnAnimationEvent(akSource, asEventName)
 		if not self.opening or akSource ~= self or asEventName ~= "Done" then return end
 		self.opening = false
 		self:GotoState("Open")
-		self:BlockActivation(false)
+		world.ObjectReference.BlockActivation(self, false)
 	end
 end

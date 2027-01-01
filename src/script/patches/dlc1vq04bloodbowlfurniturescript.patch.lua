@@ -2,6 +2,7 @@
 -- Done played Trigger04, waited for "Done" and 1 s more, then shook the room and set the stage.
 -- Now the event starts that second and OnTick in Done ends it.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.shake = rt.timer_off()
@@ -9,9 +10,9 @@ return function(C)
 	local Done = rt.state(C, "Done")
 
 	function Done:OnBeginState()
-		self:UnregisterForAnimationEvent(self.DLC1SeranaRef, "Trigger04")
-		self:RegisterForAnimationEvent(self, "Done")
-		self:PlayAnimation("Trigger04")
+		world.Form.UnregisterForAnimationEvent(self, self.DLC1SeranaRef, "Trigger04")
+		world.Form.RegisterForAnimationEvent(self, self, "Done")
+		world.ObjectReference.PlayAnimation(self, "Trigger04")
 	end
 
 	function Done:OnAnimationEvent(akSource, asEventName)
@@ -21,8 +22,8 @@ return function(C)
 	function Done:OnTick()
 		if self.shake == nil or self.shake > 0 then return end
 		self.shake = nil
-		rt.static("Game", "ShakeController", self.rumbleAmount1, self.rumbleAmount1, self.rumbleDuration)
-		rt.static("Game", "ShakeCamera", nil, self.cameraShakeAmount1, self.rumbleDuration)
-		self.DLC1VQ04:SetStage(self.Stage)
+		world.Game.ShakeController(self.rumbleAmount1, self.rumbleAmount1, self.rumbleDuration)
+		world.Game.ShakeCamera(nil, self.cameraShakeAmount1, self.rumbleDuration)
+		world.Quest.SetCurrentStageID(self.DLC1VQ04, self.Stage)
 	end
 end

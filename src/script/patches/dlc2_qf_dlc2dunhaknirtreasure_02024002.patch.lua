@@ -3,6 +3,7 @@
 -- more, then started Haknir's battle. The class already ticks (S6 split, fragment_1's timer); we
 -- call that first, then carry our own two waits as a stage field.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Frag23 = rt.sequence("Idle", "Dread", "Battle")
 
@@ -13,13 +14,13 @@ return function(C)
 
 	function C:fragment_23()
 		if self.frag23 ~= Frag23.Idle then return end -- a run happens once
-		self:SetObjectiveCompleted(70)
-		self.dlc2dunhaknirrotatingdoorcollision:Enable(false)
-		self.dlc2dunhaknirrotatingdoorcollision2:Enable(false)
-		self.haknirrotatingdoor:Activate(self.haknirrotatingdoor)
-		rt.static("Game", "ShakeController", 0.5, 0.5, 3)
-		rt.static("Game", "ShakeCamera", nil, 0.5, 3)
-		self.ambrumbleshakegreybeards:Play(rt.static("Game", "GetPlayer"))
+		world.Quest.SetObjectiveCompleted(self, 70)
+		world.ObjectReference.Enable(self.dlc2dunhaknirrotatingdoorcollision, false)
+		world.ObjectReference.Enable(self.dlc2dunhaknirrotatingdoorcollision2, false)
+		world.ObjectReference.Activate(self.haknirrotatingdoor, self.haknirrotatingdoor)
+		world.Game.ShakeController(0.5, 0.5, 3)
+		world.Game.ShakeCamera(nil, 0.5, 3)
+		world.Sound.Play(self.ambrumbleshakegreybeards, world.Game.GetPlayer())
 		self.frag23, self.frag23T = Frag23.Dread, 1.0
 	end
 
@@ -28,13 +29,13 @@ return function(C)
 		split_tick(self)
 		if self.frag23T > 0 then return end
 		if self.frag23 == Frag23.Dread then
-			self.musdread:Add()
+			world.MusicType.Add(self.musdread)
 			self.frag23, self.frag23T = Frag23.Battle, 1.0
 		elseif self.frag23 == Frag23.Battle then
-			local haknir = self.alias_haknir:GetActorRef()
+			local haknir = world.ReferenceAlias.GetReference(self.alias_haknir)
 			local ref = rt.cast(haknir, "dlc2dunhaknirbossbattlescript")
-			if ref then ref:StartBattlePhase(0) end
-			self:SetObjectiveDisplayed(90)
+			if ref then rt.call(ref, "StartBattlePhase", 0) end
+			world.Quest.SetObjectiveDisplayed(self, 90)
 			self.frag23 = Frag23.Idle
 		end
 	end

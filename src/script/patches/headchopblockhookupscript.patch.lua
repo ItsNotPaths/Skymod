@@ -2,10 +2,11 @@
 -- OnUpdate without waits: Wait(0.5), AddDependent + idle(s), then Wait(2) or Wait(5) for the
 -- player, then clean up.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local Chop = rt.sequence("Idle", "Settling", "Chopping")
 
-local function T(self, s) rt.static("Debug", "Trace", "headchop " .. tostring(self.form) .. ": " .. s) end
+local function T(self, s) world.Debug.Trace("headchop " .. tostring(self.form) .. ": " .. s) end
 
 return function(C)
 	C.__vars.chop = Chop.Idle
@@ -25,26 +26,26 @@ return function(C)
 		if self.chop == Chop.Idle or self.chopClock > 0 then return end
 		if self.chop == Chop.Settling then
 			local executionee = self.executioneeactor
-			local ok = executionee and executionee:AddDependentAnimatedObjectReference(self.executioneractor)
-				and executionee:AddDependentAnimatedObjectReference(self.executionguardactor)
-			if not ok then rt.static("Debug", "Notification", "dependence broken.") end
+			local ok = executionee and world.ObjectReference.AddDependentAnimatedObjectReference(executionee, self.executioneractor)
+				and world.ObjectReference.AddDependentAnimatedObjectReference(executionee, self.executionguardactor)
+			if not ok then world.Debug.Notification("dependence broken.") end
 			local victim = rt.cast(executionee, "actor")
 			local executioner = rt.cast(self.executioneractor, "actor")
-			self.isPlayer = victim == rt.static("Game", "GetPlayer")
+			self.isPlayer = victim == world.Game.GetPlayer()
 			if self.isPlayer then
-				if not (executioner and executioner:PlayIdle(self.playeranimidle)) then T(self, "executioner play idle failed") end
-				if not (victim and victim:PlayIdle(self.playeranimidle)) then T(self, "player play idle failed") end
+				if not (executioner and world.Actor.PlayIdle(executioner, self.playeranimidle)) then T(self, "executioner play idle failed") end
+				if not (victim and world.Actor.PlayIdle(victim, self.playeranimidle)) then T(self, "player play idle failed") end
 				self.chop, self.chopClock = Chop.Chopping, 5.0
 			else
-				if not (victim and victim:PlayIdle(self.animidle)) then T(self, "play idle failed") end
+				if not (victim and world.Actor.PlayIdle(victim, self.animidle)) then T(self, "play idle failed") end
 				self.chop, self.chopClock = Chop.Chopping, 2.0
 			end
 			T(self, "idle played, clean up next")
 		else
-			if self.isPlayer then self.mq101:SetStage(98) end
+			if self.isPlayer then world.Quest.SetCurrentStageID(self.mq101, 98) end
 			if self.executioneeactor then
-				self.executioneeactor:RemoveDependentAnimatedObjectReference(self.executioneractor)
-				self.executioneeactor:RemoveDependentAnimatedObjectReference(self.executionguardactor)
+				world.ObjectReference.RemoveDependentAnimatedObjectReference(self.executioneeactor, self.executioneractor)
+				world.ObjectReference.RemoveDependentAnimatedObjectReference(self.executioneeactor, self.executionguardactor)
 			end
 			self.executioneeactor = nil
 			self.chop = Chop.Idle

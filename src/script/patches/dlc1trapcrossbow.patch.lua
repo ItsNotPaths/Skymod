@@ -6,6 +6,7 @@
 -- shot. OnCellAttach's first-load check no longer waits for a resumed shot: a trap can only be
 -- firing after it has loaded once.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Fire = rt.sequence("Idle", "Windup", "Firing")
@@ -25,19 +26,19 @@ return function(C)
 			end
 			return
 		end
-		self:PlayAnimation("Trigger")
-		self.TrapCrossbowWeapon:Fire(self.form, self.TrapCrossbowAmmo)
+		world.ObjectReference.PlayAnimation(self, "Trigger")
+		world.Weapon.Fire(self.TrapCrossbowWeapon, self.form, self.TrapCrossbowAmmo)
 		self.shotCount = self.shotCount - 1
-		self:RegisterForAnimationEvent(self, "Trans02")
+		world.Form.RegisterForAnimationEvent(self, self, "Trans02")
 		self.fire = S.Firing
 	end
 
 	function C:fireTrap()
-		if self.lastActivateRef == rt.static("Game", "GetPlayer") then return self:playerActivated() end
+		if self.lastActivateRef == world.Game.GetPlayer() then return self:playerActivated() end
 		if self.TrapDisarmed or self.fire ~= S.Idle then return end
 		self.isFiring = true
 		if not self.weaponResolved then self:ResolveLeveledWeapon() end
-		if self.WindupSound then self.WindupSound:Play(self) end
+		if self.WindupSound then world.Sound.Play(self.WindupSound, self) end
 		self.fire = S.Windup
 		self.t = self.initialDelay
 		self:OnTick()
@@ -72,6 +73,6 @@ return function(C)
 	function Reset:OnBeginState()
 		self.shotCount = 1
 		self:GotoState("Idle")
-		self:PlayAnimation("Reset")
+		world.ObjectReference.PlayAnimation(self, "Reset")
 	end
 end

@@ -3,6 +3,7 @@
 -- played the linked door's Open or Close and waited for it. Now the pitcher's event starts the
 -- door and OnTick in busy waits for the door's animation; `inserting` says which way.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.Step = rt.sequence("Idle", "Pitcher", "Door")
@@ -15,40 +16,40 @@ return function(C)
 	local function start(self, inserting, anim)
 		self.inserting = inserting
 		self.step = S.Pitcher
-		self:RegisterForAnimationEvent(self, "done")
-		self:PlayAnimation(anim)
+		world.Form.RegisterForAnimationEvent(self, self, "done")
+		world.ObjectReference.PlayAnimation(self, anim)
 	end
 
 	function Waiting:OnActivate(akActionRef)
-		local player = rt.static("Game", "GetPlayer")
+		local player = world.Game.GetPlayer()
 		if akActionRef ~= player then return end
 		self:GotoState("busy")
-		self.myLink = self:GetLinkedRef()
+		self.myLink = world.ObjectReference.GetLinkedRef(self)
 		if self.bInserted then
-			player:AddItem(self.pitcher)
+			world.ObjectReference.AddItem(player, self.pitcher)
 			return start(self, false, "Take")
 		end
-		if player:GetItemCount(self.pitcher) < 1 then
-			self.myMessage:Show()
+		if world.ObjectReference.GetItemCount(player, self.pitcher) < 1 then
+			world.Message.Show(self.myMessage)
 			return self:GotoState("waiting")
 		end
-		player:RemoveItem(self.pitcher)
+		world.ObjectReference.RemoveItem(player, self.pitcher)
 		start(self, true, "Place")
 	end
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		if self.step ~= S.Pitcher or akSource ~= self or asEventName ~= "done" then return end
 		self.bInserted = self.inserting
-		if self.myDust then self.myDust:Activate(self) end
-		rt.static("Game", "ShakeCamera", self, 0.3, 2)
-		rt.static("Game", "ShakeController", 0.7, 0.7, 2)
-		if self.myLink then self.myLink:PlayAnimation(self.inserting and "Open" or "Close") end
+		if self.myDust then world.ObjectReference.Activate(self.myDust, self) end
+		world.Game.ShakeCamera(self, 0.3, 2)
+		world.Game.ShakeController(0.7, 0.7, 2)
+		if self.myLink then world.ObjectReference.PlayAnimation(self.myLink, self.inserting and "Open" or "Close") end
 		self.step = S.Door
 	end
 
 	function Busy:OnTick()
 		if self.step ~= S.Door then return end
-		if self.myLink and self.myLink:IsAnimRunning(self.inserting and "Open" or "Close") then return end
+		if self.myLink and world.ObjectReference.IsAnimRunning(self.myLink, self.inserting and "Open" or "Close") then return end
 		self.step = S.Idle
 		self:GotoState("waiting")
 	end

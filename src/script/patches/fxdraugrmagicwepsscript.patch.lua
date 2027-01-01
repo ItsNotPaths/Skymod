@@ -2,6 +2,7 @@
 -- OnEquipped polled IsWeaponDrawn every 0.1s, then (once, per doOnce) waited 0.3s and played the
 -- streak effect. Both waits are now timers, gated by OnTick.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
@@ -19,7 +20,7 @@ return function(C)
 
 	function Busy:OnTick()
 		if self.waiting then
-			if not self.pendingActor:IsWeaponDrawn() then return end
+			if not world.Actor.IsWeaponDrawn(self.pendingActor) then return end
 			self.waiting = false
 			if self.doonce == 0 then
 				self.fxT = 0.3
@@ -30,7 +31,7 @@ return function(C)
 		end
 		if self.fxT == nil or self.fxT > 0 then return end
 		self.fxT = nil
-		self.fxdraugrmagicswordstreakeffect:Play(self.pendingActor, -1)
+		world.VisualEffect.Play(self.fxdraugrmagicswordstreakeffect, self.pendingActor, -1)
 		self.doonce = 1
 		self:GotoState("")
 	end

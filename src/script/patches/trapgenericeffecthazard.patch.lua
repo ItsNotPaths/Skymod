@@ -4,6 +4,7 @@
 -- a timer set to n. The Papyrus body calls GotoState("Reset") twice when it stops while loaded
 -- (redundant: the second call lands on the same state); this keeps the one call.
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local FireTrap = rt.sequence("Idle", "AwaitDelay", "Check", "AfterPass")
 
@@ -19,8 +20,8 @@ local function finish(self)
     if self.isLoaded then
         self.isFiring = false
         if self.myHazardRef then
-            self.myHazardRef:Disable(false)
-            self.myHazardRef:Delete()
+            world.ObjectReference.Disable(self.myHazardRef, false)
+            world.ObjectReference.Delete(self.myHazardRef)
         end
     end
     self:GotoState("Reset")
@@ -37,7 +38,7 @@ local fire_steps = {
             return FireTrap.Idle
         end
         if not self.HazardIsPlaced then
-            self.myHazardRef = self:PlaceAtMe(self.myHazard, 1, false, false)
+            self.myHazardRef = world.ObjectReference.PlaceAtMe(self, self.myHazard, 1, false, false)
             self.HazardIsPlaced = true
             self.fireWait = 0.0
         else
@@ -64,7 +65,7 @@ return function(C)
         self.isFiring = true
         self.finishedPlaying = false
         self.firingTime = self.minimumFiringTime
-        if self.WindupSound then self.WindupSound:Play(self) end
+        if self.WindupSound then world.Sound.Play(self.WindupSound, self) end
         self.fireWait, self.fireStage = self.initialDelay, FireTrap.AwaitDelay
     end
 
