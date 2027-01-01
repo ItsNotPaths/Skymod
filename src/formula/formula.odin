@@ -1,28 +1,32 @@
 package formula
 
-// A formula is a string of arithmetic over named variables, compiled once and evaluated by the engine
-// (progression math, zone levels). Numbers, the formula's variables, + - * / ^ (^ binds
-// right and above unary -), comparisons < <= > >= == != and `and`, `or` (1 or 0), parentheses, and
-// min, max, clamp, floor, ceil, round, abs, sqrt, and select(x, a, b): a when x > 0, else b.
+// A formula is arithmetic over named variables and optional `let` steps, compiled once to postfix
+// bytecode. Supports + - * / ^, unary +/-, comparisons, `and`/`or`, parentheses, and math helpers.
 
 import "core:math"
 import "core:strconv"
 import "core:strings"
 
+Binding :: struct {
+	name, expr: string,
+}
+
 Formula :: struct {
-	src:  string, // owned
-	code: []Instr, // owned; postfix
+	src:    string, // owned
+	code:   []Instr, // owned; postfix
+	locals: int, // number of `let` slots
 }
 
 Instr :: struct {
 	op:    Op,
 	value: f64, // .Number
-	index: int, // .Var: the variable; .Call: the function
+	index: int, // .Var: input or local index; .Store: local slot; .Call: function
 }
 
 Op :: enum u8 {
 	Number,
 	Var,
+	Store,
 	Add,
 	Sub,
 	Mul,
@@ -48,20 +52,41 @@ Function :: struct {
 FUNCTIONS := [?]Function{{"min", 2}, {"max", 2}, {"clamp", 3}, {"floor", 1}, {"ceil", 1}, {"round", 1}, {"abs", 1}, {"sqrt", 1}, {"select", 3}}
 
 MAX_STACK :: 32
+MAX_LOCALS :: 16
 
 // compile turns `src` into a formula over `vars`. On failure `err` says why and nothing is allocated.
 compile :: proc(src: string, vars: []string, allocator := context.allocator) -> (f: Formula, err: string) {
-	p := Parser{src = src, vars = vars}
-	p.code = make([dynamic]Instr, context.temp_allocator)
+	return compile_with_lets(src, vars, nil, allocator)
+}
+
+// compile_with_lets compiles optional sequential `let` bindings followed by the final `src` expression.
+compile_with_lets :: proc(src: string, vars: []string, lets: []Binding, allocator := context.allocator) -> (f: Formula, err: string) {
+	if len(lets) > MAX_LOCALS {return {}, "too many let bindings"}
+	code := make([dynamic]Instr, context.temp_allocator)
+	names := make([dynamic]string, 0, len(vars) + len(lets), context.temp_allocator)
+	append(&names, ..vars)
+	for b, i in lets {
+		if b.name == "" {return {}, "empty let name"}
+		if err := parse_into(b.expr, names[:], &code); err != "" {return {}, err}
+		append(&code, Instr{op = .Store, index = i})
+		append(&names, b.name)
+	}
+	if err := parse_into(src, names[:], &code); err != "" {return {}, err}
+	if depth(code[:]) > MAX_STACK {return {}, "too deeply nested"}
+	f.src = strings.clone(src, allocator)
+	f.code = make([]Instr, len(code), allocator)
+	f.locals = len(lets)
+	copy(f.code, code[:])
+	return f, ""
+}
+
+@(private)
+parse_into :: proc(src: string, vars: []string, code: ^[dynamic]Instr) -> string {
+	p := Parser{src = src, vars = vars, code = code}
 	next(&p)
 	expr(&p, 0)
 	if p.err == "" && p.tok.kind != .End {p.err = "unexpected text"}
-	if p.err == "" && depth(p.code[:]) > MAX_STACK {p.err = "too deeply nested"}
-	if p.err != "" {return {}, p.err}
-	f.src = strings.clone(src, allocator)
-	f.code = make([]Instr, len(p.code), allocator)
-	copy(f.code, p.code[:])
-	return f, ""
+	return p.err
 }
 
 destroy :: proc(f: ^Formula, allocator := context.allocator) {
@@ -73,12 +98,19 @@ destroy :: proc(f: ^Formula, allocator := context.allocator) {
 // eval runs a formula with `values` in the order of the variables it was compiled with.
 eval :: proc(f: Formula, values: []f64) -> f64 {
 	stack: [MAX_STACK]f64
+	locals: [MAX_LOCALS]f64
 	n := 0
 	for ins in f.code {
 		switch ins.op {
 		case .Number: stack[n] = ins.value; n += 1
-		case .Var:    stack[n] = values[ins.index]; n += 1
-		case .Neg:    stack[n - 1] = -stack[n - 1]
+		case .Var:
+			v := values[ins.index] if ins.index < len(values) else locals[ins.index - len(values)]
+			stack[n] = v
+			n += 1
+		case .Store:
+			n -= 1
+			locals[ins.index] = stack[n]
+		case .Neg: stack[n - 1] = -stack[n - 1]
 		case .Add, .Sub, .Mul, .Div, .Pow, .Lt, .Le, .Gt, .Ge, .Eq, .Ne, .And, .Or:
 			n -= 1
 			stack[n - 1] = binary_op(ins.op, stack[n - 1], stack[n])
@@ -134,6 +166,7 @@ depth :: proc(code: []Instr) -> int {
 	for ins in code {
 		switch ins.op {
 		case .Number, .Var: n += 1
+		case .Store:        n -= 1
 		case .Add, .Sub, .Mul, .Div, .Pow, .Lt, .Le, .Gt, .Ge, .Eq, .Ne, .And, .Or: n -= 1
 		case .Neg:
 		case .Call:         n -= FUNCTIONS[ins.index].arity - 1
@@ -165,13 +198,13 @@ Parser :: struct {
 	pos:  int,
 	tok:  Token,
 	vars: []string,
-	code: [dynamic]Instr,
+	code: ^[dynamic]Instr,
 	err:  string,
 }
 
 @(private)
 next :: proc(p: ^Parser) {
-	for p.pos < len(p.src) && (p.src[p.pos] == ' ' || p.src[p.pos] == '\t') {p.pos += 1}
+	for p.pos < len(p.src) && (p.src[p.pos] == ' ' || p.src[p.pos] == '\t' || p.src[p.pos] == '\n' || p.src[p.pos] == '\r') {p.pos += 1}
 	if p.pos >= len(p.src) {p.tok = {.End, ""}; return}
 	start := p.pos
 	c := p.src[p.pos]
@@ -235,7 +268,7 @@ expr :: proc(p: ^Parser, min_prec: int) {
 		if !ok || prec < min_prec {return}
 		next(p)
 		expr(p, prec if right else prec + 1)
-		append(&p.code, Instr{op = op})
+		append(p.code, Instr{op = op})
 	}
 }
 
@@ -244,7 +277,12 @@ unary :: proc(p: ^Parser) {
 	if p.tok.kind == .Op && p.tok.text == "-" {
 		next(p)
 		expr(p, UNARY_PREC)
-		append(&p.code, Instr{op = .Neg})
+		append(p.code, Instr{op = .Neg})
+		return
+	}
+	if p.tok.kind == .Op && p.tok.text == "+" {
+		next(p)
+		expr(p, UNARY_PREC)
 		return
 	}
 	primary(p)
@@ -257,7 +295,7 @@ primary :: proc(p: ^Parser) {
 	case .Number:
 		v, ok := strconv.parse_f64(t.text)
 		if !ok {p.err = "bad number"; return}
-		append(&p.code, Instr{op = .Number, value = v})
+		append(p.code, Instr{op = .Number, value = v})
 		next(p)
 	case .Name:
 		next(p)
@@ -265,8 +303,8 @@ primary :: proc(p: ^Parser) {
 			call(p, t.text)
 			return
 		}
-		for v, i in p.vars {
-			if v == t.text {append(&p.code, Instr{op = .Var, index = i}); return}
+		for i := len(p.vars) - 1; i >= 0; i -= 1 {
+			if p.vars[i] == t.text {append(p.code, Instr{op = .Var, index = i}); return}
 		}
 		p.err = "unknown variable"
 	case .Op:
@@ -292,7 +330,7 @@ call :: proc(p: ^Parser, name: string) {
 		expr(p, 0)
 	}
 	expect(p, ")")
-	append(&p.code, Instr{op = .Call, index = fi})
+	append(p.code, Instr{op = .Call, index = fi})
 }
 
 @(private)

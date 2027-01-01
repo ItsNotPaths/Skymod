@@ -1363,13 +1363,6 @@ function rt.level_up_choice(name, changes)
   __level_up_choice(name, changes)
 end
 
--- rt.formula(name, src) replaces one of the engine's named formulas (worldstate.FORMULAS) with a
--- string of math over its variables. Only inside OnGameLoaded; the last one wins.
-function rt.formula(name, src)
-  if not game_loading then error("rt.formula outside OnGameLoaded", 2) end
-  __formula(name, src)
-end
-
 -- rt.zone(def) makes a volume at a ref's place and returns its ref, which hears OnTriggerEnter and
 -- OnTriggerLeave like an authored trigger and goes when deleted or when its lifetime runs out:
 --   rt.zone { at = ref, shape = { sphere = radius } or { box = { x, y, z } }, lifetime = seconds,

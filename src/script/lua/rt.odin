@@ -32,7 +32,6 @@ setup_rt :: proc(vm: ^VM) -> bool {
 		{"__script_layers", rt_script_layers},
 		{"__anim_event", rt_anim_event},
 		{"__actor_value", rt_actor_value},
-		{"__formula", rt_formula},
 		{"__level_up_choice", rt_level_up_choice},
 		{"__av_part", rt_av_part},
 		{"__seed_spell", rt_seed_spell},
@@ -70,20 +69,6 @@ rt_actor_value :: proc "c" (L: ^lua.State) -> c.int {
 		return 0
 	}
 	worldstate.av_create(vm.ctx.ws, to_string(L, 1), f32(lua.tonumber(L, 2)), kind)
-	return 0
-}
-
-// __formula(name, src) is rt.formula's engine half.
-@(private)
-rt_formula :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	name, ok := reflect.enum_from_name(worldstate.Formula_Name, to_string(L, 1))
-	if !ok {
-		log.warnf("script: rt.formula: no formula named %q", to_string(L, 1))
-		return 0
-	}
-	worldstate.set_formula(vm.ctx.ws, name, to_string(L, 2))
 	return 0
 }
 

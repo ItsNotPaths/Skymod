@@ -24,6 +24,9 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "x", "type": "decimal", "required": true},
 		{"name": "y", "type": "decimal", "required": true},
 		{"name": "z", "type": "decimal", "required": true}]},
+	{"name": "formula_let", "fields": [
+		{"name": "name", "type": "text", "required": true},
+		{"name": "expr", "type": "text", "required": true}]},
 	{"name": "script_prop", "fields": [
 		{"name": "name", "type": "text", "required": true},
 		{"name": "prop_type", "type": "text", "required": true},
@@ -753,6 +756,9 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "bench", "type": "symbol"},
 		{"name": "ingredients", "type": "item_count", "many": true},
 		{"name": "conditions", "type": "condition_expr"}]},
+	{"name": "formula", "fields": [
+		{"name": "let", "type": "formula_let", "many": true},
+		{"name": "expr", "type": "text", "required": true}]},
 	{"name": "other_form", "fields": [
 		{"name": "editor_id", "type": "text"},
 		{"name": "record_type", "type": "text", "required": true},
@@ -770,6 +776,10 @@ RPG_SCHEMA_JSON :: `{
 		{"name": "carried_light", "type": "boolean"},
 		{"name": "equip_type", "type": "symbol"},
 		{"name": "craft_bench", "type": "boolean"},
+		{"name": "bench_type", "type": "integer"},
+		{"name": "bench_skill", "type": "text"},
+		{"name": "soul", "type": "integer"},
+		{"name": "soul_capacity", "type": "integer"},
 		{"name": "idle_flags", "type": "integer"},
 		{"name": "book_skill", "type": "text"},
 		{"name": "book_spell", "type": "symbol"},

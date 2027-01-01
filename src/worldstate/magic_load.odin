@@ -14,6 +14,7 @@ import "core:strconv"
 import "core:strings"
 import "../formats/esm"
 import "../formid"
+import "../formula"
 import "../gamedb"
 import ink "../inklib/bindings"
 import "../magicphys"
@@ -43,6 +44,23 @@ load_magic :: proc(ws: ^World_State, db: ^gamedb.DB) {
 	for r in ink.present(state, "shout") {load_shout(l, r)}
 	for r in ink.present(state, "consumable") {load_item(l, r)}
 	for r in ink.present(state, "perk") {load_perk(l, r)}
+	for r in ink.present(state, "formula") {load_formula(l, r)}
+}
+
+@(private = "file")
+load_formula :: proc(l: Loader, r: ^ink.Record) {
+	id := ink.record_id(r)
+	name, ok := formula_by_id(id)
+	if !ok {
+		log.warnf("records: formula: unknown formula %q", id)
+		return
+	}
+	raw_lets := ink.items(ink.get(r, "let"))
+	lets := make([]formula.Binding, len(raw_lets), context.temp_allocator)
+	for v, i in raw_lets {
+		lets[i] = {name = ink.as_text(ink.get(v, "name")), expr = ink.as_text(ink.get(v, "expr"))}
+	}
+	set_formula_lets(l.ws, name, ink.as_text(ink.get(r, "expr")), lets)
 }
 
 // ── names and forms ──────────────────────────────────────────────────────────

@@ -20,6 +20,7 @@ import "../../src/conditions"
 import "../../src/formid"
 import "../../src/formats/esm"
 import "../../src/gamedb"
+import "../../src/records"
 import "../../src/script"
 import slua "../../src/script/lua"
 import "../../src/worldstate"
@@ -297,7 +298,6 @@ ZONES_LUA :: `local rt = require('skymod.rt')
 local C = rt.class("Zones", nil)
 local listen = rt.native("Form", "RegisterForZoneLevelSet", false)
 C.__fn["ongameloaded"] = function(self)
-  rt.formula("ZoneLevel", "level + 3")
   listen(self)
 end
 C.__fn["onzonelevelset"] = function(self, zone, level) __zone = { zone, level } end
@@ -1436,6 +1436,11 @@ test_zone_level_hooks :: proc(t: ^testing.T) {
 	f.db.quest_baseline[QUEST] = {}
 	f.db.zones = make(map[gamedb.Form_ID]gamedb.Zone, context.temp_allocator)
 	f.db.zones[ZONE] = {min_level = 5}
+
+	loaded, lok := records.open_memory_editable({{"zones", `{"masters":[],"records":[{"verb":"define","kind":"formula","id":"zone_level","expr":"level + 3"}]}`}})
+	testing.expect(t, lok, "open zone formula")
+	defer records.close_records(&loaded)
+	worldstate.set_records(&f.ws.content, loaded.state)
 
 	slua.start_game(&f.vm, &f.db)
 	testing.expect_value(t, worldstate.zone_level(&f.ws, &f.db, ZONE), 8) // min 5, plus the formula's 3
