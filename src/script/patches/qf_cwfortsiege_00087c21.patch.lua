@@ -25,8 +25,8 @@ return function(C)
 	-- The aliases named prefix1..prefixN, in order, then None up to `slots`.
 	local function aliases(self, prefix, n, slots)
 		local t = {}
-		for i = 1, slots or n do t[i - 1] = i <= n and self[prefix .. i] or rt.None end
-		return table.unpack(t, 0, (slots or n) - 1)
+		for i = 1, slots or n do t[i] = i <= n and self[prefix .. i] or rt.None end
+		return table.unpack(t, 1, slots or n)
 	end
 
 	local function each(self, prefix, n, fn, ...)

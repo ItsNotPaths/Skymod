@@ -89,13 +89,13 @@ return function(C)
 				return
 			end
 			if crest(self) and self.DLC1LD:IsRunning() and not crest(self):Is3DLoaded() then return end
-		elseif crest(self):IsAnimRunning(REPLAY[self.replay - 1][1]) then
+		elseif crest(self):IsAnimRunning(REPLAY[self.replay][2]) then
 			return
 		end
 		while self.replay < #REPLAY do
 			self.replay = self.replay + 1
-			local step = REPLAY[self.replay - 1]
-			if self.animState >= step[0] then return crest(self):PlayAnimation(step[1]) end
+			local step = REPLAY[self.replay]
+			if self.animState >= step[1] then return crest(self):PlayAnimation(step[2]) end
 		end
 		self.replay = -1
 	end

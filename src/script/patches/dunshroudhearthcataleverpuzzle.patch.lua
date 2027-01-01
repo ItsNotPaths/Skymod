@@ -17,7 +17,7 @@ return function(C)
 		for i = 1, 3 do
 			local lever = self["Lever" .. i]
 			if triggerRef == lever then
-				for _, g in ipairs(GATES[i - 1]) do self["Gate" .. g]:Activate(self) end
+				for _, g in ipairs(GATES[i]) do self["Gate" .. g]:Activate(self) end
 				local up = self["Lever" .. i .. "Up"]
 				self["Lever" .. i .. "Up"] = not up
 				self.lever, self.anim = lever, up and "FullPull" or "FullPush"

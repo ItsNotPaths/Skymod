@@ -16,37 +16,35 @@ end
 
 local function act(name) return function(self) self[name]:activate(self) end end
 
--- Explicit [N] keys throughout: this Lua fork is 0-based for positional { a, b } literals, and
--- these lists are walked by 1-based fields (dcStep, and i in 1..4 below).
 local PHASE = {
-	[1] = {
-		[1] = { wait = function(self) return phase_wait(self, 7.0) end, fn = act("draugr05") },
-		[2] = { wait = 2.0, fn = act("draugr12") },
-		[3] = { wait = 1.0, fn = act("draugr16") },
+	{
+		{ wait = function(self) return phase_wait(self, 7.0) end, fn = act("draugr05") },
+		{ wait = 2.0, fn = act("draugr12") },
+		{ wait = 1.0, fn = act("draugr16") },
 	},
-	[2] = {
-		[1] = { wait = function(self) return phase_wait(self, 5.0) end, fn = act("draugr03") },
-		[2] = { wait = 2.0, fn = act("draugr07") },
-		[3] = { wait = 1.0, fn = act("draugr10") },
-		[4] = { wait = 3.0, fn = act("draugr13") },
-		[5] = { wait = 5.0, fn = act("draugr15") },
+	{
+		{ wait = function(self) return phase_wait(self, 5.0) end, fn = act("draugr03") },
+		{ wait = 2.0, fn = act("draugr07") },
+		{ wait = 1.0, fn = act("draugr10") },
+		{ wait = 3.0, fn = act("draugr13") },
+		{ wait = 5.0, fn = act("draugr15") },
 	},
-	[3] = {
-		[1] = { wait = function(self) return phase_wait(self, 7.0) end, fn = act("draugr01") },
-		[2] = { wait = 1.0, fn = act("draugr06") },
-		[3] = { wait = 2.0, fn = act("draugr09") },
-		[4] = { wait = 3.0, fn = act("draugr02") },
-		[5] = { wait = 3.0, fn = act("draugr14") },
+	{
+		{ wait = function(self) return phase_wait(self, 7.0) end, fn = act("draugr01") },
+		{ wait = 1.0, fn = act("draugr06") },
+		{ wait = 2.0, fn = act("draugr09") },
+		{ wait = 3.0, fn = act("draugr02") },
+		{ wait = 3.0, fn = act("draugr14") },
 	},
-	[4] = {
-		[1] = { wait = function(self) return phase_wait(self, 7.0) end, fn = act("draugr04") },
-		[2] = { wait = 1.0, fn = act("draugr08") },
-		[3] = { wait = 5.0, fn = act("draugr11") },
-		[4] = { wait = 1.0, fn = act("draugr17") },
-		[5] = { wait = 1.0, fn = act("bossDraugr") },
+	{
+		{ wait = function(self) return phase_wait(self, 7.0) end, fn = act("draugr04") },
+		{ wait = 1.0, fn = act("draugr08") },
+		{ wait = 5.0, fn = act("draugr11") },
+		{ wait = 1.0, fn = act("draugr17") },
+		{ wait = 1.0, fn = act("bossDraugr") },
 	},
 }
-local PHASE_BOOL = { [1] = "phaseOne", [2] = "phaseTwo", [3] = "phaseThree", [4] = "phaseFour" }
+local PHASE_BOOL = { "phaseOne", "phaseTwo", "phaseThree", "phaseFour" }
 local PHASE_READY = { [2] = "phaseTwoReady", [3] = "phaseThreeReady", [4] = "phaseFourReady" }
 
 return function(C)

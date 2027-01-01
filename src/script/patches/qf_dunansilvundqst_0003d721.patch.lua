@@ -25,7 +25,7 @@ return function(C)
 	C.__vars.summonT = rt.timer(0.0)
 	C.__vars.summonAlias = rt.form("ReferenceAlias")
 	C.__vars.frag = rt.int(0)   -- which fragment owns the running summon queue, 0 = none
-	C.__vars.fragIdx = rt.int(0)
+	C.__vars.fragIdx = rt.int(0) -- aliases done
 
 	function C:ansilvundSummonEffect(myAlias)
 		if self.summonBusy then return end -- a run happens once
@@ -45,8 +45,8 @@ return function(C)
 		rt.static("Game", "ShakeCamera", rt.None, f.shake, 0.0)
 		rt.static("Game", "ShakeController", self[f.l], self[f.r], self[f.dur])
 		self.frag = n
-		self.fragIdx = 0 -- 0-based: aliases is a plain array literal, indices start at 0
-		self:ansilvundSummonEffect(self[f.aliases[0]])
+		self.fragIdx = 0
+		self:ansilvundSummonEffect(self[f.aliases[1]])
 	end
 
 	function C:Fragment_0() start_fragment(self, 1) end
@@ -63,7 +63,7 @@ return function(C)
 				local f = FRAGS[self.frag]
 				self.fragIdx = self.fragIdx + 1
 				if self.fragIdx < #f.aliases then
-					self:ansilvundSummonEffect(self[f.aliases[self.fragIdx]])
+					self:ansilvundSummonEffect(self[f.aliases[self.fragIdx + 1]])
 				else
 					self.summonT = self.controllershakeduration01 - DELAY * #f.aliases -- Duration01 in all three fragments, as in Papyrus
 				end

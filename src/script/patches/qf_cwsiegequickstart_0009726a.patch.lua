@@ -22,11 +22,11 @@ return function(C)
 		local companions = { q.AelaTheHuntressREF, q.FarkasREF, q.AthisREF, q.RiaREF }
 		if self.companionsHomeOwed then
 			self.companionsHomeOwed = false
-			for i = 0, 3 do companions[i]:MoveToMyEditorLocation() end
+			for _, c in ipairs(companions) do c:MoveToMyEditorLocation() end
 			return
 		end
 		self.companionsGoneOwed = false
-		for i = 0, 3 do companions[i]:Disable() end
+		for _, c in ipairs(companions) do c:Disable() end
 		q.MQ103:Stop()
 		q.C00GiantREF:Disable()
 		q.C00GiantREF:MoveTo(q.RunilREF) -- he would not disable

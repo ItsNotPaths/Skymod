@@ -33,14 +33,14 @@ return function(C)
 		local n = 0
 		while obj and n < SLOTS do
 			local wasDisabled = obj:IsDisabled()
-			self.toggleObj[n] = obj
-			self.toggleWasDisabled[n] = wasDisabled
+			rt.aset(self.toggleObj, n, obj)
+			rt.aset(self.toggleWasDisabled, n, wasDisabled)
 			if wasDisabled then obj:Enable() else obj:Disable() end
 			n = n + 1
 			obj = obj:GetLinkedRef()
 		end
 		self.toggleIdx = n - 1
-		self.toggleT = (n > 0 and self.toggleWasDisabled[n - 1]) and 0.01 or 0.0
+		self.toggleT = (n > 0 and rt.aget(self.toggleWasDisabled, n - 1)) and 0.01 or 0.0
 		self.priorState = self:GetState()
 		self:GotoState("unwinding")
 		self:OnTick()
@@ -49,11 +49,11 @@ return function(C)
 	function Unwinding:OnTick()
 		while self.toggleIdx >= 0 and self.toggleT <= 0 do
 			local i = self.toggleIdx
-			if self.toggleWasDisabled[i] then
-				self.toggleObj[i]:ApplyHavokImpulse(0, 0, 1, 1)
+			if rt.aget(self.toggleWasDisabled, i) then
+				rt.aget(self.toggleObj, i):ApplyHavokImpulse(0, 0, 1, 1)
 			end
 			self.toggleIdx = i - 1
-			self.toggleT = (self.toggleIdx >= 0 and self.toggleWasDisabled[self.toggleIdx]) and 0.01 or 0.0
+			self.toggleT = (self.toggleIdx >= 0 and rt.aget(self.toggleWasDisabled, self.toggleIdx)) and 0.01 or 0.0
 		end
 		if self.toggleIdx < 0 then
 			if self.gotoInactiveAfterToggle then

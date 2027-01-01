@@ -18,8 +18,8 @@ return function(C)
 	end
 
 	for i, a in ipairs(AFTER) do
-		rt.state(C, "position0" .. (i + 1)).OnActivate = function(self, triggerRef)
-			self:RotatePillarToState(a[0], i + 1)
+		rt.state(C, "position0" .. i).OnActivate = function(self, triggerRef)
+			self:RotatePillarToState(a[1], i)
 		end
 	end
 
@@ -27,11 +27,11 @@ return function(C)
 		if akSource ~= self then return end
 		for n = 1, 3 do
 			if asEventName == "Turned0" .. n then
-				local a = AFTER[n - 1]
-				self.localState = a[0]
-				self.myLinkedRef.puzzleSolved = a[1]
-				self.myLinkedRef.altSolution = a[2]
-				return self:GotoState("position0" .. a[0])
+				local a = AFTER[n]
+				self.localState = a[1]
+				self.myLinkedRef.puzzleSolved = a[2]
+				self.myLinkedRef.altSolution = a[3]
+				return self:GotoState("position0" .. a[1])
 			end
 		end
 	end

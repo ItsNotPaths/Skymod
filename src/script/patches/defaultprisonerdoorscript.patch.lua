@@ -7,7 +7,7 @@ local rt = require('skymod.rt')
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
 	C.__vars.t = rt.timer(0.0)
-	C.__vars.pi = rt.int(-1) -- the next prisoner to walk; -1: no walk under way
+	C.__vars.pi = rt.int(-1) -- prisoners walked so far; -1: no walk under way
 	C.__vars.evaluating = rt.form("Actor") -- the prisoner whose EvaluatePackage is due after its 0.1 s
 	local Waiting = rt.state(C, "WaitingToBeOpened")
 
@@ -29,8 +29,8 @@ return function(C)
 		end
 		local list = prisoners(self)
 		while self.pi < #list do
-			local p = list[self.pi]
 			self.pi = self.pi + 1
+			local p = list[self.pi]
 			if p then
 				rt.cast(p, "actor"):RemoveFromFaction(self.dunprisonerfaction)
 				self.evaluating = p

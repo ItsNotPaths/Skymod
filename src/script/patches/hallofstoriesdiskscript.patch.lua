@@ -24,10 +24,10 @@ return function(C)
 	end
 
 	for i, to in ipairs({ 2, 3, 1 }) do
-		rt.state(C, "position0" .. (i + 1)).OnActivate = function(self, triggerRef)
+		rt.state(C, "position0" .. i).OnActivate = function(self, triggerRef)
 			if triggerRef ~= rt.static("Game", "GetPlayer") or self.myLinkedRef:GetState() == "busy" then return end
 			self:GotoState("busy")
-			self:RotateRingToState(to, i + 1)
+			self:RotateRingToState(to, i)
 		end
 	end
 

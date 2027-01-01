@@ -75,16 +75,16 @@ return function(C)
 			for i = 1, 4 do self["skull" .. i] = self.palmMarker:PlaceAtMe(self.BoneHumanSkullStatic) end
 			local s = skulls(self)
 			for _, k in ipairs(s) do self.GhostFXShader:Play(k) end
-			local a, off, speed = s[0], 56.0, 15.0
+			local a, off, speed = s[1], 56.0, 15.0
 			a:TranslateTo(a.x - off, a.y, a.z, self:fr(), self:fr(), 180, speed)
-			s[1]:TranslateTo(a.x, a.y + off, a.z, self:fr(), self:fr(), -90, speed)
-			s[2]:TranslateTo(a.x + off, a.y, a.z, self:fr(), self:fr(), 360, speed)
-			s[3]:TranslateTo(a.x, a.y - off, a.z, self:fr(), self:fr(), 90, speed)
+			s[2]:TranslateTo(a.x, a.y + off, a.z, self:fr(), self:fr(), -90, speed)
+			s[3]:TranslateTo(a.x + off, a.y, a.z, self:fr(), self:fr(), 360, speed)
+			s[4]:TranslateTo(a.x, a.y - off, a.z, self:fr(), self:fr(), 90, speed)
 			self.step = S.Circling
 			self.t = self.t + 3.25
 		elseif self.step == S.Circling then
 			local s = skulls(self)
-			local a = s[0]
+			local a = s[1]
 			for i, k in ipairs(s) do k:TranslateTo(a.x, a.y, a.z + 96.0, self:fr(), self:fr(), ({ 0, 90, 180, -90 })[i], 25.0) end
 			self.step = S.Rising
 			self.t = self.t + 2.0

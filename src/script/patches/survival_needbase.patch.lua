@@ -139,20 +139,17 @@ return function(C)
 			self.diseaseQEffect = rt.array(0, "ActiveMagicEffect")
 			self.diseaseQTarget = rt.array(0, "Actor")
 		end
-		self.diseaseQSpell[#self.diseaseQSpell] = akDisease
-		self.diseaseQEffect[#self.diseaseQEffect] = akEffectToDispel
-		self.diseaseQTarget[#self.diseaseQTarget] = akTarget
+		self.diseaseQSpell[#self.diseaseQSpell + 1] = akDisease
+		self.diseaseQEffect[#self.diseaseQEffect + 1] = akEffectToDispel
+		self.diseaseQTarget[#self.diseaseQTarget + 1] = akTarget
 	end
 
 	-- pops the oldest owed disease into the active fields; false if none is waiting
 	local function next_disease(self)
 		local qs, qe, qt = self.diseaseQSpell, self.diseaseQEffect, self.diseaseQTarget
 		if qs == rt.None or #qs == 0 then return false end
-		self.diseaseSpell, self.diseaseEffect, self.diseaseTarget = qs[0], qe[0], qt[0]
-		for j = 0, #qs - 2 do
-			qs[j], qe[j], qt[j] = qs[j + 1], qe[j + 1], qt[j + 1]
-		end
-		qs[#qs - 1], qe[#qe - 1], qt[#qt - 1] = nil, nil, nil
+		self.diseaseSpell, self.diseaseEffect, self.diseaseTarget =
+			table.remove(qs, 1), table.remove(qe, 1), table.remove(qt, 1)
 		return true
 	end
 

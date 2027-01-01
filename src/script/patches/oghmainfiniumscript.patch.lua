@@ -18,7 +18,7 @@ return function(C)
 	local function raise(self, group)
 		for _, av in ipairs(group) do rt.static("Game", "IncrementSkillBy", av, self.Advancement) end
 	end
-	-- choice 1/2/3 (0 is cancel); keyed explicitly since {a, b} starts at 0 in this Lua fork
+	-- by choice; 0 is cancel
 	local SKILLS = {
 		[1] = { "Smithing", "HeavyArmor", "Block", "TwoHanded", "OneHanded", "Marksman" },
 		[2] = { "LightArmor", "Sneak", "Lockpicking", "Pickpocket", "Speechcraft", "Alchemy" },

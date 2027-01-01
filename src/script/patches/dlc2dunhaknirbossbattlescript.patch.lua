@@ -102,12 +102,12 @@ end
 
 local function tick_battle(self)
 	if not self.bpRunning then return end
-	local list = phase_steps[self.bpPhase + 1] -- phase_steps itself keyed explicitly 1..6, not positional
-	while self.bpIdx < #list do -- each step list is positional, so 0-based: valid indices 0..#list-1
-		local entry = list[self.bpIdx]
-		if not step_ready(self, entry[0]) then return end
-		if entry[0] == RITUAL then self.bpT = 0.0 else self.bpT = self.bpT - entry[0] end
-		entry[1](self)
+	local list = phase_steps[self.bpPhase + 1]
+	while self.bpIdx < #list do
+		local entry = list[self.bpIdx + 1]
+		if not step_ready(self, entry[1]) then return end
+		if entry[1] == RITUAL then self.bpT = 0.0 else self.bpT = self.bpT - entry[1] end
+		entry[2](self)
 		self.bpIdx = self.bpIdx + 1
 	end
 	self.phase = self.bpPhase
@@ -122,7 +122,7 @@ return function(C)
 	C.__vars.ritualT = rt.timer(0.0)
 	C.__vars.bpRunning = rt.bool(false)
 	C.__vars.bpPhase = rt.int(0)
-	C.__vars.bpIdx = rt.int(0)
+	C.__vars.bpIdx = rt.int(0) -- steps done
 	C.__vars.bpT = rt.stopwatch(0.0)
 	C.__vars.TickRate = rt.float(0.05)
 

@@ -50,11 +50,11 @@ return function(C)
 	function Lowering:OnTick()
 		while self.step > S.Animating do
 			local due = CHAIN[self.step.name]
-			if self.sw < due[0] then return end
-			self.sw = self.sw - due[0]
+			if self.sw < due[1] then return end
+			self.sw = self.sw - due[1]
 			local last = self.step == S.Light
 			self.step = last and S.Idle or self.step + 1
-			due[1](self)
+			due[2](self)
 			if last then return self:GotoState("") end
 		end
 	end

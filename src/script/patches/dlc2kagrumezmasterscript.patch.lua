@@ -30,13 +30,10 @@ local function which_fight(self)
 	return nil
 end
 
--- Explicit [N] keys throughout: this Lua fork is 0-based for positional { a, b } literals, and
--- these lists are walked by a 1-based step field (script-api.md's own examples use named/explicit
--- keys the same way for this reason).
 local START = {
 	fight1 = {
-		[1] = { wait = 3.0, fn = function(self) self:gemsGoToFightState(); self.Console:PlayAnimation("stage2") end },
-		[2] = { wait = 2.0, fn = function(self)
+		{ wait = 3.0, fn = function(self) self:gemsGoToFightState(); self.Console:PlayAnimation("stage2") end },
+		{ wait = 2.0, fn = function(self)
 			self.Console:PlayAnimation("stage3")
 			self.Console:RampRumble(1, 3, 1500)
 			self.LightEnablerFight01:Enable()
@@ -45,13 +42,13 @@ local START = {
 			self.Fight1PlatformR:SetAnimationVariablefloat("fToggleBlend", 1)
 			self.EncounterEnableMarkerFight01:Enable()
 		end },
-		[3] = { wait = 1.0, fn = function(self)
+		{ wait = 1.0, fn = function(self)
 			self.Gate01:Activate(self.Gate01)
 			self.Gate02:Activate(self.Gate02)
 			self.Gate03:Activate(self.Gate03)
 			self.AmbushTriggerFight01:Activate(self.AmbushTriggerFight01)
 		end },
-		[4] = { wait = 4.0, fn = function(self)
+		{ wait = 4.0, fn = function(self)
 			self.wallSoundLoop = self.StoneWallSlowLoop:Play(self)
 			self.Fight1PlatformL:SetAnimationVariablefloat("fDampRate", 0.0008)
 			self.Fight1PlatformR:SetAnimationVariablefloat("fDampRate", 0.0008)
@@ -60,8 +57,8 @@ local START = {
 		end },
 	},
 	fight2 = {
-		[1] = { wait = 3.0, fn = function(self) self:gemsGoToFightState(); self.Console:PlayAnimation("stage2") end },
-		[2] = { wait = 2.0, fn = function(self)
+		{ wait = 3.0, fn = function(self) self:gemsGoToFightState(); self.Console:PlayAnimation("stage2") end },
+		{ wait = 2.0, fn = function(self)
 			self.Console:PlayAnimation("stage3")
 			self.Console:RampRumble(1, 3, 1500)
 			self.EncounterEnableMarkerFight02:Enable()
@@ -75,8 +72,8 @@ local START = {
 		end },
 	},
 	fight3 = {
-		[1] = { wait = 3.0, fn = function(self) self:gemsGoToFightState(); self.Console:PlayAnimation("stage2") end },
-		[2] = { wait = 2.0, fn = function(self)
+		{ wait = 3.0, fn = function(self) self:gemsGoToFightState(); self.Console:PlayAnimation("stage2") end },
+		{ wait = 2.0, fn = function(self)
 			self.Console:PlayAnimation("stage3")
 			self.Console:RampRumble(1, 4, 1500)
 			self.LightEnablerFight03:Enable()
@@ -159,8 +156,6 @@ local FINISH = {
 	end,
 }
 
--- Explicit [N] keys on `steps` make direct lookups exact regardless of indexing base; walked by
--- nil, not by #steps, since a table with no [0] has an ambiguous length in this 0-based fork.
 local function run_start(self, steps)
 	while true do
 		if self.kagT > 0 then return end
@@ -176,7 +171,7 @@ end
 
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
-	C.__vars.kagStep = rt.int(0) -- 0 idle, else 1-based index into START[state]
+	C.__vars.kagStep = rt.int(0) -- 0 idle, else the index into START[state]
 	C.__vars.kagT = rt.timer(0.0)
 	C.__vars.kagFinishing = rt.bool(false)
 	local Default = rt.state(C, "default")

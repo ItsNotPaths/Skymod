@@ -154,7 +154,8 @@ return function(C)
 		end
 		self.home = H.Idle
 		-- hands left empty or on a staff after the move: clear the animation state (bug 93097)
-		for hand, var in ipairs({ "iLeftHandType", "iRightHandType" }) do
+		for i, var in ipairs({ "iLeftHandType", "iRightHandType" }) do
+			local hand = i - 1
 			local kind = p:GetEquippedItemType(hand)
 			if kind == 8 then
 				p:UnequipItem(p:GetEquippedWeapon(hand == 0), false, true)

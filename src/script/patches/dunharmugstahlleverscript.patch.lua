@@ -18,7 +18,7 @@ return function(C)
 	local R = C.Run
 	C.__vars.run = R.Idle
 	C.__vars.pattern = rt.string("")
-	C.__vars.door_at = rt.int(0)
+	C.__vars.door_at = rt.int(0) -- doors done
 	C.__vars.delay = rt.timer(0.0)
 	C.__vars.TickRate = rt.float(0.1)
 	local Running = rt.state(C, "Running")
@@ -30,7 +30,7 @@ return function(C)
 	local function doors_of(self) return self.run == R.Closing and all_doors or patterns[self.pattern] end
 
 	local function move(self)
-		local n = doors_of(self)[self.door_at]
+		local n = doors_of(self)[self.door_at + 1]
 		local d = door(self, n)
 		if self.run == R.Closing then d:SetOpen(false) else d:SetOpen(not d.isOpen) end
 	end
@@ -62,7 +62,7 @@ return function(C)
 				self.door_at = 0
 				levers(self, true)
 				self:GotoState("Running")
-				if patterns[name][0] == 1 then return self:openDoor01() end
+				if patterns[name][1] == 1 then return self:openDoor01() end
 				self.run = R.Toggling
 				return move(self)
 			end
@@ -86,7 +86,7 @@ return function(C)
 			return move(self)
 		end
 		if self.run == R.Idle then return self:GotoState("") end
-		local n = doors_of(self)[self.door_at]
+		local n = doors_of(self)[self.door_at + 1]
 		if door(self, n).isAnimating then return end
 		next_door(self)
 	end

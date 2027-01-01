@@ -21,8 +21,8 @@ return function(C)
 
 	local function move(self)
 		local m = MOVE[self.to_state]
-		self:RegisterForAnimationEvent(self, m[1])
-		self:PlayAnimation(m[0])
+		self:RegisterForAnimationEvent(self, m[2])
+		self:PlayAnimation(m[1])
 	end
 
 	-- returns true when the dart delay started; the move then waits for it
@@ -57,7 +57,7 @@ return function(C)
 
 	function Busy:OnAnimationEvent(akSource, asEventName)
 		local m = MOVE[self.to_state]
-		if akSource ~= self or not m or asEventName ~= m[1] then return end
+		if akSource ~= self or not m or asEventName ~= m[2] then return end
 		local to = self.to_state
 		self.to_state = ""
 		self:GotoState(to)

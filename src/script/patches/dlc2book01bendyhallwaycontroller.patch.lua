@@ -6,7 +6,7 @@
 -- meanwhile is kept in `want` (the latest wins) and starts when this one ends.
 local rt = require('skymod.rt')
 
-local ANIM = { { "Reset", "done" }, { "Right", "doneRight" }, { "Left", "doneLeft" } } -- by position 0..2
+local ANIM = { [0] = { "Reset", "done" }, [1] = { "Right", "doneRight" }, [2] = { "Left", "doneLeft" } } -- by position
 
 return function(C)
 	C.__vars.going_to = rt.int(-1)
@@ -28,8 +28,8 @@ return function(C)
 			return end_run(self)
 		end
 		self.going_to, self.back_from = pos, back_from
-		self:RegisterForAnimationEvent(self, a[1])
-		self:PlayAnimation(a[0])
+		self:RegisterForAnimationEvent(self, a[2])
+		self:PlayAnimation(a[1])
 	end
 
 	function C:bend(myBend)
@@ -55,7 +55,7 @@ return function(C)
 
 	function C:OnAnimationEvent(akSource, asEventName)
 		local pos = self.going_to
-		if akSource ~= self or pos == -1 or asEventName ~= ANIM[pos][1] then return end
+		if akSource ~= self or pos == -1 or asEventName ~= ANIM[pos][2] then return end
 		self.currentPosition = pos
 		if self.back_from ~= -1 then self.previousPosition = self.back_from end
 		self.going_to, self.back_from = -1, -1

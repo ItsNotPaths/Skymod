@@ -8,7 +8,7 @@ local rt = require('skymod.rt')
 return function(C)
 	C.Run = rt.sequence("Idle", "Windup", "Rising", "Looping", "Lowering")
 	local R = C.Run
-	local LOOP_ANIMS = { "LoopStatic", "Loop", "LoopLong", "TriggerUpLoop" } -- by MovementType, 0-based
+	local LOOP_ANIMS = { "LoopStatic", "Loop", "LoopLong", "TriggerUpLoop" } -- by MovementType, 0..3
 	C.__vars.run = R.Idle
 	C.__vars.t = rt.timer(0.0)
 	C.__vars.lower_event = rt.string("") -- the event that ends the lowering animation playing now
@@ -19,7 +19,7 @@ return function(C)
 		if not self.finishedPlaying and self.isLoaded then
 			self.run = R.Looping
 			self:RegisterForAnimationEvent(self, "EndLoop")
-			self:PlayAnimation(LOOP_ANIMS[self.MovementType])
+			self:PlayAnimation(LOOP_ANIMS[self.MovementType + 1])
 			return
 		end
 		self.hitBase:GotoState("CannotHit")

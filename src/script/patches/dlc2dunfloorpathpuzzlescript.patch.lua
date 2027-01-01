@@ -68,11 +68,11 @@ local function tick_cycle(self)
 	while self.cycle > Cycle.Idle and self.cycle < Cycle.Reset do
 		local next = self.cycle + 1
 		local step = cycle_steps[next.name]
-		local wait = step[0](self)
+		local wait = step[1](self)
 		if self.cycleClock < wait then return end
 		self.cycleClock = self.cycleClock - wait
 		self.cycle = next
-		step[1](self)
+		step[2](self)
 		trace(self, "cycle: " .. next.name)
 	end
 	if self.cycle == Cycle.Reset then self.cycle = Cycle.Idle end

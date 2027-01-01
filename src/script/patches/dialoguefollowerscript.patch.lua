@@ -23,7 +23,7 @@ return function(C)
 		if self:GetState() == "Dismissing" then return end
 		local follower = self.pFollowerAlias and self.pFollowerAlias:GetActorRef()
 		if not follower or follower:IsDead() then return end
-		self[messages[iMessage] or messages[0]]:Show()
+		self[messages[iMessage + 1] or messages[1]]:Show()
 		follower:StopCombatAlarm()
 		follower:AddToFaction(self.pDismissedFollower)
 		follower:SetPlayerTeammate(false)

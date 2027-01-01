@@ -34,12 +34,11 @@ return function(C)
 	function C:AttackTargetArea()
 		local start
 		if not self.clockwise then
-			-- positional { a, b } is 0-based in this Lua fork, matching targetArea's own 0-based range
 			local starts = { self.DLC2MQBossTentacleChainStartCenter, self.DLC2MQBossTentacleChainStart001,
 				self.DLC2MQBossTentacleChainStart002, self.DLC2MQBossTentacleChainStart003,
 				self.DLC2MQBossTentacleChainStart004, self.DLC2MQBossTentacleChainStart005,
 				self.DLC2MQBossTentacleChainStart006 }
-			start = starts[self.targetArea]
+			start = starts[self.targetArea + 1] -- area 0 is the center
 		end
 		-- clockwise true: Papyrus itself does nothing here ("NEED to do other attack here")
 		self.targetArea = 0

@@ -17,9 +17,9 @@ return function(C)
 		self:GotoState("busy")
 		self.to_state = to
 		local m = self.isOnWall and wall or floor
-		self.done_event = m[1]
-		self:RegisterForAnimationEvent(self, m[1])
-		self:PlayAnimation(m[0])
+		self.done_event = m[2]
+		self:RegisterForAnimationEvent(self, m[2])
+		self:PlayAnimation(m[1])
 	end
 
 	rt.state(C, "upPosition").OnActivate = function(self, triggerRef)

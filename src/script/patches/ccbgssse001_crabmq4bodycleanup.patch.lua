@@ -9,12 +9,12 @@ local rt = require('skymod.rt')
 return function(C)
 	function C:CrabDied(akActorRef)
 		local idx = self.currentCrabIndex
-		local dead = self.deadCrabs[idx]
+		local dead = rt.aget(self.deadCrabs, idx)
 		if dead ~= rt.None then
 			dead:DisableNoWait()
 			dead:Delete()
 		end
-		self.deadCrabs[idx] = akActorRef
+		rt.aset(self.deadCrabs, idx, akActorRef)
 		if idx >= self.ccbgssse001_crabmq4alloweddeadcrabs:GetValueInt() - 1 or idx >= #self.deadCrabs - 1 then
 			self.currentCrabIndex = 0
 		else
@@ -24,12 +24,12 @@ return function(C)
 
 	function C:GuardDied(akActorRef)
 		local idx = self.currentGuardIndex
-		local dead = self.deadGuards[idx]
+		local dead = rt.aget(self.deadGuards, idx)
 		if dead ~= rt.None then
 			dead:DisableNoWait()
 			dead:Delete()
 		end
-		self.deadGuards[idx] = akActorRef
+		rt.aset(self.deadGuards, idx, akActorRef)
 		if idx >= self.ccbgssse001_crabmq4alloweddeadguards:GetValueInt() - 1 or idx >= #self.deadGuards - 1 then
 			self.currentGuardIndex = 0
 		else

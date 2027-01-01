@@ -16,9 +16,9 @@ return function(C)
 
 	local function player() return rt.static("Game", "GetPlayer") end
 	local function gem(self, i) return self["PortalGem" .. COLORS[i] .. "Key"] end
-	local function slot(self, i) return self:GetLinkedRef(self["LinkCustom0" .. (i + 1)]) end
+	local function slot(self, i) return self:GetLinkedRef(self["LinkCustom0" .. i]) end
 	local function index_of(self, g)
-		for i = 0, 4 do if gem(self, i) == g then return i end end
+		for i = 1, 5 do if gem(self, i) == g then return i end end
 	end
 
 	local function place(self, i)
@@ -38,7 +38,7 @@ return function(C)
 			return self:GotoState("WaitingForPlacement")
 		end
 		if count == 1 then
-			for i = 0, 4 do
+			for i = 1, 5 do
 				if player():GetItemCount(gem(self, i)) == 1 then return place(self, i) end
 			end
 			return -- as Papyrus: no single gem matched, the socket stays busy
@@ -52,7 +52,7 @@ return function(C)
 		self.MessageOption = self.PortalGemPlaceMessage:Answer()
 		if self.MessageOption < 0 then return self.PortalGemPlaceMessage:Show() end
 		self.asking = false
-		if self.MessageOption >= 0 and self.MessageOption <= 4 then return place(self, self.MessageOption) end
+		if self.MessageOption >= 0 and self.MessageOption <= 4 then return place(self, self.MessageOption + 1) end
 		if self.MessageOption == 5 then self:GotoState("WaitingForPlacement") end
 	end
 

@@ -32,7 +32,7 @@ return function(C)
 		self:GotoState("Changing")
 	end
 
-	local next_creature = { "EncCow", "EncHorseBrown", "EncDog" } -- 0-based: cow at 0
+	local next_creature = { "EncCow", "EncHorseBrown", "EncDog" }
 
 	function Changing:OnTick()
 		if self.step_t > 0 then return end
@@ -44,7 +44,7 @@ return function(C)
 				current(self, n):Disable()
 			end
 			if n < 3 then
-				self["Creature" .. (n + 1)]:ForceRefTo(current(self, n):PlaceAtMe(self[next_creature[n]], 1))
+				self["Creature" .. (n + 1)]:ForceRefTo(current(self, n):PlaceAtMe(self[next_creature[n + 1]], 1))
 			else
 				player():MoveTo(current(self, 3))
 				player():SetAlpha(1)

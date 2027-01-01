@@ -19,9 +19,9 @@ return function(C)
 	end
 
 	for i, to in ipairs({ 2, 3, 1 }) do
-		rt.state(C, "position0" .. (i + 1)).OnActivate = function(self, triggerRef)
+		rt.state(C, "position0" .. i).OnActivate = function(self, triggerRef)
 			if self.mainScript.pillarSolved then return end
-			self:rotatePillar(to, i + 1)
+			self:rotatePillar(to, i)
 			if self:GetState() ~= "busy" then self:GotoState("position0" .. to) end
 		end
 	end

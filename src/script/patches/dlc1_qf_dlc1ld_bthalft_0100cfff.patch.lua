@@ -22,14 +22,14 @@ return function(C)
 	local v = C.__vars
 	v.f0 = F0.Idle
 	v.f10, v.f10_t = F10.Idle, rt.timer(0.0)
-	v.f10_chain = rt.int(0)                        -- which manager chain the walk is on
+	v.f10_chain = rt.int(0)                        -- manager chains walked before this one
 	v.f10_at = rt.form("ObjectReference")          -- the next manager on it
 	v.f26, v.f26_t = F26.Idle, rt.timer(0.0)
 	v.f33, v.f33_t = F33.Idle, rt.timer(0.0)
 	v.f35, v.f35_t = F35.Idle, rt.timer(0.0)
 	v.f36, v.f36_t = F36.Idle, rt.timer(0.0)
 	v.f38, v.f38_t = F38.Idle, rt.timer(0.0)
-	v.f38_burst = rt.int(0)                        -- the next dust burst
+	v.f38_burst = rt.int(0)                        -- dust bursts fired
 	v.TickRate = rt.float(0.1)
 	local split_tick = C.__fn.ontick
 
@@ -106,7 +106,7 @@ return function(C)
 				return
 			end
 			self.f10_chain = self.f10_chain + 1
-			self.f10_at = chains[self.f10_chain]
+			self.f10_at = chains[self.f10_chain + 1]
 		end
 		local manager = self.f10_at
 		self.f10_at = manager:GetLinkedRef()
@@ -214,7 +214,7 @@ return function(C)
 	end
 
 	local function dust_burst(self, i)
-		for _, fx in ipairs(BURSTS[i]) do rt.aget(self.ForgeDustFX, fx):OnActivate(player()) end
+		for _, fx in ipairs(BURSTS[i + 1]) do rt.aget(self.ForgeDustFX, fx):OnActivate(player()) end
 	end
 
 	function C:Fragment_38()
@@ -227,7 +227,7 @@ return function(C)
 		self.MUSDread:Add()
 		self.f38 = F38.Dust
 		self.f38_burst = 1
-		self.f38_t = AFTER[0]
+		self.f38_t = AFTER[1]
 		dust_burst(self, 0)
 	end
 
@@ -236,7 +236,7 @@ return function(C)
 			local i = self.f38_burst
 			if i < #BURSTS then
 				self.f38_burst = i + 1
-				self.f38_t = self.f38_t + AFTER[i]
+				self.f38_t = self.f38_t + AFTER[i + 1]
 				return dust_burst(self, i)
 			end
 			if not katria_here(self) then

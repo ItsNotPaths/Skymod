@@ -21,21 +21,19 @@ local function ring(self, i) return self["WaterfallRing0" .. i] end
 local function ring_start(self, i) return self["WaterfallRingStart0" .. i] end
 local function ring_end(self, i) return self["WaterfallRingEnd0" .. i] end
 
--- Explicit [N] keys throughout: this Lua fork is 0-based for positional { a, b } literals, and
--- these lists are walked by a 1-based step field.
-local DOWN_T = { [1] = 0, [2] = 1, [3] = 3, [4] = 4, [5] = 5, [6] = 6, [7] = 7, [8] = 8, [9] = 9, [10] = 10, [11] = 11 }
+local DOWN_T = { 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11 }
 local DOWN = {
-	[1] = function(self) start_rumble(self); shake(self, 0.3) end,
-	[2] = function(self) translate_to(self, self.WaterDynamic, self.WaterLower) end,
-	[3] = function(self) shake(self, 0.4) end,
-	[4] = function(self) self.LightMarker01:EnableNoWait() end,
-	[5] = function(self) shake(self, 0.4) end,
-	[6] = function(self) self.LightMarker02:EnableNoWait() end,
-	[7] = function(self) shake(self, 0.4) end,
-	[8] = function(self) self.LightMarker03:EnableNoWait() end,
-	[9] = function(self) shake(self, 0.3) end,
-	[10] = function(self) self.LightMarker04:EnableNoWait() end,
-	[11] = function(self)
+	function(self) start_rumble(self); shake(self, 0.3) end,
+	function(self) translate_to(self, self.WaterDynamic, self.WaterLower) end,
+	function(self) shake(self, 0.4) end,
+	function(self) self.LightMarker01:EnableNoWait() end,
+	function(self) shake(self, 0.4) end,
+	function(self) self.LightMarker02:EnableNoWait() end,
+	function(self) shake(self, 0.4) end,
+	function(self) self.LightMarker03:EnableNoWait() end,
+	function(self) shake(self, 0.3) end,
+	function(self) self.LightMarker04:EnableNoWait() end,
+	function(self)
 		rt.static("Sound", "StopInstance", self.rumbleID)
 		shake(self, 0.2)
 		self.bCurrentlyMoving = false
@@ -44,38 +42,38 @@ local DOWN = {
 	end,
 }
 
-local UP_T = { [1] = 0, [2] = 1, [3] = 2, [4] = 3, [5] = 4, [6] = 6, [7] = 8, [8] = 10, [9] = 12, [10] = 14, [11] = 15 }
+local UP_T = { 0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 15 }
 local UP = {
-	[1] = function(self)
+	function(self)
 		for i = 1, 4 do ring(self, i):MoveTo(ring_start(self, i)) end
 		for i = 1, 4 do ring(self, i):EnableNoWait() end
 		self.LightMarker04:DisableNoWait()
 	end,
-	[2] = function(self)
+	function(self)
 		self.WaterfallMarker01:EnableNoWait()
 		self.LightMarker03:DisableNoWait()
 	end,
-	[3] = function(self) self.LightMarker02:DisableNoWait() end,
-	[4] = function(self)
+	function(self) self.LightMarker02:DisableNoWait() end,
+	function(self)
 		self.LightMarker01:DisableNoWait()
 		start_rumble(self)
 		shake(self, 0.3)
 	end,
-	[5] = function(self)
+	function(self)
 		for i = 1, 4 do translate_to(self, ring(self, i), ring_end(self, i)) end
 		translate_to(self, self.WaterDynamic, self.WaterUpper)
 	end,
-	[6] = function(self) shake(self, 0.4) end,
-	[7] = function(self) shake(self, 0.4) end,
-	[8] = function(self) shake(self, 0.4) end,
-	[9] = function(self) shake(self, 0.3) end,
-	[10] = function(self)
+	function(self) shake(self, 0.4) end,
+	function(self) shake(self, 0.4) end,
+	function(self) shake(self, 0.4) end,
+	function(self) shake(self, 0.3) end,
+	function(self)
 		self.WaterfallMarker01:DisableNoWait(false)
 		for i = 1, 4 do ring(self, i):DisableNoWait(false) end
 		rt.static("Sound", "StopInstance", self.rumbleID)
 		shake(self, 0.2)
 	end,
-	[11] = function(self)
+	function(self)
 		self.bCurrentlyMoving = false
 		self.bCurrentlyUp = true
 		if self.bMoveWaterDown then self:MoveWater() end
@@ -85,7 +83,7 @@ local UP = {
 return function(C)
 	C.__vars.TickRate = rt.float(0.1)
 	C.__vars.sw = rt.stopwatch(0.0)
-	C.__vars.step = rt.int(0) -- 0 idle, else 1-based index into the running direction's list
+	C.__vars.step = rt.int(0) -- 0 idle, else the index into the running direction's list
 	C.__vars.rumbleID = rt.int(0)
 
 	local function run_due(self)

@@ -50,9 +50,9 @@ return function(C)
 
 	local function take_places(self)
 		for _, p in ipairs(places) do
-			local alias = self["Alias_" .. p[0]]
+			local alias = self["Alias_" .. p[1]]
 			if not alias:GetActorRef():IsInLocation(self.RiftenTempleofMaraLocation) then
-				alias:GetActorReference():MoveTo(self[p[1]])
+				alias:GetActorReference():MoveTo(self[p[2]])
 			end
 		end
 		self.Alias_TemplePriest:GetActorRef():EvaluatePackage()

@@ -153,11 +153,11 @@ return function(C)
 	function Failing:OnTick()
 		while self.fail ~= Fail.Idle do
 			local step = steps[tostring(self.fail)]
-			if self.failClock < step[0] then return end
-			self.failClock = self.failClock - step[0]
-			local done = step[2]
+			if self.failClock < step[1] then return end
+			self.failClock = self.failClock - step[1]
+			local done = step[3]
 			self.fail = done and Fail.Idle or self.fail + 1 -- before the action
-			step[1](self)
+			step[2](self)
 			if done then finish(self) end
 		end
 	end

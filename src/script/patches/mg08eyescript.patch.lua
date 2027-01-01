@@ -37,7 +37,7 @@ return function(C)
 		elseif self.eye == Eye.Charging then
 			self.eye, self.eyeWait = Eye.Opened, self.eyeWait + 10.0
 			self.CreatureSpawnInt = rt.static("Utility", "RandomInt", 0, 2)
-			local marker = ({ self.CreatureMarker1, self.CreatureMarker2, self.CreatureMarker3 })[self.CreatureSpawnInt]
+			local marker = ({ self.CreatureMarker1, self.CreatureMarker2, self.CreatureMarker3 })[self.CreatureSpawnInt + 1]
 			marker:PlaceAtMe(self.EncMagicAnomaly, 1, false, false)
 			local ancano = self.Ancano
 			ancano:GetActorReference():SetGhost()

@@ -34,7 +34,7 @@ return function(C)
 	local function others(n)
 		if n == 1 then return { 2, 3, 4 } end
 		local t = {}
-		for k = 1, n - 1 do t[#t] = k end
+		for k = 1, n - 1 do t[#t + 1] = k end
 		return t
 	end
 

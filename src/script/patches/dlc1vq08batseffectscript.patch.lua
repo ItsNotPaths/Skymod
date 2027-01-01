@@ -43,18 +43,18 @@ return function(C)
 				if self.bats_sw < 0.2 then return end
 				self.bats_sw = self.bats_sw - 0.2
 				for _, p in ipairs(pairs_of(self)) do
-					p[0]:TranslateToRef(p[1], p[1]:GetDistance(p[0]) + self.fTranslationSpeed, 1)
+					p[1]:TranslateToRef(p[2], p[2]:GetDistance(p[1]) + self.fTranslationSpeed, 1)
 				end
 				return
 			end
-			for _, p in ipairs(pairs_of(self)) do p[0]:TranslateToRef(p[1], self.fTranslationSpeed, 1) end
+			for _, p in ipairs(pairs_of(self)) do p[1]:TranslateToRef(p[2], self.fTranslationSpeed, 1) end
 			self.bats = B.Returning
 			self.bats_sw = 0.0
 		elseif self.bats == B.Returning and self.bats_sw >= 0.25 then
 			self.bats = B.Idle
 			for _, p in ipairs(pairs_of(self)) do
-				p[0]:Disable()
-				p[0]:Delete()
+				p[1]:Disable()
+				p[1]:Delete()
 			end
 			clear(self)
 		end

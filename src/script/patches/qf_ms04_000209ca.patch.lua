@@ -110,11 +110,11 @@ return function(C)
 		"Fragment_59", "Fragment_60", "Fragment_61", "Fragment_62", "Fragment_63", "Fragment_64",
 		"Fragment_65")
 	C.__vars.fade = C.Fade.Idle
-	C.__vars.fadeGhost = rt.int(0) -- the ghost the run waits on, an index into GHOSTS
+	C.__vars.fadeGhost = rt.int(0) -- ghosts done before the one the run waits on
 	local Fading = rt.state(C, "Fading")
 
 	local function ghost(self)
-		return rt.cast(ref(self, GHOSTS[self.fadeGhost]), "MS04MemmoryEffectScript")
+		return rt.cast(ref(self, GHOSTS[self.fadeGhost + 1]), "MS04MemmoryEffectScript")
 	end
 
 	local function fade_ghost(self)

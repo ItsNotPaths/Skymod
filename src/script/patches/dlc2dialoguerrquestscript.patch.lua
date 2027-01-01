@@ -41,7 +41,7 @@ return function(C)
 		self.RidingTheBoat = true
 		rt.static("Game", "ForceFirstPerson")
 		self.DLC2RRASGjalundAlias:GetActorRef():MoveTo(self.GjalundOutOfSightMarker)
-		for i = 0, rt.alen(self.DisableList) - 1 do self.DisableList[i]:DisableNoWait() end
+		for i = 1, rt.alen(self.DisableList) do self.DisableList[i]:DisableNoWait() end
 		self.BoatNavmeshCutter:Enable()
 		rt.static("Game", "FastTravel", self.BoatRideTarget)
 		self:StowFollowers()

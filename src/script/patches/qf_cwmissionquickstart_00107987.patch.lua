@@ -31,7 +31,7 @@ return function(C)
 	local function finish(q, spec)
 		local cw, sons = q.CW, spec.stage == 2
 		cw.WhiterunSiegeFinished = true
-		for i = 0, #spec.holds - 1 do cw[spec.holds[i]]:SetKeywordData(cw.CWOwner, spec.stage) end
+		for _, hold in ipairs(spec.holds) do cw[hold]:SetKeywordData(cw.CWOwner, spec.stage) end
 		cw[spec.mission] = spec.done
 		cw[sons and "CW00B" or "CW00A"]:Stop()
 		cw[sons and "CW01B" or "CW01A"]:Stop()

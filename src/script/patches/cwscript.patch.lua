@@ -83,24 +83,18 @@ return function(C)
 		if faction ~= self.iCurrentOwner then loc:SetKeywordData(self.CWOwner, faction) end
 		local i = rt.afind(self.resetLocs, loc)
 		if i >= 0 then
-			if faction ~= self.iCurrentOwner then self.resetFactions[i] = faction end
+			if faction ~= self.iCurrentOwner then rt.aset(self.resetFactions, i, faction) end
 			return
 		end
 		if rt.alen(self.resetLocs) == 0 then
 			self.resetLocs, self.resetFactions = rt.array(0, "Location"), rt.array(0, "Int")
 		end
-		self.resetLocs[#self.resetLocs] = loc
-		self.resetFactions[#self.resetFactions] = faction
+		self.resetLocs[#self.resetLocs + 1] = loc
+		self.resetFactions[#self.resetFactions + 1] = faction
 	end
 
 	local function take_first(self)
-		local locs, factions = self.resetLocs, self.resetFactions
-		local loc, faction = locs[0], factions[0]
-		for j = 0, #locs - 2 do
-			locs[j], factions[j] = locs[j + 1], factions[j + 1]
-		end
-		locs[#locs - 1], factions[#factions - 1] = nil, nil
-		return loc, faction
+		return table.remove(self.resetLocs, 1), table.remove(self.resetFactions, 1)
 	end
 
 	-- a flag set by anything, even an old save, is timed from resetStarted (0 when never started here)
@@ -108,7 +102,7 @@ return function(C)
 		if rt.alen(self.resetSlotLocs) == 0 then self.resetSlotLocs = rt.array(SLOTS, "Location") end
 		if rt.alen(self.resetStarted) == 0 then self.resetStarted = rt.array(SLOTS, "Float") end
 		for n = 1, SLOTS do
-			if waiting(self, n) and self.resetClock - self.resetStarted[n - 1] >= GIVE_UP then
+			if waiting(self, n) and self.resetClock - self.resetStarted[n] >= GIVE_UP then
 				self["CWResetGarrison" .. n]:Stop()
 				drop_reset(self, n, "never called back")
 			end
@@ -122,8 +116,8 @@ return function(C)
 				owe(self, loc, faction) -- again once its reset is over or it unloads
 			else
 				set_waiting(self, n, true)
-				self.resetSlotLocs[n - 1] = loc
-				self.resetStarted[n - 1] = self.resetClock
+				self.resetSlotLocs[n] = loc
+				self.resetStarted[n] = self.resetClock
 				if not self:setOwnerStartResetQuest(loc, faction, self["CWResetGarrisonStart" .. n]) then
 					drop_reset(self, n, "did not start")
 				end
@@ -135,7 +129,7 @@ return function(C)
 	function C:setOwner(l1, FactionToOwn, l2, l3, l4, l5, l6, l7, l8, SetKeywordDataImmediately)
 		if rt.cast(self.debugSkipSetOwnerCalls, "bool") then return end
 		local locs, owed = { l1, l2, l3, l4, l5, l6, l7, l8 }, false
-		for i = 0, 7 do
+		for i = 1, 8 do
 			local loc = locs[i]
 			if rt.cast(loc, "bool") then
 				if SetKeywordDataImmediately then self:SetOwnerKeywordDataOnly(loc, FactionToOwn) end

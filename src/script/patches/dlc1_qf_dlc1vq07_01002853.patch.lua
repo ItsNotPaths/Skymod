@@ -28,16 +28,16 @@ return function(C)
 		C.__vars[frag .. "_t"] = rt.timer(0.0)
 		C.__fn[frag] = function(self)
 			if self.vars[frag .. "_step"] ~= S.Idle then return end
-			self[s[0]]:PlayAnimation("playanim01")
+			self[s[1]]:PlayAnimation("playanim01")
 			self.vars[frag .. "_step"] = S.Beam
 		end
 	end
 
 	local function shrine_tick(self, frag, s)
 		local step = self.vars[frag .. "_step"]
-		if step == S.Beam and not self[s[0]]:IsAnimRunning("playanim01") then
-			self[s[1]]:Activate(self[s[2]]:GetActorRef())
-			if not s[3] then
+		if step == S.Beam and not self[s[1]]:IsAnimRunning("playanim01") then
+			self[s[2]]:Activate(self[s[3]]:GetActorRef())
+			if not s[4] then
 				self.vars[frag .. "_step"] = S.Idle
 				return
 			end

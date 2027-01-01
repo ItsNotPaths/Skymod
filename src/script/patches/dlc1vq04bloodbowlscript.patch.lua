@@ -19,7 +19,7 @@ return function(C)
 	local function place_next(self, from)
 		local player = rt.static("Game", "GetPlayer")
 		for n = from + 1, 3 do
-			local placed, item = INGREDIENTS[n - 1][0], INGREDIENTS[n - 1][1]
+			local placed, item = INGREDIENTS[n][1], INGREDIENTS[n][2]
 			if not self[placed] and player:GetItemCount(self[item]) > 0 then
 				self[placed] = true
 				player:RemoveItem(self[item], 1)

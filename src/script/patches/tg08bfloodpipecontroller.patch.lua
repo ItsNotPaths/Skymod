@@ -133,7 +133,7 @@ local function chain_suffix_of(self, link)
     for _, suffix in ipairs(CHAIN_SUFFIXES) do
         if link == self[CHAIN_TARGET_PROP[suffix]] then return suffix end
     end
-    return CHAIN_SUFFIXES[0] -- every call site passes one of the four; unreachable otherwise
+    return CHAIN_SUFFIXES[1] -- every call site passes one of the four; unreachable otherwise
 end
 
 -- ── intact OnBeginState: only the enable-chain call blocks the two disables after it ──

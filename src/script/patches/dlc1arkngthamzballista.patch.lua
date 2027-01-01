@@ -39,7 +39,7 @@ return function(C)
 			if n < 1 or n > 3 then return finish(self) end
 			self.volley, self.fire = "0" .. n, S.Firing
 			self:PlayAnimation("Trigger0" .. n)
-			self[({ "ballistaWeaponM", "ballistaWeaponL", "ballistaWeaponR" })[n - 1]]:Fire(me, self.ballistaAmmo)
+			self[({ "ballistaWeaponM", "ballistaWeaponL", "ballistaWeaponR" })[n]]:Fire(me, self.ballistaAmmo)
 			self.shotCount = self.shotCount - 1
 		end
 		self:RegisterForAnimationEvent(self, "FTrans" .. self.volley)

@@ -58,12 +58,12 @@ return function(C)
 		end
 		local s = SHOTS[self.shotCount]
 		if not s then return end_pass(self) end -- Papyrus fired nothing on other counts
-		self:PlayAnimation(s[0])
-		self[s[1]]:Fire(self, self.ballistaAmmo)
+		self:PlayAnimation(s[1])
+		self[s[2]]:Fire(self, self.ballistaAmmo)
 		self.shotCount = self.shotCount - 1
-		self.after_anim = s[3]
-		self.after_event = s[4]
-		await(self, s[2])
+		self.after_anim = s[4]
+		self.after_event = s[5]
+		await(self, s[3])
 	end
 
 	function C:fireTrap()

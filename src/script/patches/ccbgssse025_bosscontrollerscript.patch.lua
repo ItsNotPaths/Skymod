@@ -78,15 +78,15 @@ return function(C)
 
 	local function summon(self, index)
 		local list = summons[self.list_phase]
-		local marker = self.summonMarkerRefs[index]
+		local marker = rt.aget(self.summonMarkerRefs, index)
 		enter(self, S.Summon0 + index, 1.0) -- Papyrus: at most 10 waits of 0.1 s for the 3D
 		place(marker, self.SummonFX)
-		self.currentSummons[index] = marker:PlaceActorAtMe(self[list[index]], 4, nil)
+		rt.aset(self.currentSummons, index, marker:PlaceActorAtMe(self[list[index + 1]], 4, nil))
 	end
 
 	local function summonTick(self)
 		local index = self.step == S.Summon0 and 0 or 1
-		local actor = self.currentSummons[index]
+		local actor = rt.aget(self.currentSummons, index)
 		if not actor:Is3DLoaded() and self.stepT > 0 then return false end
 		actor:StartCombat(self.PlayerRef)
 		if index == 0 and not self.single and #summons[self.list_phase] > 1 then
@@ -182,10 +182,10 @@ return function(C)
 	function C:Summon(actorToSummon, index)
 		if self.step ~= S.Idle then return end
 		self.from_update, self.single = false, true
-		local marker = self.summonMarkerRefs[index]
+		local marker = rt.aget(self.summonMarkerRefs, index)
 		enter(self, S.Summon0 + index, 1.0)
 		place(marker, self.SummonFX)
-		self.currentSummons[index] = marker:PlaceActorAtMe(actorToSummon)
+		rt.aset(self.currentSummons, index, marker:PlaceActorAtMe(actorToSummon))
 	end
 
 	function Busy:OnTick()

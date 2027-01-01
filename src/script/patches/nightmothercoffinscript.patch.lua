@@ -77,7 +77,7 @@ return function(C)
 	local function enter(self, stage)
 		self.lid = stage
 		local s = steps[stage]
-		if s then self.lidT = s[0] end
+		if s then self.lidT = s[1] end
 	end
 
 	function C:OnTriggerEnter(akActionRef)
@@ -102,9 +102,9 @@ return function(C)
 		if self.lid == L.Idle or self.lid == L.Done or self.lidT > 0 then return end
 		local stage = self.lid
 		local s = steps[stage]
-		enter(self, s[2])
+		enter(self, s[3])
 		trace(stage.name)
-		s[1](self)
+		s[2](self)
 		if stage == L.Db04Sealed and db10Start(self) then
 			trace("DB10 after DB04: into the coffin")
 			enter(self, L.Db10Close)

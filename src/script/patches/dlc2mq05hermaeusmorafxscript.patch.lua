@@ -18,7 +18,7 @@ return function(C)
 	function Appear:OnTick()
 		while self.mmIndex < self.newState do
 			local idx = self.mmIndex
-			local face = self.myHMface[idx]
+			local face = rt.aget(self.myHMface, idx)
 			if self.mmPhase == P.Idle then
 				if not face then
 					self.mmIndex = idx + 1
@@ -60,7 +60,7 @@ return function(C)
 	function Disappear:OnTick()
 		while self.mmIndex < self.lastState do
 			local idx = self.mmIndex
-			local face = self.myHMface[idx]
+			local face = rt.aget(self.myHMface, idx)
 			if not face then
 				self.mmIndex = idx + 1
 			elseif self.mmPhase == P.Idle then
