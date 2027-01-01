@@ -15,7 +15,7 @@ run_magic_hit :: proc(data: rawptr, e: ^worldstate.Active_Effect, m, d: ^worldst
 	vm := cast(^VM)data
 	L := vm.L
 	forms := []script.Form_ID{e.effect, e.target} // not the spell: its tags are all its effects'
-	if !any_hook(vm, .Magic_Hit, forms) {return true}
+	if !any_hook(vm, .Magic_Hit, forms) || !ensure_stack(vm) {return true}
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 	ctx := push_landing(vm, e, m^, d^)
@@ -31,6 +31,7 @@ run_magic_hit :: proc(data: rawptr, e: ^worldstate.Active_Effect, m, d: ^worldst
 run_own_hit :: proc(data: rawptr, def: ^worldstate.Effect_Def, e: ^worldstate.Active_Effect) -> bool {
 	vm := cast(^VM)data
 	L := vm.L
+	if !ensure_stack(vm) {return true}
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 	lua.newtable(L)
@@ -86,7 +87,7 @@ push_landing :: proc(vm: ^VM, e: ^worldstate.Active_Effect, m, d: worldstate.Hoo
 run_magic_cost :: proc(data: rawptr, caster, spell: worldstate.Form_ID, cost: ^worldstate.Hooked) -> bool {
 	vm := cast(^VM)data
 	forms := []script.Form_ID{spell}
-	if !any_hook(vm, .Magic_Cost, forms) {return true}
+	if !any_hook(vm, .Magic_Cost, forms) || !ensure_stack(vm) {return true}
 	top := lua.gettop(vm.L)
 	defer lua.settop(vm.L, top)
 	ctx := push_ctx(vm, .Magic_Cost, caster, spell)
@@ -99,6 +100,7 @@ run_magic_cost :: proc(data: rawptr, caster, spell: worldstate.Form_ID, cost: ^w
 run_own_cast :: proc(data: rawptr, caster, spell: worldstate.Form_ID, cost: ^worldstate.Hooked) -> bool {
 	vm := cast(^VM)data
 	L := vm.L
+	if !ensure_stack(vm) {return true}
 	base := worldstate.hooked(worldstate.hooked_value(cost^))
 	acc := combat.KEEP
 	v, _ := worldstate.spell_view(vm.ctx.ws, vm.ctx.db, spell)
@@ -128,7 +130,7 @@ run_weapon_cost :: proc(data: rawptr, actor, weapon: worldstate.Form_ID, attack:
 	vm := cast(^VM)data
 	kind: Hook_Kind = .Arch_Cost if ranged else .Melee_Cost
 	forms := []script.Form_ID{weapon}
-	if !any_hook(vm, kind, forms) {return true}
+	if !any_hook(vm, kind, forms) || !ensure_stack(vm) {return true}
 	top := lua.gettop(vm.L)
 	defer lua.settop(vm.L, top)
 	ctx := push_ctx(vm, kind, actor, weapon)
@@ -152,7 +154,7 @@ run_weapon_hit :: proc(data: rawptr, a: ^combat.Attack, ranged: bool, spells: ^[
 	L := vm.L
 	kind: Hook_Kind = .Arch_Hit if ranged else .Melee_Hit
 	forms := []script.Form_ID{a.weapon, a.target}
-	if !any_hook(vm, kind, forms) {return true}
+	if !any_hook(vm, kind, forms) || !ensure_stack(vm) {return true}
 
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
@@ -217,7 +219,7 @@ named_form :: proc(vm: ^VM, idx: c.int) -> script.Form_ID {
 run_armor_hit :: proc(data: rawptr, wearer, item: worldstate.Form_ID, rating: ^combat.Part) {
 	vm := cast(^VM)data
 	forms := []script.Form_ID{item}
-	if !any_hook(vm, .Armor_Hit, forms) {return}
+	if !any_hook(vm, .Armor_Hit, forms) || !ensure_stack(vm) {return}
 	top := lua.gettop(vm.L)
 	defer lua.settop(vm.L, top)
 	ctx := push_ctx(vm, .Armor_Hit, wearer, item)

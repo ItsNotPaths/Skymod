@@ -104,6 +104,7 @@ call_verb :: proc "c" (L: ^lua.State) -> c.int {
 	verb := VERBS[lua.tointeger(L, upvalueindex(2))]
 	if vm.ctx.ws == nil {return c.int(lua.L_error(L, "world.%s: no world is loaded", verb.name))}
 	worldstate.assert_owner(vm.ctx.ws)
+	lua.L_checkstack(L, HOST_ROOM, verb.name)
 	return verb.fn(vm, L)
 }
 

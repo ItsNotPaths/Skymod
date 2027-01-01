@@ -29,6 +29,7 @@ Behavior_Hooks :: struct {
 register_behavior :: proc(vm: ^VM, id: string, lua_src: string) -> (hooks: Behavior_Hooks, ok: bool) {
 	L := vm.L
 	vm.host_context = context
+	if !ensure_stack(vm) {return}
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
@@ -357,6 +358,7 @@ set_num :: proc(L: ^lua.State, t: c.int, key: cstring, v: f32) {
 // bind_effect_behaviors pins on every effect's behaviors the callbacks of the modules they name. Each
 // behavior owns its handles.
 bind_effect_behaviors :: proc(vm: ^VM) {
+	if !ensure_stack(vm) {return}
 	ws := vm.ctx.ws
 	for _, &d in ws.content.effect_defs {
 		worldstate.unpin_effect_hooks(&ws.hooks, &d)
@@ -428,7 +430,7 @@ tick_behaviors :: proc(vm: ^VM, handles: []script.Form_ID, dt: f32) {
 // elapsed, behavior, params, state }, then `args`. A table the callback puts in fx.state replaces the kept one.
 @(private = "file")
 run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, b: ^worldstate.Effect_Behavior, name: string, fn: Script_Fn, args: ..f32) {
-	if fn == 0 {return}
+	if fn == 0 || !ensure_stack(vm, len(args)) {return}
 	L := vm.L
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
@@ -550,7 +552,7 @@ pin_landed :: proc(vm: ^VM, e: ^worldstate.Active_Effect, landed: c.int) {
 // the ones of landings that started nothing. Call it between landings.
 @(private)
 claim_landed :: proc(vm: ^VM) {
-	if len(vm.landed) == 0 {return}
+	if len(vm.landed) == 0 || !ensure_stack(vm) {return}
 	L := vm.L
 	for h, &e in vm.ctx.ws.effects {
 		if i, ok := slice.linear_search(vm.landed[:], e.landed); ok {

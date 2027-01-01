@@ -83,6 +83,7 @@ free_index :: proc(index: ^map[string][dynamic]Script_Layer) {
 rt_script_layers :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
+	lua.L_checkstack(L, HOST_ROOM, "__script_layers")
 	layers := vm.scripts[to_string(L, 1)]
 	lua.createtable(L, c.int(len(layers)), 0)
 	for l, i in layers {

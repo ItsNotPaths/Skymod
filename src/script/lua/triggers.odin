@@ -129,7 +129,7 @@ run_zone_behavior :: proc(vm: ^VM, ws: ^worldstate.World_State, key: [2]script.F
 		return
 	}
 	fn := hooks.on_enter if inside else hooks.on_leave
-	if fn == 0 {return}
+	if fn == 0 || !ensure_stack(vm) {return}
 	L := vm.L
 	top := lua.gettop(L)
 	defer lua.settop(L, top)

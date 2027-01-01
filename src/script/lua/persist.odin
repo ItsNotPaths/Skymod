@@ -21,6 +21,7 @@ save_scripts :: proc(vm: ^VM) {
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
+	if !ensure_stack(vm) {return}
 	save_fx_states(vm)
 	if !push_rt_fn(vm, "save_vars") {return}
 	lua.pushlightuserdata(L, vm)

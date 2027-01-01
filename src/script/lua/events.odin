@@ -46,7 +46,7 @@ send_own :: proc(vm: ^VM, form: script.Form_ID, event: string, args: ..any) -> b
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(vm, "send") {return false}
+	if !push_rt_fn(vm, "send", len(args)) {return false}
 	push_ref(L, form)
 	lua.pushstring(L, strings.clone_to_cstring(event, context.temp_allocator))
 	for a in args {
@@ -511,7 +511,7 @@ call_rt :: proc(vm: ^VM, name: cstring, args: ..f64) -> int {
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(vm, name) {return 0}
+	if !push_rt_fn(vm, name, len(args)) {return 0}
 	for a in args {lua.pushnumber(L, lua.Number(a))}
 	if lua.pcall(L, i32(len(args)), 1, 0) != 0 {
 		log.errorf("lua: rt.%s: %s", name, to_string(L, -1))
@@ -521,10 +521,10 @@ call_rt :: proc(vm: ^VM, name: cstring, args: ..f64) -> int {
 }
 
 // push_rt_fn pushes skymod.rt[name]; false in a VM without the Papyrus layer, where no form has a script
-// instance. The caller restores the stack.
+// instance. It makes room for the caller's `args` too. The caller restores the stack.
 @(private)
-push_rt_fn :: proc(vm: ^VM, name: cstring) -> bool {
-	if vm.reg == nil {return false}
+push_rt_fn :: proc(vm: ^VM, name: cstring, args := 0) -> bool {
+	if vm.reg == nil || !ensure_stack(vm, args) {return false}
 	L := vm.L
 	lua.getglobal(L, "require")
 	lua.pushstring(L, "skymod.rt")

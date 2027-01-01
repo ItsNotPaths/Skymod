@@ -4,6 +4,7 @@ package script_lua
 // profile is on. Behavior callbacks, hooks and Papyrus handlers (rt.lua) all go through run_handler.
 
 import "core:c"
+import "core:c/libc"
 import "core:fmt"
 import "core:log"
 import "core:slice"
@@ -13,11 +14,18 @@ import lua "../../../vendor/lua"
 
 // HANDLER_BUDGET is the instructions one handler run may take. A Papyrus poll loop (`while !ready;
 // Wait(1)`) spins forever while Wait returns at once; the budget stops that handler, not the game.
-// (hole lua-memory-stack-guards :tags (arch script) :sev gap) no per-VM memory cap and no lua.checkstack guard before Odin-to-Lua stack pushes; add a custom lua_Alloc memory limit alongside HANDLER_BUDGET and check stack capacity on host calls so a runaway mod cannot OOM or overflow the C stack outside pcall.
 @(private = "file")
 HANDLER_BUDGET :: 1_000_000
 @(private = "file")
 COUNT_STEP :: 10_000
+
+// VM_MEMORY_LIMIT is the Lua memory a VM may use, unless set_memory_limit changes it. The 14,306
+// converted base scripts with one instance each take 76 MB.
+VM_MEMORY_LIMIT :: 256 * 1024 * 1024
+
+// HOST_ROOM is the stack room for the fixed pushes of one host call.
+@(private)
+HOST_ROOM :: 32
 
 @(private = "file")
 VM_KEY :: "skymod.vm"
@@ -25,6 +33,10 @@ VM_KEY :: "skymod.vm"
 Handler_Time :: struct {
 	runs:    int,
 	ms, max: f64, // less the handlers it ran inside it
+}
+
+Memory :: struct {
+	used, limit: uint, // bytes; limit 0 is no cap
 }
 
 Handlers :: struct {
@@ -91,7 +103,7 @@ rt_run_handler :: proc "c" (L: ^lua.State) -> c.int {
 	if lua.gettop(L) < 3 {return 0}
 	class, name := string(lua.tostring(L, 1)), string(lua.tostring(L, 2)) // on the stack until the end
 	ok := run_handler(vm, L, class, name, lua.gettop(L) - 3, lua.MULTRET)
-	lua.checkstack(L, 1)
+	lua.L_checkstack(L, 1, "too many results")
 	lua.pushboolean(L, b32(ok))
 	lua.replace(L, 2)
 	return lua.gettop(L) - 1
@@ -103,6 +115,55 @@ warn_once :: proc(vm: ^VM, key, format: string, args: ..any) {
 	if key in vm.warned {return}
 	vm.warned[strings.clone(key)] = true
 	log.warnf("script: %s", fmt.tprintf(format, ..args))
+}
+
+// ── memory and stack ─────────────────────────────────────────────────────────
+
+// set_memory_limit caps the VM's Lua memory; 0 is no cap. Call it after init, which sets the default.
+set_memory_limit :: proc(vm: ^VM, bytes: uint) {vm.memory.limit = bytes}
+
+memory_used :: proc(vm: ^VM) -> uint {return vm.memory.used}
+
+// vm_alloc is the VM's lua_Alloc; `ud` is the ^VM. Only a running script is refused: outside a pcall a
+// refusal aborts the process, so host code may go over the cap.
+@(private)
+vm_alloc :: proc "c" (ud, ptr: rawptr, osize, nsize: c.size_t) -> rawptr {
+	vm := cast(^VM)ud
+	old := osize if ptr != nil else 0 // for a new block, osize is a type tag
+	if nsize == 0 {
+		libc.free(ptr)
+		vm.memory.used -= old
+		return nil
+	}
+	if nsize > old {
+		grow := nsize - old
+		over := vm.memory.limit > 0 && (vm.memory.used > vm.memory.limit || grow > vm.memory.limit - vm.memory.used)
+		if over && script_runs(vm) {return nil}
+	}
+	p := libc.realloc(ptr, nsize)
+	if p != nil {vm.memory.used = vm.memory.used - old + nsize}
+	return p
+}
+
+@(private = "file")
+script_runs :: proc "contextless" (vm: ^VM) -> bool {
+	ar: lua.Debug
+	return vm.L != nil && lua.getstack(vm.L, 0, &ar) != 0
+}
+
+// vm_panic says why Lua is about to abort the process.
+@(private)
+vm_panic :: proc "c" (L: ^lua.State) -> c.int {
+	libc.fprintf(libc.stderr, "lua: error outside a pcall: %s\n", lua.tostring(L, -1))
+	return 0
+}
+
+// ensure_stack makes room for a host call's own pushes and `extra` more. When it returns false, push nothing.
+@(private)
+ensure_stack :: proc(vm: ^VM, extra := 0) -> bool {
+	if lua.checkstack(vm.L, c.int(HOST_ROOM + extra)) != 0 {return true}
+	warn_once(vm, "stack", "no Lua stack room for a host call; it is skipped")
+	return false
 }
 
 // ── the profile ──────────────────────────────────────────────────────────────

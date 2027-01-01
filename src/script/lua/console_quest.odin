@@ -116,5 +116,5 @@ shown_objectives :: proc(ws: ^worldstate.World_State, quest: gamedb.Form_ID) -> 
 console_print :: proc(L: ^lua.State, line: string) {
 	lua.getglobal(L, "print")
 	lua.pushstring(L, tcstr("%s", line))
-	lua.pcall(L, 1, 0, 0)
+	if lua.pcall(L, 1, 0, 0) != 0 {lua.pop(L, 1)}
 }

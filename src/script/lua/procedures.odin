@@ -15,7 +15,7 @@ run_procedure :: proc(user: rawptr, name: string, actor: script.Form_ID, dt: f32
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 
-	if !push_rt_fn(vm, "procedure") {return .Failed}
+	if !push_rt_fn(vm, "procedure", len(inputs)) {return .Failed}
 	rt := top + 1 // push_rt_fn leaves the rt table under the function
 	lua.pushstring(L, strings.clone_to_cstring(name, context.temp_allocator))
 	push_ref(L, actor)
@@ -29,7 +29,10 @@ run_procedure :: proc(user: rawptr, name: string, actor: script.Form_ID, dt: f32
 		case [3]f32:
 			lua.getfield(L, rt, "vec3")
 			for v in x {lua.pushnumber(L, lua.Number(v))}
-			lua.call(L, 3, 1)
+			if lua.pcall(L, 3, 1, 0) != 0 {
+				log.errorf("lua: rt.vec3: %s", to_string(L, -1))
+				return .Failed
+			}
 		case:                lua.pushnil(L)
 		}
 	}

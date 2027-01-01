@@ -32,6 +32,7 @@ VM :: struct {
 	host_context:      runtime.Context, // captured per run so the "c"-callconv bridge can log/alloc
 	warned:            map[string]bool, // what warn_once logged
 	handlers:          Handlers, // the budget and the profile (handlers.odin)
+	memory:            Memory, // what vm_alloc gave out, and its cap (handlers.odin)
 	scripts:           map[string][dynamic]Script_Layer, // lowercase script name -> its files (loader.odin)
 	steps:             [Event_Step]f32, // the last tick_begin's ms per step
 	behavior_files:    map[string][dynamic]Script_Layer, // behaviors/: module ID -> its files
@@ -65,11 +66,13 @@ init :: proc(vm: ^VM, reg: ^script.Registry, ctx: script.Call) -> bool {
 
 // init_behaviors makes a VM with the engine layer alone. It loads no legacy script and calls no native.
 init_behaviors :: proc(vm: ^VM, ctx: script.Call) -> bool {
-	vm.L = lua.L_newstate()
+	vm.memory = {limit = VM_MEMORY_LIMIT}
+	vm.L = lua.newstate(vm_alloc, vm)
 	if vm.L == nil {
-		log.error("lua: L_newstate failed (out of memory)")
+		log.error("lua: newstate failed (out of memory)")
 		return false
 	}
+	lua.atpanic(vm.L, vm_panic)
 	lua.L_openlibs(vm.L)
 	vm.host_context = context
 	vm.ctx = ctx
@@ -96,51 +99,39 @@ destroy :: proc(vm: ^VM) {
 // do_string runs a chunk of Lua, discarding any results. Returns false (and logs
 // the Lua error message) on a load or runtime error.
 do_string :: proc(vm: ^VM, code: string) -> bool {
-	vm.host_context = context
-	cs := strings.clone_to_cstring(code, context.temp_allocator)
-	if lua.L_dostring(vm.L, cs) != 0 {
-		log.errorf("lua: %s", to_string(vm.L, -1))
-		lua.settop(vm.L, -2) // pop the error message
-		return false
-	}
-	return true
+	top := lua.gettop(vm.L)
+	defer lua.settop(vm.L, top)
+	return run_chunk(vm, code, 0)
 }
 
 // eval_int runs a chunk expected to `return` one integer (test/util helper:
 // validates the result-marshalling direction). ok=false on error or no result.
 eval_int :: proc(vm: ^VM, code: string) -> (result: i64, ok: bool) {
-	vm.host_context = context
-	cs := strings.clone_to_cstring(code, context.temp_allocator)
-	if lua.L_dostring(vm.L, cs) != 0 {
-		log.errorf("lua: %s", to_string(vm.L, -1))
-		lua.settop(vm.L, -2)
-		return 0, false
-	}
-	if lua.gettop(vm.L) == 0 {
-		return 0, false
-	}
-	result = i64(lua.tointeger(vm.L, -1))
-	lua.settop(vm.L, -2) // pop the result
-	return result, true
+	top := lua.gettop(vm.L)
+	defer lua.settop(vm.L, top)
+	run_chunk(vm, code, 1) or_return
+	return i64(lua.tointeger(vm.L, -1)), !lua.isnil(vm.L, -1)
 }
 
 // eval_form runs a chunk expected to `return` a ref and yields its Form_ID (the
 // marshalling direction for decision #1: a native's Form_ID result surfaces as a ref
 // userdata, not an integer). ok=false on error, no result, or a non-ref result.
 eval_form :: proc(vm: ^VM, code: string) -> (form: script.Form_ID, ok: bool) {
+	top := lua.gettop(vm.L)
+	defer lua.settop(vm.L, top)
+	run_chunk(vm, code, 1) or_return
+	return ref_form(vm.L, -1)
+}
+
+// run_chunk leaves the chunk's results on the stack, or the error it logged.
+@(private = "file")
+run_chunk :: proc(vm: ^VM, code: string, nresults: c.int) -> bool {
 	vm.host_context = context
+	if !ensure_stack(vm) {return false}
 	cs := strings.clone_to_cstring(code, context.temp_allocator)
-	if lua.L_dostring(vm.L, cs) != 0 {
-		log.errorf("lua: %s", to_string(vm.L, -1))
-		lua.settop(vm.L, -2)
-		return 0, false
-	}
-	if lua.gettop(vm.L) == 0 {
-		return 0, false
-	}
-	form, ok = ref_form(vm.L, -1)
-	lua.settop(vm.L, -2) // pop the result
-	return
+	if lua.L_loadstring(vm.L, cs) == .OK && lua.pcall(vm.L, 0, nresults, 0) == 0 {return true}
+	log.errorf("lua: %s", to_string(vm.L, -1))
+	return false
 }
 
 // ── marshalling ──────────────────────────────────────────────────────────────

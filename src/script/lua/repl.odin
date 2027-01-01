@@ -212,6 +212,7 @@ repl_eval :: proc(repl: ^Repl, line: string) -> []string {
 	if strings.trim_space(src) == "" {
 		return repl.out[:]
 	}
+	if !ensure_stack(&repl.vm) {return repl.out[:]}
 	L := repl.vm.L
 	lua.getglobal(L, "__repl_eval")
 	lua.pushstring(L, strings.clone_to_cstring(src, context.temp_allocator))
@@ -226,6 +227,7 @@ repl_eval :: proc(repl: ^Repl, line: string) -> []string {
 // repl_set_selection updates the `sel` global to a ref (or nil for form 0) — the
 // host calls it each frame from the click-picker so `sel` tracks the aimed ref.
 repl_set_selection :: proc(repl: ^Repl, form: script.Form_ID) {
+	if !ensure_stack(&repl.vm) {return}
 	push_ref(repl.vm.L, form)
 	lua.setglobal(repl.vm.L, "sel")
 }
@@ -240,6 +242,7 @@ repl_register_cmd :: proc(
 	upvalue: rawptr = nil,
 	aliases: []string = nil,
 ) {
+	if !ensure_stack(&repl.vm) {return}
 	L := repl.vm.L
 	lua.getglobal(L, "cmd") // [cmd]
 	lua.getfield(L, -1, "def") // [cmd, cmd.def]
@@ -271,11 +274,13 @@ repl_load_rc :: proc(repl: ^Repl, path: string) -> bool {
 	if !os.exists(path) {
 		return true
 	}
+	if !ensure_stack(&repl.vm) {return false}
 	L := repl.vm.L
+	top := lua.gettop(L)
+	defer lua.settop(L, top)
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	if lua.L_dofile(L, cpath) != 0 {
 		log.errorf("console.lua: %s", to_string(L, -1))
-		lua.pop(L, 1)
 		return false
 	}
 	log.infof("console: loaded rc %s", path)
