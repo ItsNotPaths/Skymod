@@ -640,6 +640,6 @@ list_added :: proc(ws: ^World_State, list: Form_ID) -> []Form_ID {
 }
 
 // ── quest store (mydocs/scripting-natives.md §B — the highest-leverage new store) ────────────────
-// The natives (script/natives_quest.odin) route every quest mutation through these typed procs so
+// The natives (script/lua/world_quest.odin) route every quest mutation through these typed procs so
 // worldstate owns the store's invariants (nested-map init, objective bit flips), mirroring the ref
 // verbs. Reads that need the whole struct take the non-creating pointer via quest_get.

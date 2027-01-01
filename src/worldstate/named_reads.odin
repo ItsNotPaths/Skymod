@@ -51,11 +51,13 @@ condition_param :: proc(ws: ^World_State, db: ^gamedb.DB, kind: esm.Condition_Pa
 // editor id. Records of two kinds may share an id: `kind` picks one, and a spell comes before an effect.
 form_by_name :: proc(ws: ^World_State, db: ^gamedb.DB, text: string, kind := "") -> (f: Form_ID, ok: bool) {
 	if strings.contains_rune(text, ':') {return gamedb.form_from_text(db, text)}
-	for k in NAMED_KINDS {
-		if kind != "" && k != kind {continue}
-		if f, ok = ws.content.names[name_key(k, text)]; ok {return}
+	if ws != nil {
+		for k in NAMED_KINDS {
+			if kind != "" && k != kind {continue}
+			if f, ok = ws.content.names[name_key(k, text)]; ok {return}
+		}
+		if name, imported := ws.content.record_forms[text]; imported {return form_by_name(ws, db, name)}
 	}
-	if name, imported := ws.content.record_forms[text]; imported {return form_by_name(ws, db, name)}
 	return gamedb.form_by_editor_id(db, text)
 }
 

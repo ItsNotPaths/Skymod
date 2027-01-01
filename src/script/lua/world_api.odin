@@ -1,23 +1,31 @@
 package script_lua
 
-// skymod.world: what a behavior sees and does to the world. Each verb calls worldstate directly, not the
-// native registry. A ref argument may be a script instance where the Papyrus layer is on (read_ref).
-// Vectors are { x =, y =, z = }.
-// (hole world-api-unify :tags (arch script) :sev gap) move shared gameplay rules out of src/script/natives_*.odin, expose all ~364 implemented natives across every domain as direct procedural Odin world.* verbs without script.Value boxing, host the ~323 unimplemented manifest stubs in Lua, and retire script.Registry.
+// skymod.world: what scripts see and do to the world. world.<verb> is for behaviors. world.<Class>.<Method>
+// is the native API that Papyrus declares, and our own additions, in world_*.odin; a native with no verb is a stub
+// (stubs.lua). A ref argument may be a script instance where the Papyrus layer is on (read_ref), or a form's
+// name. Vectors are { x =, y =, z = }.
 
 import "core:c"
-import "core:strings"
+import "core:fmt"
 import lua "../../../vendor/lua"
 import script ".."
 import "../../actorstate"
-import "../../formid"
 import "../../gamedb"
 import "../../worldstate"
+
+@(private)
+World_Fn :: #type proc(vm: ^VM, L: ^lua.State) -> c.int
+
+@(private)
+Class_Verb :: struct {
+	class, name: cstring,
+	fn:          World_Fn,
+}
 
 @(private = "file")
 Verb :: struct {
 	name: cstring,
-	fn:   proc(vm: ^VM, L: ^lua.State) -> c.int,
+	fn:   World_Fn,
 }
 
 @(private = "file")
@@ -48,6 +56,11 @@ VERBS := [?]Verb {
 
 @(private = "file")
 GLOBALS_KEY :: "skymod.globals"
+@(private = "file")
+WORLD_KEY :: "skymod.world"
+
+@(private = "file")
+STUBS_LUA :: #load("stubs.lua", string)
 
 // setup_world makes require("skymod.world") work, and the `global` table of hook contexts.
 @(private)
@@ -57,7 +70,7 @@ setup_world :: proc(vm: ^VM) {
 	lua.getfield(L, -1, "preload")
 	lua.pushlightuserdata(L, vm)
 	lua.pushcclosure(L, open_world, 1)
-	lua.setfield(L, -2, "skymod.world")
+	lua.setfield(L, -2, WORLD_KEY)
 	lua.pop(L, 2)
 
 	lua.newtable(L)
@@ -82,18 +95,58 @@ globals_index :: proc "c" (L: ^lua.State) -> c.int {
 	return push_num(L, worldstate.global_value(vm.ctx.ws, vm.ctx.db, g) if ok else 0)
 }
 
+// open_world is the loader of skymod.world. A VM has one world table, whoever asks for it.
 @(private = "file")
 open_world :: proc "c" (L: ^lua.State) -> c.int {
+	if lua.getfield(L, lua.REGISTRYINDEX, WORLD_KEY) == i32(lua.TTABLE) {return 1}
+	lua.pop(L, 1)
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
 	lua.createtable(L, 0, len(VERBS))
+	world := lua.gettop(L)
 	for v, i in VERBS {
 		lua.pushlightuserdata(L, vm)
 		lua.pushinteger(L, lua.Integer(i))
 		lua.pushcclosure(L, call_verb, 2)
 		lua.setfield(L, -2, v.name)
 	}
+	register_class_verbs(vm, L, world, WORLD_REF_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_ACTOR_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_INVENTORY_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_MISC_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_QUEST_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_MAGIC_VERBS[:])
+	register_class_verbs(vm, L, world, WORLD_QUERY_VERBS[:])
+	install_stubs(vm, L, world)
+	lua.pushvalue(L, world)
+	lua.setfield(L, lua.REGISTRYINDEX, WORLD_KEY)
 	return 1
+}
+
+@(private = "file")
+install_stubs :: proc(vm: ^VM, L: ^lua.State, world: c.int) {
+	if lua.L_loadbuffer(L, raw_data(STUBS_LUA), len(STUBS_LUA), "=skymod.world.stubs") != .OK {lua.error(L)}
+	lua.call(L, 0, 1)
+	lua.pushvalue(L, world)
+	for fn in ([?]lua.CFunction{stub_called, run_condition, has_condition}) {
+		lua.pushlightuserdata(L, vm)
+		lua.pushcclosure(L, fn, 1)
+	}
+	lua.call(L, 4, 0)
+}
+
+@(private = "file")
+stub_called :: proc "c" (L: ^lua.State) -> c.int {
+	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
+	context = vm.host_context
+	warn_once(vm, to_string(L, 1), "%s", to_string(L, 2))
+	return 0
+}
+
+// is_implemented reports whether an Odin verb does `class`.`fn`, in any case, for tools.
+is_implemented :: proc(vm: ^VM, class, fn: string) -> bool {
+	found, _ := eval_int(vm, fmt.tprintf("return require('skymod.world')._is_implemented(%q, %q) and 1 or 0", class, fn))
+	return found == 1
 }
 
 // call_verb runs the verb whose index is upvalue 2.
@@ -108,45 +161,116 @@ call_verb :: proc "c" (L: ^lua.State) -> c.int {
 	return verb.fn(vm, L)
 }
 
+// call_class_verb runs a class-namespaced verb (upvalue 1 = ^VM, upvalue 2 = World_Fn), then what it set off:
+// a script sees its effects, fragments and OnInit done when the call returns.
+@(private = "file")
+call_class_verb :: proc "c" (L: ^lua.State) -> c.int {
+	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
+	context = vm.host_context
+	fn := cast(World_Fn)lua.touserdata(L, upvalueindex(2))
+	if vm.ctx.ws != nil {worldstate.assert_owner(vm.ctx.ws)}
+	lua.L_checkstack(L, HOST_ROOM, "world verb")
+	results := fn(vm, L)
+	if vm.ctx.ws != nil {sync_refs(vm)}
+	return results
+}
+
+// register_class_verbs installs each verb on world[class][name] (creating world[class] as needed).
+@(private)
+register_class_verbs :: proc(vm: ^VM, L: ^lua.State, world_idx: c.int, verbs: []Class_Verb) {
+	w := lua.absindex(L, world_idx)
+	for v in verbs {
+		if lua.getfield(L, w, v.class) != i32(lua.TTABLE) {
+			lua.pop(L, 1)
+			lua.newtable(L)
+			lua.pushvalue(L, -1)
+			lua.setfield(L, w, v.class)
+		}
+		lua.pushlightuserdata(L, vm)
+		lua.pushlightuserdata(L, rawptr(v.fn))
+		lua.pushcclosure(L, call_class_verb, 2)
+		lua.setfield(L, -2, v.name)
+		lua.pop(L, 1)
+	}
+}
+
 // ── arguments ────────────────────────────────────────────────────────────────
 
 // ref_arg is argument `i` as a form, PlayerRef as the actor it stands for. Anything else raises an error.
-@(private = "file")
+@(private)
 ref_arg :: proc(vm: ^VM, i: c.int) -> script.Form_ID {
 	form := opt_ref_arg(vm, i)
 	if form == 0 {lua.L_argerror(vm.L, i, "a ref is needed")}
 	return form
 }
 
-@(private = "file")
+@(private)
 opt_ref_arg :: proc(vm: ^VM, i: c.int) -> script.Form_ID {
-	form, _ := read_ref(vm, vm.L, i)
-	return worldstate.resolve(vm.ctx.ws, form)
+	form := raw_ref_arg(vm, i)
+	return worldstate.resolve(vm.ctx.ws, form) if vm.ctx.ws != nil else form
 }
 
+// raw_ref_arg keeps PlayerRef as passed. A verb that stores its argument uses it, so what it stored follows the
+// controlled actor.
+@(private)
+raw_ref_arg :: proc(vm: ^VM, i: c.int) -> script.Form_ID {return named_form(vm, i)}
+
 // av_arg is argument `i` as an actor value's canonical name.
-@(private = "file")
+@(private)
 av_arg :: proc(vm: ^VM, i: c.int) -> string {
 	av, ok := worldstate.av_name(vm.ctx.ws, to_string(vm.L, i))
 	if !ok {lua.L_argerror(vm.L, i, "no such actor value")}
 	return av
 }
 
-@(private = "file")
+@(private)
 global_arg :: proc(vm: ^VM, i: c.int) -> script.Form_ID {
 	g, ok := gamedb.global_by_editor_id(vm.ctx.db, to_string(vm.L, i))
 	if !ok {lua.L_argerror(vm.L, i, "no such global")}
 	return g
 }
 
-@(private = "file")
+@(private)
 num_arg :: proc(vm: ^VM, i: c.int) -> f32 {
 	return f32(lua.L_checknumber(vm.L, i))
 }
 
+@(private)
+opt_num_arg :: proc(L: ^lua.State, i: c.int, def := f32(0)) -> f32 {
+	if lua.isnoneornil(L, i) {return def}
+	return f32(lua.tonumber(L, i))
+}
+
+@(private)
+opt_int_arg :: proc(L: ^lua.State, i: c.int, def := i32(0)) -> i32 {
+	if lua.isnoneornil(L, i) {return def}
+	if lua.isinteger(L, i) {return i32(lua.tointeger(L, i))}
+	return i32(lua.tonumber(L, i))
+}
+
+@(private)
+opt_bool_arg :: proc(L: ^lua.State, i: c.int, def := false) -> bool {
+	if lua.isnoneornil(L, i) {return def}
+	if lua.type(L, i) == .NUMBER {return lua.tonumber(L, i) != 0}
+	return bool(lua.toboolean(L, i))
+}
+
+@(private)
+opt_str_arg :: proc(L: ^lua.State, i: c.int, def := "") -> string {
+	if lua.isnoneornil(L, i) {return def}
+	return to_string(L, i)
+}
+
+@(private)
+vm_call :: proc(vm: ^VM) -> script.Call {
+	cc := vm.ctx
+	cc.self = opt_ref_arg(vm, 1)
+	return cc
+}
+
 // ── results ──────────────────────────────────────────────────────────────────
 
-@(private = "file")
+@(private)
 push_vec :: proc(L: ^lua.State, v: [3]f32) -> c.int {
 	lua.createtable(L, 0, 3)
 	t := lua.gettop(L)
@@ -156,15 +280,37 @@ push_vec :: proc(L: ^lua.State, v: [3]f32) -> c.int {
 	return 1
 }
 
-@(private = "file")
+@(private)
 push_num :: proc(L: ^lua.State, v: f32) -> c.int {
 	lua.pushnumber(L, lua.Number(v))
 	return 1
 }
 
-@(private = "file")
+@(private)
+push_int :: proc(L: ^lua.State, v: i32) -> c.int {
+	lua.pushinteger(L, lua.Integer(v))
+	return 1
+}
+
+@(private)
 push_bool :: proc(L: ^lua.State, v: bool) -> c.int {
 	lua.pushboolean(L, b32(v))
+	return 1
+}
+
+@(private)
+push_str :: proc(L: ^lua.State, v: string) -> c.int {
+	if len(v) == 0 {
+		lua.pushlstring(L, "", 0)
+	} else {
+		lua.pushlstring(L, cstring(raw_data(v)), len(v))
+	}
+	return 1
+}
+
+@(private)
+push_opt_ref :: proc(L: ^lua.State, form: script.Form_ID) -> c.int {
+	push_ref(L, form)
 	return 1
 }
 
@@ -173,9 +319,7 @@ push_bool :: proc(L: ^lua.State, v: bool) -> c.int {
 // ref(name) is the form "File.esm:012FCD" or an editor id names; nil for none.
 @(private = "file")
 world_ref :: proc(vm: ^VM, L: ^lua.State) -> c.int {
-	form := named_form(vm, 1)
-	if form == 0 {lua.pushnil(L)} else {push_ref(L, form)}
-	return 1
+	return push_opt_ref(L, named_form(vm, 1))
 }
 
 @(private = "file")
@@ -248,8 +392,7 @@ world_mod_av :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 // check_health kills an actor whose Health a verb took to 0. No one is the killer.
 @(private = "file")
 check_health :: proc(vm: ^VM, actor: script.Form_ID, av: string) {
-	cc := vm.ctx
-	if av == "Health" {script.check_death(&cc, actor, 0)}
+	if av == "Health" {script.check_death(&vm.ctx, actor, 0)}
 }
 
 // has_tag(form, tag): no form has no tags.
@@ -272,9 +415,7 @@ world_is_hostile :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 @(private = "file")
 world_state :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	states := &vm.ctx.ws.states
-	name := actorstate.state_name(states, actorstate.current(states, ref_arg(vm, 1)))
-	lua.pushstring(L, strings.clone_to_cstring(name, context.temp_allocator))
-	return 1
+	return push_str(L, actorstate.state_name(states, actorstate.current(states, ref_arg(vm, 1))))
 }
 
 @(private = "file")
@@ -294,8 +435,7 @@ world_global :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 
 @(private = "file")
 world_set_global :: proc(vm: ^VM, L: ^lua.State) -> c.int {
-	g, v := global_arg(vm, 1), num_arg(vm, 2)
-	if g == formid.GAME_HOUR {worldstate.set_game_hour(vm.ctx.ws, v)} else {worldstate.set_global(vm.ctx.ws, g, v)}
+	script.set_global(&vm.ctx, global_arg(vm, 1), num_arg(vm, 2))
 	return 0
 }
 

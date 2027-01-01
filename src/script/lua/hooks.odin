@@ -201,6 +201,7 @@ hook_apply :: proc "c" (L: ^lua.State) -> c.int {
 	return 0
 }
 
+// (hole named-form-home :tags script :sev struct) named_form is a general ref helper shared by world_api.odin and hooks.odin; move it to ref.odin or world_api.odin.
 // named_form is the form at `idx`: a ref, or the one a string names
 // (worldstate.form_by_name). 0 for none.
 @(private)
