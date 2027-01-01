@@ -319,22 +319,19 @@ effect_lines :: proc(g: ^Game, effects: []gamedb.Magic_Effect_Ref) {
 
 MAGIC_TABS := [?]cstring{"All", "Alteration", "Conjuration", "Destruction", "Illusion", "Restoration", "Powers"}
 
-// (hole spell-menus :tags (ui magic) :sev gap) the magic menu reads spell records only: a spell that only an inklib record defines gets no tab, row, name or cost. Wanted: worldstate.spell_view and the definition's display name, the tab from its first effect's school.* tag.
 @(private = "file")
 magic_tab :: proc(g: ^Game, spell: Form_ID) -> int {
-	sp, ok := gamedb.spell_of(&g.db, spell)
+	v, ok := worldstate.spell_view(&g.sim.ws, &g.db, spell)
 	if !ok {return -1}
-	#partial switch sp.info.type {
-	case .Power, .Lesser_Power, .Voice: return len(MAGIC_TABS) - 1
-	case .Spell:
-	case: return -1 // abilities, diseases and the like are not cast
+	if v.power {return len(MAGIC_TABS) - 1}
+	if v.ability || v.passive || !v.castable {return -1}
+	record, _ := gamedb.spell_of(&g.db, spell)
+	#partial switch record.info.type {
+	case .Disease, .Poison, .Addiction: return -1 // their definitions read as charged spells
 	}
-	i := gamedb.spell_costliest_effect(&g.db, spell) or_else -1
-	if i < 0 {return 0}
-	m, _ := gamedb.magic_effect_of(&g.db, sp.effects[i].effect)
-	if m.info.magic_skill < 0 || int(m.info.magic_skill) >= len(esm.AV_NAMES) {return 0}
+	school := worldstate.spell_school_name(&g.sim.ws, &g.db, spell)
 	for tab, t in MAGIC_TABS {
-		if string(tab) == esm.AV_NAMES[m.info.magic_skill] {return t}
+		if string(tab) == school {return t}
 	}
 	return 0
 }
@@ -353,10 +350,10 @@ magic_menu :: proc(g: ^Game) {
 // (hole spell-cost :tags (ui magic) :sev polish) the spell card shows the SPIT base cost, not the cost after skill and perks.
 @(private = "file")
 spell_card :: proc(g: ^Game, spell: Form_ID) {
-	sp, _ := gamedb.spell_of(&g.db, spell)
+	v, _ := worldstate.spell_view(&g.sim.ws, &g.db, spell)
 	imgui.SeparatorText(fmt.ctprintf("%s", label(g, spell)))
-	imgui.TextUnformatted(fmt.ctprintf("Cost  %d", sp.info.cost))
-	effect_lines(g, sp.effects)
+	imgui.TextUnformatted(fmt.ctprintf("Cost  %d", int(v.cost)))
+	effect_lines(g, v.entries)
 	imgui.Spacing()
 	equip_buttons(g, spell)
 }
@@ -578,6 +575,7 @@ system_tab :: proc(g: ^Game) {
 label :: proc(g: ^Game, form: Form_ID) -> string {
 	if form == 0 {return "-"}
 	if name := gamedb.name_of(&g.db, form); name != "" {return name}
+	if name := worldstate.def_display_name(&g.sim.ws, form); name != "" {return name}
 	return fmt.tprintf("0x%08X", form)
 }
 

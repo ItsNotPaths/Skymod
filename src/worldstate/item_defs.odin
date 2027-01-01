@@ -45,11 +45,12 @@ item_view :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> (v: Item_V
 }
 
 // item_slots is the engine slots an item fills: both hands, either one, for an item used in a
-// hand; none for one used from the inventory; else its record's.
+// hand; none for one used from the inventory; Voice for a defined power; else its record's.
 item_slots :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> (slots: gamedb.Slots, either: bool) {
 	if d, has := ws.content.item_defs[item]; has {
 		if d.use == .Hand {return {.LeftHand, .RightHand}, true}
 		return
 	}
+	if item in ws.content.power_defs {return {.Voice}, false}
 	return gamedb.slots_of(db, item)
 }

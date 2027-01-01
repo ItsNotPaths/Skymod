@@ -6,6 +6,7 @@ package unit_tests
 
 import "core:fmt"
 import "core:mem"
+import "core:slice"
 import "core:testing"
 import "../../src/combat"
 import "../../src/conditions"
@@ -223,6 +224,82 @@ test_magic_overrides :: proc(t: ^testing.T) {
 	fiery := c.spell_defs[form(&b, "enchantment", "fiery")]
 	testing.expect(t, len(fiery.entries) == 1 && fiery.entries[0].effect == form(&b, "magic_effect", "chill"), "an enchantment's effects")
 	testing.expect_value(t, len(c.item_defs[form(&b, "consumable", "venom")].entries), 0)
+}
+
+@(private = "file")
+MENU :: `
+	{"verb": "define", "kind": "magic_effect", "id": "frost", "tags": ["magic.frost", "school.destruction"]},
+	{"verb": "define", "kind": "magic_effect", "id": "plain"},
+	{"verb": "define", "kind": "spell", "id": "frostbolt", "name": "Frost Bolt", "cost": 25, "effects": [{"effect": "frost", "magnitude": 8}, {"effect": "plain"}]},
+	{"verb": "define", "kind": "spell", "id": "unnamed", "effects": [{"effect": "plain"}]},
+	{"verb": "define", "kind": "spell", "id": "hide", "name": "Thick Hide", "use": "passive", "effects": [{"effect": "plain"}]},
+	{"verb": "define", "kind": "spell", "id": "cloak", "name": "Flame Cloak", "use": "power", "effects": [{"effect": "plain"}]},
+	{"verb": "define", "kind": "spell", "id": "murmur", "use": "power"}`
+
+// The magic menu shows a spell that only an inklib record defines: its name, cost, kind and school.
+@(test)
+test_spell_menu_views :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, MENU)
+	defer bench_destroy(&b)
+	frost, plain := form(&b, "magic_effect", "frost"), form(&b, "magic_effect", "plain")
+	bolt, unnamed, hide := form(&b, "spell", "frostbolt"), form(&b, "spell", "unnamed"), form(&b, "spell", "hide")
+	cloak, murmur := form(&b, "spell", "cloak"), form(&b, "spell", "murmur")
+
+	v, ok := worldstate.spell_view(&b.ws, &b.db, bolt)
+	testing.expect(t, ok && v.display == "Frost Bolt" && v.cost == 25, "its name and cost")
+	testing.expect(t, v.castable && !v.power && !v.ability, "a hand casts it")
+	testing.expect(t, len(v.entries) == 2 && v.entries[0].effect == frost && v.entries[0].magnitude == 8, "its effects")
+	v, ok = worldstate.spell_view(&b.ws, &b.db, unnamed)
+	testing.expect(t, ok && v.display == "unnamed" && v.castable, "its id when it has no name")
+	v, ok = worldstate.spell_view(&b.ws, &b.db, hide)
+	testing.expect(t, ok && v.ability && v.passive && !v.castable && !v.power, "nothing casts an ability")
+	v, ok = worldstate.spell_view(&b.ws, &b.db, cloak)
+	testing.expect(t, ok && v.display == "Flame Cloak" && v.power && !v.castable && len(v.entries) == 1, "a power")
+	slots, either := worldstate.item_slots(&b.ws, &b.db, cloak)
+	testing.expect(t, slots == {.Voice} && !either, "a defined power equips in Voice")
+
+	testing.expect_value(t, worldstate.spell_school_name(&b.ws, &b.db, bolt), "Destruction")
+	testing.expect_value(t, worldstate.spell_school_name(&b.ws, &b.db, unnamed), "")
+
+	names := []struct {form: gamedb.Form_ID, name: string} {
+		{bolt, "Frost Bolt"}, {unnamed, "unnamed"}, {cloak, "Flame Cloak"}, {murmur, "murmur"}, {plain, "plain"}, {TARGET, ""},
+	}
+	for n in names {testing.expect_value(t, worldstate.def_display_name(&b.ws, n.form), n.name)}
+
+	for spell in ([]gamedb.Form_ID{bolt, cloak}) {
+		worldstate.give_spell(&b.ws, &b.db, CASTER, spell)
+		testing.expect(t, slice.contains(worldstate.spell_list(&b.ws, &b.db, CASTER), spell), "the actor knows it")
+	}
+}
+
+// A plugin's spell record answers the same questions: its type makes it a power, its costliest effect its school.
+@(test)
+test_spell_menu_plugin_record :: proc(t: ^testing.T) {
+	CHEAP, COSTLY :: gamedb.Form_ID(0x800), gamedb.Form_ID(0x801)
+	b: Bench
+	bench_init(t, &b, MENU)
+	defer bench_destroy(&b)
+	b.db.magic_effects = make(map[gamedb.Form_ID]gamedb.Magic_Effect, context.temp_allocator)
+	b.db.spells = make(map[gamedb.Form_ID]gamedb.Spell, context.temp_allocator)
+	b.db.names = make(map[gamedb.Form_ID]string, context.temp_allocator)
+	b.db.magic_effects[CHEAP] = {info = {base_cost = 1, magic_skill = 18}} // Alteration
+	b.db.magic_effects[COSTLY] = {info = {base_cost = 9, magic_skill = 22}} // Restoration
+	effects := []gamedb.Magic_Effect_Ref{{effect = CHEAP}, {effect = COSTLY}}
+	kinds := []struct {type: esm.Spell_Type, power: bool}{{.Spell, false}, {.Power, true}, {.Lesser_Power, true}, {.Voice, true}}
+	for k, i in kinds {
+		spell := gamedb.Form_ID(0x810 + i)
+		b.db.spells[spell] = {info = {type = k.type, cost = 30}, effects = effects}
+		b.db.names[spell] = "Mend"
+		v, ok := worldstate.spell_view(&b.ws, &b.db, spell)
+		testing.expectf(t, ok && v.power == k.power && v.display == "Mend" && v.cost == 30, "%v", k.type)
+		testing.expect_value(t, worldstate.spell_school_name(&b.ws, &b.db, spell), "Restoration")
+	}
+
+	bolt := form(&b, "spell", "frostbolt")
+	b.db.spells[bolt] = {info = {type = .Voice}}
+	v, _ := worldstate.spell_view(&b.ws, &b.db, bolt)
+	testing.expect(t, v.power, "a voice record stays a power when a definition has its form")
 }
 
 // entry is a perk_entry record of `perk`: `more` holds its value and its tabs.

@@ -91,9 +91,11 @@ weapon_cost :: proc(ws: ^World_State, db: ^gamedb.DB, actor, weapon: Form_ID, ki
 	return max(hooked_value(n), 0), true
 }
 
-// Spell_View is what casting reads of a spell, from its definition or its record.
+// Spell_View is what casting and the menus read of a spell, from its definition or its record.
 Spell_View :: struct {
-	castable: bool, // a hand can cast it: not an ability or a power
+	display:  string, // borrowed
+	castable: bool, // not an ability or a defined power; a plugin's power record is castable too
+	power:    bool, // a power, a lesser power or a shout
 	ability:  bool, // it runs while its owner has it
 	passive:  bool, // an ability or a constant effect: its effects last until removed
 	self:     bool, // its shape hits the caster
@@ -105,16 +107,44 @@ Spell_View :: struct {
 spell_view :: proc(ws: ^World_State, db: ^gamedb.DB, spell: Form_ID) -> (v: Spell_View, ok: bool) {
 	if d, has := ws.content.spell_defs[spell]; has {
 		ability := d.use == .Passive
-		return {castable = !ability, ability = ability, passive = ability || d.constant, self = d.self, cost = d.cost, entries = entry_refs(d.entries[:]), defined = true}, true
+		record, _ := gamedb.spell_of(db, spell)
+		return {
+			display  = def_display_name(ws, spell),
+			castable = !ability,
+			power    = record.info.type == .Voice, // no `use` stands for it
+			ability  = ability,
+			passive  = ability || d.constant,
+			self     = d.self,
+			cost     = d.cost,
+			entries  = entry_refs(d.entries[:]),
+			defined  = true,
+		}, true
 	}
 	if d, has := ws.content.power_defs[spell]; has { // Spell.Cast: its first word, with no cooldown
 		entries := entry_refs(word_entries(d, 0)) if len(d.words) > 0 else nil
-		return {self = d.self, entries = entries, defined = true}, true
+		return {display = def_display_name(ws, spell), power = true, self = d.self, entries = entries, defined = true}, true
 	}
 	sp := gamedb.spell_of(db, spell) or_return
 	ability := sp.info.type == .Ability
 	passive := ability || sp.info.cast_type == .Constant_Effect
-	return {castable = !ability, ability = ability, passive = passive, self = sp.info.delivery == .Self, cost = f32(sp.info.cost), entries = sp.effects}, true
+	return {
+		display  = gamedb.name_of(db, spell),
+		castable = !ability,
+		power    = sp.info.type == .Power || sp.info.type == .Lesser_Power || sp.info.type == .Voice,
+		ability  = ability,
+		passive  = passive,
+		self     = sp.info.delivery == .Self,
+		cost     = f32(sp.info.cost),
+		entries  = sp.effects,
+	}, true
+}
+
+// def_display_name is the name menus show for a defined spell, power or effect: its inklib id when it has
+// none, "" when nothing defines the form.
+def_display_name :: proc(ws: ^World_State, form: Form_ID) -> string {
+	if d, ok := ws.content.spell_defs[form]; ok {return d.display if d.display != "" else d.name}
+	if d, ok := ws.content.power_defs[form]; ok {return d.display if d.display != "" else d.name}
+	return ws.content.effect_defs[form].name
 }
 
 // casting_perk is the perk that makes a spell cost half; 0 none.
@@ -134,6 +164,19 @@ in_school :: proc(ws: ^World_State, db: ^gamedb.DB, form: Form_ID, skill: i32) -
 		if mgef, ok := gamedb.magic_effect_of(db, e.effect); ok && e.effect not_in ws.content.effect_defs && mgef.info.magic_skill == skill {return true}
 	}
 	return false
+}
+
+// spell_school_name is the magic school of a spell, by its first effect, or by its costliest for a plugin's
+// record; "" for none.
+spell_school_name :: proc(ws: ^World_State, db: ^gamedb.DB, spell: Form_ID) -> string {
+	v, _ := spell_view(ws, db, spell)
+	main := 0 if v.defined else gamedb.spell_costliest_effect(db, spell) or_else 0
+	form := v.entries[main].effect if len(v.entries) > 0 else spell
+	for school in ([?]string{"Alteration", "Conjuration", "Destruction", "Illusion", "Restoration"}) {
+		skill, _ := gamedb.actor_value_number(school)
+		if in_school(ws, db, form, skill) {return school}
+	}
+	return ""
 }
 
 @(private)
