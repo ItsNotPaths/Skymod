@@ -23,6 +23,7 @@ local VERB = {
   item      = "Take",
   flora     = "Harvest",
   activator = "Activate",
+  bench     = "Use",
   book      = "Read",
 }
 

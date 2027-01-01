@@ -246,6 +246,8 @@ DB :: struct {
 	actors:        map[Form_ID]Actor_Base, // NPC_ formID -> its decoded base identity (owned slices; the player is 0x00000007)
 	doors:         map[Form_ID]bool, // base formID -> true if it's a DOOR record (door-panel cull)
 	furniture:     map[Form_ID]bool, // FURN base formID -> it is a crafting bench (WBDT bench type set)
+	benches:       map[Form_ID]Bench_Info, // FURN base formID -> WBDT bench type & skill
+	soul_gems:     map[Form_ID]Soul_Gem, // SLGM base formID -> SOUL fill & SLCP capacity
 	idle_markers:  map[Form_ID]u8, // IDLM formID -> its IDLF flags
 	triggers:      map[Form_ID]esm.Primitive, // REFR formID -> its XPRM box or sphere (a trigger volume)
 	locks:         map[Form_ID]esm.Lock_Data, // REFR formID -> its XLOC baseline lock (presence = starts locked)
@@ -862,6 +864,8 @@ init_empty :: proc(allocator := context.allocator) -> DB {
 		actors        = make(map[Form_ID]Actor_Base, 4096, allocator),
 		doors         = make(map[Form_ID]bool, 512, allocator),
 		furniture     = make(map[Form_ID]bool, 512, allocator),
+		benches       = make(map[Form_ID]Bench_Info, 64, allocator),
+		soul_gems     = make(map[Form_ID]Soul_Gem, 64, allocator),
 		idle_markers  = make(map[Form_ID]u8, 128, allocator),
 		locks         = make(map[Form_ID]esm.Lock_Data, 2048, allocator),
 		patrol_idles  = make(map[Form_ID]f32, 4096, allocator),
@@ -1166,6 +1170,8 @@ drop_base_magic :: proc(db: ^DB) {
 	drop_all(db, &db.perks)
 	drop_all(db, &db.form_scripts)
 	for bases in ([]^map[Form_ID]bool{&db.doors, &db.trees, &db.furniture}) {clear(bases)}
+	clear(&db.benches)
+	clear(&db.soul_gems)
 	clear(&db.base_box)
 	clear(&db.base_sounds)
 	clear(&db.idle_markers)
@@ -3106,7 +3112,15 @@ index_base :: proc(db: ^DB, rec: esm.Record, fm: ^esm.Form_Map) {
 	switch rec.type {
 	case "DOOR": db.doors[rec.form_id] = true
 	case "TREE": db.trees[rec.form_id] = true
-	case "FURN": db.furniture[rec.form_id] = furniture_is_bench(fl)
+	case "FURN":
+		if bi, is_b := furniture_bench_info(fl); is_b {
+			db.furniture[rec.form_id] = true
+			db.benches[rec.form_id] = bi
+		} else {
+			db.furniture[rec.form_id] = false
+		}
+	case "SLGM":
+		if sg, has_sg := soul_gem_from(fl); has_sg {db.soul_gems[rec.form_id] = sg}
 	case "BOOK": if book, teaches := book_from(fl, fm); teaches {db.books[rec.form_id] = book}
 	}
 	if produce := produce_from(rec.type, fl, fm); produce != 0 {db.produce[rec.form_id] = produce}
@@ -3117,9 +3131,74 @@ base_model :: proc(rec_type: string, fl: []esm.Field) -> string {
 	return esm.armor_ground_model(fl) if rec_type == "ARMO" else esm.model_path(fl)
 }
 
+Bench_Type :: enum u8 {
+	None            = 0,
+	Create_Object   = 1,
+	Smithing_Weapon = 2,
+	Enchanting      = 3,
+	Enchanting_Exp  = 4,
+	Alchemy         = 5,
+	Alchemy_Exp     = 6,
+	Smithing_Armor  = 7,
+}
+
+Bench_Info :: struct {
+	type:  Bench_Type,
+	skill: i32, // actor value index (6..23), or -1 for none
+}
+
+Soul_Gem :: struct {
+	soul:     u8, // current filled soul level: 0=none, 1=petty .. 5=grand
+	capacity: u8, // max soul capacity: 1=petty .. 5=grand
+}
+
 furniture_is_bench :: proc(fl: []esm.Field) -> bool {
-	f, _ := esm.find_field(fl, "WBDT")
-	return len(f.data) > 0 && f.data[0] != 0
+	_, ok := furniture_bench_info(fl)
+	return ok
+}
+
+furniture_bench_info :: proc(fl: []esm.Field) -> (info: Bench_Info, ok: bool) {
+	f, has := esm.find_field(fl, "WBDT")
+	if !has || len(f.data) == 0 || f.data[0] == 0 {return}
+	info.type = Bench_Type(f.data[0])
+	info.skill = -1
+	if len(f.data) >= 2 && f.data[1] != 0xFF && f.data[1] != 0 {
+		info.skill = i32(f.data[1])
+	}
+	return info, true
+}
+
+soul_gem_from :: proc(fl: []esm.Field) -> (sg: Soul_Gem, ok: bool) {
+	if f, has := esm.find_field(fl, "SOUL"); has && len(f.data) >= 1 {sg.soul = f.data[0]; ok = true}
+	if f, has := esm.find_field(fl, "SLCP"); has && len(f.data) >= 1 {sg.capacity = f.data[0]; ok = true}
+	return
+}
+
+// bench_info_of returns a FURN's workbench type and skill, falling back to keywords for older JSON.
+bench_info_of :: proc(db: ^DB, base: Form_ID) -> (info: Bench_Info, ok: bool) {
+	if db == nil {return}
+	if bi, found := db.benches[base]; found && bi.type != .None {return bi, true}
+	if !db.furniture[base] {return}
+	kws := keywords_of(db, base)
+	for kw in kws {
+		edid := keyword_editor_id(db, kw)
+		switch edid {
+		case "CraftingAlchemy", "isAlchemy":                return {.Alchemy, 16}, true
+		case "CraftingEnchanting", "isEnchanting":          return {.Enchanting, 23}, true
+		case "CraftingSmithingSharpeningWheel":             return {.Smithing_Weapon, 10}, true
+		case "CraftingSmithingArmorTable":                  return {.Smithing_Armor, 10}, true
+		case "CraftingSmithingForge", "CraftingSmithingSkyforge": return {.Create_Object, 10}, true
+		case "CraftingSmelter", "CraftingTanningRack", "CraftingCookpot": return {.Create_Object, -1}, true
+		}
+		if kw in db.recipes_by_bench {return {.Create_Object, 10}, true}
+	}
+	return {.Create_Object, -1}, true
+}
+
+soul_gem_of :: proc(db: ^DB, base: Form_ID) -> (Soul_Gem, bool) {
+	if db == nil {return {}, false}
+	sg, ok := db.soul_gems[base]
+	return sg, ok
 }
 
 book_from :: proc(fl: []esm.Field, fm: ^esm.Form_Map) -> (b: Book, ok: bool) {

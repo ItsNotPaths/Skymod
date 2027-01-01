@@ -97,6 +97,9 @@ PERK_POINTS := bit_set[gamedb.Entry_Point; u128]{
 	.Mod_Power_Attack_Stamina, .Mod_Sneak_Attack_Mult, .Apply_Combat_Hit_Spell, .Apply_Bashing_Spell,
 	.Mod_Armor_Rating, .Mod_Spell_Cost, .Mod_Spell_Magnitude, .Mod_Spell_Duration,
 	.Mod_Incoming_Spell_Magnitude, .Mod_Incoming_Spell_Duration,
+	.Mod_Player_Intimidation, .Mod_Bribe_Amount,
+	.Mod_Alchemy_Effectiveness, .Mod_Ingredient_Effects_Learned, .Purify_Alchemy_Ingredients,
+	.Mod_Tempering_Health, .Mod_Enchantment_Power, .Mod_Number_Of_Enchantments_Allowed,
 }
 
 // perk_attack runs both sides' perks on a weapon hit; `spells` gets the ones it puts on the target.
@@ -135,6 +138,57 @@ perk_effect :: proc(ws: ^World_State, db: ^gamedb.DB, e: Active_Effect, m, d: ^H
 		{.Mod_Incoming_Spell_Magnitude, &m.part, boost},
 		{.Mod_Incoming_Spell_Duration, &d.part, nil},
 	})
+}
+
+@(private)
+perk_temper_skill :: proc(ws: ^World_State, db: ^gamedb.DB, actor, item: Form_ID, skill: f32) -> f32 {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = actor, tabs = {item, 0}}, {{point = .Mod_Tempering_Health, part = &part}})
+	return combat.apply(part, skill)
+}
+
+@(private)
+perk_bribe_amount :: proc(ws: ^World_State, db: ^gamedb.DB, target: Form_ID, raw: f32) -> i32 {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = ws.player, tabs = {target, 0}}, {{point = .Mod_Bribe_Amount, part = &part}})
+	return i32(max(combat.apply(part, raw), 0))
+}
+
+@(private)
+perk_player_intimidation :: proc(ws: ^World_State, db: ^gamedb.DB, target: Form_ID, raw: f32) -> f32 {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = ws.player, tabs = {target, 0}}, {{point = .Mod_Player_Intimidation, part = &part}})
+	return combat.apply(part, raw)
+}
+
+ingredient_learn_count :: proc(ws: ^World_State, db: ^gamedb.DB, actor, ingr: Form_ID) -> i32 {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = actor, tabs = {ingr, 0}}, {{point = .Mod_Ingredient_Effects_Learned, part = &part}})
+	return max(i32(combat.apply(part, 1)), 1)
+}
+
+alchemy_effectiveness :: proc(ws: ^World_State, db: ^gamedb.DB, actor, effect: Form_ID) -> f32 {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = actor, tabs = {effect, 0}, effect = effect}, {{point = .Mod_Alchemy_Effectiveness, part = &part}})
+	return max(combat.apply(part, 1.0), 0.01)
+}
+
+purifies_alchemy :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID) -> bool {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = actor}, {{point = .Purify_Alchemy_Ingredients, part = &part}})
+	return combat.apply(part, 0) > 0
+}
+
+enchantment_power_mult :: proc(ws: ^World_State, db: ^gamedb.DB, actor, item, ench: Form_ID, effect: Form_ID) -> f32 {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = actor, tabs = {ench, item}, effect = effect}, {{point = .Mod_Enchantment_Power, part = &part}})
+	return max(combat.apply(part, 1.0), 0.01)
+}
+
+max_enchantments_allowed :: proc(ws: ^World_State, db: ^gamedb.DB, actor, item: Form_ID) -> int {
+	part := combat.KEEP
+	run_perks(ws, db, {owner = actor, tabs = {item, 0}}, {{point = .Mod_Number_Of_Enchantments_Allowed, part = &part}})
+	return max(int(combat.apply(part, 1)), 1)
 }
 
 @(private)

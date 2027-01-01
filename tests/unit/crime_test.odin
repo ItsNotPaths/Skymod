@@ -265,8 +265,8 @@ test_stolen_stacks :: proc(t: ^testing.T) {
 	script.move_items(&c, {base = AXE, from = CHEST, to = THIEF, count = 1, robbed = CHEST_OWNER})
 	stacks := ws.inv_stacks(&s, &db, THIEF)
 	testing.expect_value(t, len(stacks), 2)
-	testing.expect_value(t, stacks[0], ws.Item_Stack{AXE, false, 3})
-	testing.expect_value(t, stacks[1], ws.Item_Stack{AXE, true, 1})
+	testing.expect_value(t, stacks[0], ws.Item_Stack{AXE, false, 3, 0})
+	testing.expect_value(t, stacks[1], ws.Item_Stack{AXE, true, 1, 0})
 	testing.expect_value(t, len(ws.held_units(&s, THIEF, AXE)), 1) // the clean ones are a count
 
 	script.move_items(&c, {base = AXE, from = THIEF, to = CHEST, count = 2}) // clean ones go first
@@ -293,7 +293,7 @@ test_stolen_stacks :: proc(t: ^testing.T) {
 	// Identical stolen units show as one row; gold is never marked.
 	ws.inv_add(&s, CHEST, AXE, 2)
 	script.move_items(&c, {base = AXE, from = CHEST, to = THIEF, count = 2, robbed = CHEST_OWNER})
-	testing.expect_value(t, ws.inv_stacks(&s, &db, THIEF)[1], ws.Item_Stack{AXE, true, 2})
+	testing.expect_value(t, ws.inv_stacks(&s, &db, THIEF)[1], ws.Item_Stack{AXE, true, 2, 0})
 	ws.inv_add(&s, CHEST, 0xF, 500)
 	script.move_items(&c, {base = 0xF, from = CHEST, to = THIEF, count = 500, robbed = CHEST_OWNER})
 	testing.expect_value(t, ws.stolen_count(&s, &db, THIEF, 0xF), 0)

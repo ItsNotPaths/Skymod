@@ -101,15 +101,20 @@ calendar_date :: proc(d: i64) -> (year, month, day: i64) {
 	return year, month, day + 1
 }
 
+// current_day is the current calendar day.
+current_day :: proc(ws: ^World_State) -> i64 {
+	return ws.clock.start_day + i64(math.floor(ws.clock.hours / 24))
+}
+
 // game_date is the clock's calendar date and hour of the day.
 game_date :: proc(ws: ^World_State) -> (year, month, day: i64, hour: f64) {
-	year, month, day = calendar_date(ws.clock.start_day + i64(math.floor(ws.clock.hours / 24)))
+	year, month, day = calendar_date(current_day(ws))
 	return year, month, day, math.mod(ws.clock.hours, 24)
 }
 
 // weekday is the day of the week: 0 Sundas, 1 Morndas .. 6 Loredas.
 weekday :: proc(ws: ^World_State) -> i64 {
-	today := ws.clock.start_day + i64(math.floor(ws.clock.hours / 24))
+	today := current_day(ws)
 	return ((today - calendar_day(201, 7, 17) + 1) % 7 + 7) % 7
 }
 

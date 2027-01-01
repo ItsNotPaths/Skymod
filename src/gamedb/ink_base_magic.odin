@@ -79,7 +79,18 @@ load_other_form :: proc(l: ^Links, r: ^ink.Record, form: Form_ID) {
 	switch type {
 	case "DOOR": db.doors[form] = true
 	case "TREE": db.trees[form] = true
-	case "FURN": db.furniture[form] = bool_of(r, "craft_bench")
+	case "FURN":
+		bt := Bench_Type(int_of(r, "bench_type", u8))
+		is_b := bool_of(r, "craft_bench") || bt != .None
+		db.furniture[form] = is_b
+		if bt != .None {
+			skill, has_skill := actor_value_number(ink.as_text(ink.get(r, "bench_skill")))
+			db.benches[form] = {type = bt, skill = skill if has_skill else -1}
+		}
+	case "SLGM":
+		soul := int_of(r, "soul", u8)
+		cap := int_of(r, "soul_capacity", u8)
+		if soul != 0 || cap != 0 {db.soul_gems[form] = {soul = soul, capacity = cap}}
 	case "LIGH": if bool_of(r, "carried_light") {load_equip(l, r, form, .Light)}
 	case "BOOK":
 		if skill, teaches := actor_value_number(ink.as_text(ink.get(r, "book_skill"))); teaches {

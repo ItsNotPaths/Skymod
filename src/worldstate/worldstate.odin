@@ -135,6 +135,11 @@ Save_State :: struct {
 	scenes:          map[Form_ID]Scene_Run,        // scenes playing or waiting for their actors (scenes.odin)
 	packages_done:   map[[2]Form_ID]f64,           // {actor, OncePerDay package} -> the game hour it finished (ai_link.odin)
 	awareness:       map[[2]Form_ID]Awareness,     // {viewer, target} -> what the viewer knows of it (awareness.odin)
+	persuaded:       map[Form_ID]Persuasion_State, // actor -> bribed/intimidated state + expiry day (persuasion.odin)
+	known_enchantments:       Form_Set,            // base ENCH forms learned by disenchanting (crafting_state.odin)
+	known_ingredient_effects: map[Form_ID]u8,      // INGR -> 4-bit mask of known effects (crafting_state.odin)
+	crafted_potions:          map[Form_ID]Crafted_Potion,      // dynamic ALCH forms brewed by player
+	crafted_enchantments:     map[Form_ID]Crafted_Enchantment, // dynamic ENCH forms crafted by player
 }
 
 // Sim_Session is live play: queues the tick drains, caches and the attached cells. Never saved.
@@ -440,6 +445,11 @@ init_save :: proc(s: ^Save_State) {
 	s.scenes = make(map[Form_ID]Scene_Run)
 	s.packages_done = make(map[[2]Form_ID]f64)
 	s.awareness = make(map[[2]Form_ID]Awareness)
+	s.persuaded = make(map[Form_ID]Persuasion_State)
+	s.known_enchantments = make(Form_Set)
+	s.known_ingredient_effects = make(map[Form_ID]u8)
+	s.crafted_potions = make(map[Form_ID]Crafted_Potion)
+	s.crafted_enchantments = make(map[Form_ID]Crafted_Enchantment)
 	s.item_filters = make(map[Form_ID][dynamic]Form_ID)
 	s.aliases = make(map[Form_ID]Form_ID)
 	s.alias_holders = make(map[Form_ID][dynamic]Form_ID)
@@ -487,6 +497,7 @@ destroy_save :: proc(s: ^Save_State) {
 	delete(s.actor_picks)
 	delete(s.outfits)
 	delete(s.sleep_outfits)
+	for _, u in s.units {delete(u.name)}
 	delete(s.units)
 	for _, l in s.units_of {delete(l)}
 	delete(s.units_of)
@@ -556,6 +567,13 @@ destroy_save :: proc(s: ^Save_State) {
 	delete(s.scenes)
 	delete(s.packages_done)
 	delete(s.awareness)
+	delete(s.persuaded)
+	delete(s.known_enchantments)
+	delete(s.known_ingredient_effects)
+	for _, p in s.crafted_potions {delete(p.name); delete(p.effects)}
+	delete(s.crafted_potions)
+	for _, e in s.crafted_enchantments {delete(e.name); delete(e.effects)}
+	delete(s.crafted_enchantments)
 	delete(s.item_filters)
 	delete(s.aliases)
 	delete(s.alias_holders)

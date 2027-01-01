@@ -384,6 +384,13 @@ potion_of :: proc(db: ^DB, potion: Form_ID) -> (Potion, bool) {
 	return p, ok
 }
 
+// ingredient_of returns an INGR's effects (up to 4).
+ingredient_of :: proc(db: ^DB, ingr: Form_ID) -> ([]Magic_Effect_Ref, bool) {
+	if db == nil {return nil, false}
+	fx, ok := db.ingredients[ingr]
+	return fx, ok
+}
+
 // index_magic_effect decodes an MGEF: what the effect does (archetype + actor values), its cost,
 // and its player-facing description. The DNAM description resolves in the PLAIN STRINGS table,
 // not DLSTRINGS — verified against Skyrim - Interface.bsa (0x000126B1 = "Stamina regenerates

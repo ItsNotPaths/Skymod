@@ -64,6 +64,7 @@ remove_created :: proc(ws: ^World_State, form: Form_ID) {
 	c, ok := ws.created[form]
 	if !ok {return}
 	if u, unit := ws.units[form]; unit {
+		delete(u.name)
 		if list, lok := &ws.units_of[u.holder]; lok {remove_id(list, form)}
 		delete_key(&ws.units, form)
 	}

@@ -39,7 +39,13 @@ item_view :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> (v: Item_V
 	if d, has := ws.content.item_defs[item]; has {
 		return {d.use, has_tag(ws, db, item, "poison"), d.casts, entry_refs(d.entries[:])}, true
 	}
+	if p, crafted := ws.crafted_potions[item]; crafted {
+		return {.Inventory, p.poison, 0, crafted_effect_refs(p.effects)}, true
+	}
 	if p, potion := gamedb.potion_of(db, item); potion {return {.Inventory, p.poison, 0, p.effects}, true}
+	if fx, ingr := gamedb.ingredient_of(db, item); ingr && len(fx) > 0 {
+		return {.Inventory, false, 0, fx[:1]}, true
+	}
 	if sp, spell := gamedb.spell_of(db, item); spell && sp.scroll {return {use = .Hand, casts = item}, true}
 	return
 }
@@ -53,4 +59,17 @@ item_slots :: proc(ws: ^World_State, db: ^gamedb.DB, item: Form_ID) -> (slots: g
 	}
 	if item in ws.content.power_defs {return {.Voice}, false}
 	return gamedb.slots_of(db, item)
+}
+
+item_value :: proc(ws: ^World_State, db: ^gamedb.DB, base: Form_ID, unit: Form_ID = 0) -> (i32, bool) {
+	if p, ok := ws.crafted_potions[base]; ok {return p.value, true}
+	v, ok := gamedb.value_of(db, base)
+	if !ok {return 0, false}
+	if h := unit_health(ws, unit); h > 1.0 {v = temper_value(ws, db, v, h)}
+	return v, true
+}
+
+item_weight :: proc(ws: ^World_State, db: ^gamedb.DB, base: Form_ID) -> (f32, bool) {
+	if p, ok := ws.crafted_potions[base]; ok {return p.weight, true}
+	return gamedb.weight_of(db, base)
 }

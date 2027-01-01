@@ -11,11 +11,12 @@ import "../actorstate"
 // (hole npc-auto-equip :tags ai :sev gap) an NPC never swaps to better armor or a better weapon (UESP Followers): nothing rates gear; it only fills empty slots, a weapon by its base damage. Decided: it re-picks when its inventory changes (or every 1 s if that is cheaper); the pick is AI package logic.
 
 Worn :: struct {
-	item:  Form_ID,
-	slots: gamedb.Slots,
+	item:   Form_ID,
+	slots:  gamedb.Slots,
 	kept:   bool, // EquipItem's abPreventRemoval: another EquipItem cannot take it off
 	outfit: bool, // put on from the actor's outfit; SetOutfit takes it away
 	sleep:  bool, // the outfit is its sleep outfit
+	unit:   Form_ID `save:"zero_missing"`, // distinct tempered/enchanted unit, or 0 for plain
 }
 
 Equipment :: struct {
@@ -47,6 +48,27 @@ worn_has_keyword :: proc(ws: ^World_State, db: ^gamedb.DB, actor, keyword: Form_
 // the hand for an either-hand item. False when the item equips nowhere or a kept item is in the way.
 equip :: proc(ws: ^World_State, db: ^gamedb.DB, actor, item: Form_ID, hand: Maybe(gamedb.Slot) = nil, keep := false) -> bool {
 	return put_on(ws, db, equipment(ws, db, actor), actor, item, hand, keep, announce = true)
+}
+
+// equip_unit equips a specific tempered/enchanted `unit` of `item`.
+equip_unit :: proc(ws: ^World_State, db: ^gamedb.DB, actor, item, unit: Form_ID, hand: Maybe(gamedb.Slot) = nil, keep := false) -> bool {
+	return put_on(ws, db, equipment(ws, db, actor), actor, item, hand, keep, announce = true, unit = unit)
+}
+
+// worn_unit returns the worn unit id for `base` (or 0 if plain or not worn).
+worn_unit :: proc(ws: ^World_State, db: ^gamedb.DB, actor, base: Form_ID) -> Form_ID {
+	for w in equipment(ws, db, actor).worn {
+		if w.item == base {return w.unit}
+	}
+	return 0
+}
+
+// in_slot_unit returns the worn unit id filling `slot` on `actor` (0 = plain or none).
+in_slot_unit :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID, slot: gamedb.Slot) -> Form_ID {
+	for w in equipment(ws, db, actor).worn {
+		if slot in w.slots {return w.unit}
+	}
+	return 0
 }
 
 // unequip takes `item` off `actor`; false when it was not worn.
@@ -103,7 +125,7 @@ weapon_anim_type :: proc(ws: ^World_State, db: ^gamedb.DB, actor: Form_ID) -> i3
 }
 
 @(private)
-put_on :: proc(ws: ^World_State, db: ^gamedb.DB, eq: ^Equipment, actor, item: Form_ID, hand: Maybe(gamedb.Slot), keep, announce: bool, outfit := false, sleep := false) -> bool {
+put_on :: proc(ws: ^World_State, db: ^gamedb.DB, eq: ^Equipment, actor, item: Form_ID, hand: Maybe(gamedb.Slot), keep, announce: bool, outfit := false, sleep := false, unit: Form_ID = 0) -> bool {
 	slots, either := item_slots(ws, db, item)
 	if slots == {} {return false}
 	if either {slots = {pick_hand(slots, hand)}}
@@ -116,7 +138,7 @@ put_on :: proc(ws: ^World_State, db: ^gamedb.DB, eq: ^Equipment, actor, item: Fo
 		ordered_remove(&eq.worn, i)
 		if announce {append(&ws.equip_changes, Equip_Change{actor, w.item, false})}
 	}
-	append(&eq.worn, Worn{item, slots, keep, outfit, sleep})
+	append(&eq.worn, Worn{item, slots, keep, outfit, sleep, unit})
 	if announce {append(&ws.equip_changes, Equip_Change{actor, item, true})}
 	return true
 }

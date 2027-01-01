@@ -30,6 +30,7 @@ import "../ai"
 import "../assetdb"
 import "../collisions"
 import "../combat"
+import "../crafting"
 import "../condfn"
 import "../magic"
 import "../conditions"
@@ -207,6 +208,7 @@ Menus :: struct {
 	menu:        Menu, // the open placeholder menu (menus.odin)
 	menu_target: Form_ID, // the container the container menu shows
 	menu_pick:   [Pane]int, // the selected row of each list pane (menus.odin)
+	craft:       crafting.Session, // active crafting station session (crafting_menu.odin)
 	quit:        Quit_To, // the pause menu's Quit: the main loop ends
 }
 
@@ -745,6 +747,7 @@ game_teardown :: proc(g: ^Game) {
 	delete(g.saves_dir)
 	if g.up.profile {mods.profile_destroy(&g.mprofile)}
 	if g.up.box {message_box_destroy(g)}
+	close_crafting(g)
 	if g.up.hud {hud_destroy(g)} // releases the HUD atlas/UI textures — before render.shutdown (device alive)
 	if g.up.loadui {loadui_destroy(g)} // releases the atlas/UI textures — before render.shutdown (device alive)
 	if g.up.ui {render.ui_shutdown(&g.r)} // before render.shutdown — device still alive

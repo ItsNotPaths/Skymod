@@ -301,6 +301,10 @@ STORY_HANDLERS := []Story_Handler {
 	{worldstate.STORY_DIALOGUE, "OnStoryDialogue", {"L1", "R1", "R2"}},
 	{worldstate.STORY_HELLO, "OnStoryHello", {"L1", "R1", "R2"}},
 	{worldstate.STORY_DEAD_BODY, "OnStoryDiscoverDeadBody", {"R1", "R2", "L1"}},
+	{worldstate.STORY_CRAFT, "OnStoryCraftItem", {"L1", "R1", "F1"}},
+	{worldstate.STORY_FLATTER, "OnStoryFlatterNPC", {"R1"}},
+	{worldstate.STORY_BRIBE, "OnStoryBribeNPC", {"R1"}},
+	{worldstate.STORY_INTIMIDATE, "OnStoryIntimidateNPC", {"R1"}},
 }
 
 // tick_story_events runs the engine's story events through the story manager, in the order they

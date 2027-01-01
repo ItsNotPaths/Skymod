@@ -1558,7 +1558,16 @@ read_other :: proc(v: ^View, r: ^Row) {
 		put_true(r, "carried_light", esm.light_carried(v.fl))
 		put_link(v, r, "equip_type", "ETYP")
 	case "FURN":
-		put_true(r, "craft_bench", gamedb.furniture_is_bench(v.fl))
+		if bi, ok := gamedb.furniture_bench_info(v.fl); ok {
+			put_true(r, "craft_bench", true)
+			put_some(r, "bench_type", u8(bi.type))
+			if bi.skill >= 0 {put_actor_value(r, "bench_skill", bi.skill)}
+		}
+	case "SLGM":
+		if sg, ok := gamedb.soul_gem_from(v.fl); ok {
+			put_some(r, "soul", sg.soul)
+			put_some(r, "soul_capacity", sg.capacity)
+		}
 	case "IDLM":
 		if f, ok := esm.find_field(v.fl, "IDLF"); ok && len(f.data) > 0 {put_some(r, "idle_flags", f.data[0])}
 	case "BOOK":

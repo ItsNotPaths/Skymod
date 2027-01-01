@@ -3,7 +3,6 @@ package script
 // Magic effects, the script lifecycle only (mydocs/script-api.md section 3): a spell's scripted
 // effects start on a target, run their duration and end. Each is an effect instance keyed by
 // its handle (worldstate.Active_Effect).
-// (hole brew-enchant-perks :tags (magic player unclaimed) :sev gap :needs (crafting-screen)) potions and enchantments take no perks: Mod Alchemy Effectiveness and Mod Enchantment Power scale them when brewed or enchanted, and nothing brews or enchants yet (UESP Skyrim:Alchemy_Effects).
 // (hole effect-fx :tags (magic vfx unclaimed) :sev gap :needs (particles)) an effect's art, shaders and light (its MGEF's hit art, casting art) do not show.
 // (hole effect-sounds :tags (magic audio unclaimed) :sev gap :needs (cast-animation concentration)) an effect's charge, ready, cast-loop and draw/sheathe sounds do not play: casting is instant. Release and on-hit play (casting.odin).
 
@@ -47,8 +46,8 @@ sync_constant_effects :: proc(c: ^Call, actor: Form_ID) {
 		}
 	}
 	for w in worldstate.equipment(c.ws, c.db, actor).worn {
-		slot, _ := gamedb.equip_slot_of(c.db, w.item)
-		if is_constant_enchantment(c, slot.enchantment) {append(&sources, slot.enchantment)}
+		ench := worldstate.unit_enchantment(c.ws, c.db, w.item, w.unit)
+		if is_constant_enchantment(c, ench) {append(&sources, ench)}
 	}
 	for h in worldstate.effects_on(c.ws, actor) {
 		e := c.ws.effects[h]
@@ -70,9 +69,9 @@ is_ability :: proc(c: ^Call, spell: Form_ID) -> bool {
 	return v.ability
 }
 
-// enchantment_entries are what an enchantment applies: its definition's entries, else
-// its record's.
+// enchantment_entries are what an enchantment applies: crafted, defined, or record.
 enchantment_entries :: proc(c: ^Call, ench: Form_ID) -> ([]gamedb.Magic_Effect_Ref, bool) {
+	if ce, crafted := c.ws.crafted_enchantments[ench]; crafted {return worldstate.crafted_effect_refs(ce.effects), true}
 	if v, ok := worldstate.spell_view(c.ws, c.db, ench); ok && v.defined {return v.entries, true}
 	e, ok := gamedb.enchantment_of(c.db, ench)
 	return e.effects, ok
@@ -80,6 +79,7 @@ enchantment_entries :: proc(c: ^Call, ench: Form_ID) -> ([]gamedb.Magic_Effect_R
 
 @(private)
 is_constant_enchantment :: proc(c: ^Call, form: Form_ID) -> bool {
+	if ce, crafted := c.ws.crafted_enchantments[form]; crafted {return ce.cast_type == .Constant_Effect}
 	if d, defined := c.ws.content.spell_defs[form]; defined {return d.constant}
 	e, ok := gamedb.enchantment_of(c.db, form)
 	return ok && e.info.cast_type == .Constant_Effect
@@ -142,6 +142,10 @@ use_item :: proc(c: ^Call, actor, item: Form_ID) -> bool {
 	if !ok || v.use != .Inventory || v.poison || worldstate.inv_count(c.ws, c.db, actor, item) == 0 {return false}
 	move_items(c, {base = item, from = actor, count = 1})
 	append(&c.ws.equip_changes, worldstate.Equip_Change{actor, item, true})
+	if actor == c.ws.player && item in c.db.ingredients {
+		learn_slots := worldstate.ingredient_learn_count(c.ws, c.db, actor, item)
+		for s in u8(0) ..< u8(min(learn_slots, 4)) {worldstate.learn_ingredient_effect(c.ws, item, s)}
+	}
 	start_effects(c, item, v.entries, false, actor, actor)
 	return true
 }

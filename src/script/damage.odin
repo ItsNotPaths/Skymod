@@ -22,9 +22,10 @@ weapon_hit :: proc(c: ^Call, attacker, target, weapon: Form_ID, kind: combat.Att
 	kind := kind
 	if !worldstate.awareness(c.ws, target, attacker).detected {kind += {.Sneak}}
 	land_attack(c, attacker, target, weapon, kind, base, projectile != 0)
-	slot, _ := gamedb.equip_slot_of(c.db, weapon)
-	if entries, ok := enchantment_entries(c, slot.enchantment); ok {
-		start_effects(c, slot.enchantment, entries, false, target, attacker)
+	unit := worldstate.worn_unit(c.ws, c.db, attacker, weapon)
+	ench := worldstate.unit_enchantment(c.ws, c.db, weapon, unit)
+	if entries, ok := enchantment_entries(c, ench); ok {
+		start_effects(c, ench, entries, false, target, attacker)
 	}
 	append(&c.ws.hits, worldstate.Hit{target, attacker, weapon, projectile, kind})
 	if !forgiven {worldstate.strike(c.ws, target, attacker)}
@@ -38,6 +39,9 @@ weapon_hit :: proc(c: ^Call, attacker, target, weapon: Form_ID, kind: combat.Att
 // lives through it, from the attacker.
 land_attack :: proc(c: ^Call, attacker, target, weapon: Form_ID, kind: combat.Attack_Kind, base: f32, ranged: bool) {
 	a := combat.attack(attacker, target, weapon, kind)
+	if unit := worldstate.worn_unit(c.ws, c.db, attacker, weapon); unit != 0 {
+		a.damage.add += worldstate.temper_weapon_bonus(c.ws, c.db, worldstate.unit_health(c.ws, unit))
+	}
 	a.roll = rand.float32()
 	h := c.ws.hooks
 	spells := make([dynamic]Form_ID, context.temp_allocator)
@@ -60,6 +64,9 @@ worn_armor :: proc(c: ^Call, wearer: Form_ID) -> []combat.Piece {
 		slot, _ := gamedb.equip_slot_of(c.db, w.item)
 		if slot.kind != .Armor {continue}
 		p := combat.Piece{w.item, combat.KEEP}
+		if w.unit != 0 {
+			p.rating.add += worldstate.temper_armor_bonus(c.ws, c.db, w.item, worldstate.unit_health(c.ws, w.unit))
+		}
 		worldstate.perk_armor(c.ws, c.db, wearer, w.item, &p.rating)
 		if h.armor_hit != nil {h.armor_hit(h.data, wearer, w.item, &p.rating)}
 		append(&out, p)

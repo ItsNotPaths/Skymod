@@ -5,15 +5,20 @@ package worldstate
 // keeps that ID in an inventory and in the world. Its placement comes and goes; its data stays here.
 // Data is an owner it was stolen from, a script, an alias, or being a record ref with scripts.
 
+import "core:fmt"
 import "core:slice"
+import "core:strings"
 import "../gamedb"
 
-// (hole item-tempering :tags (combat player save) :sev gap) no unit has a quality, so no weapon or armor gets its smithing bonus and Mod_Tempering_Health (20 SE entries) runs nowhere. The bonus formula is not in the data (only fHealthDataValue1 1.1), and only the smithing screen makes a tempered item.
-// Unit is one item that carries data.
+// Unit is one item that carries data (stolen owner, temper quality, custom enchantment, or custom name).
 Unit :: struct {
-	base:   Form_ID,
-	holder: Form_ID, // 0 = placed in the world
-	owner:  Form_ID `save:"zero_missing"`, // whom it was stolen from; 0 = nobody
+	base:        Form_ID,
+	holder:      Form_ID, // 0 = placed in the world
+	owner:       Form_ID `save:"zero_missing"`, // whom it was stolen from; 0 = nobody
+	health:      f32, // <= 1.0 untempered; > 1.0 tempered quality (1.1 Fine .. 1.6+ Legendary)
+	enchantment: Form_ID `save:"zero_missing"`, // custom player-made ENCH form; 0 = base's EITM
+	charge:      f32, // weapon enchantment charge
+	name:        string, // custom player name; "" = base name
 }
 
 unit_of :: proc(ws: ^World_State, id: Form_ID) -> (Unit, bool) {
@@ -33,14 +38,17 @@ held_units :: proc(ws: ^World_State, holder: Form_ID, base: Form_ID = 0) -> []Fo
 
 // add_unit makes `id` a unit; a record ref's placement hides while a holder has it.
 add_unit :: proc(ws: ^World_State, db: ^gamedb.DB, id: Form_ID, u: Unit) {
-	ws.units[id] = {base = u.base, owner = u.owner}
+	copy_u := u
+	copy_u.holder = 0
+	if copy_u.name != "" {copy_u.name = strings.clone(copy_u.name)}
+	ws.units[id] = copy_u
 	set_holder(ws, db, id, u.holder)
 }
 
 // new_unit makes a unit with no placement, held by `holder`.
 new_unit :: proc(ws: ^World_State, db: ^gamedb.DB, base, holder: Form_ID, owner: Form_ID = 0) -> Form_ID {
 	id := create_ref(ws, base, 0, {}, {}, 1)
-	add_unit(ws, db, id, {base, holder, owner})
+	add_unit(ws, db, id, {base = base, holder = holder, owner = owner})
 	return id
 }
 
@@ -85,6 +93,7 @@ destroy_placed :: proc(ws: ^World_State, db: ^gamedb.DB, form: Form_ID) {
 drop_unit :: proc(ws: ^World_State, db: ^gamedb.DB, id: Form_ID) {
 	u, ok := ws.units[id]
 	if !ok {return}
+	delete(u.name)
 	if id in ws.created {
 		remove_created(ws, id)
 		return
@@ -94,12 +103,61 @@ drop_unit :: proc(ws: ^World_State, db: ^gamedb.DB, id: Form_ID) {
 	set_deleted(ws, id, ref_cell(ws, db, id))
 }
 
-// has_data: a unit or a placed ref carries something a count cannot: an owner it was stolen from,
-// scripts (its own or its base's), or an alias holding it.
+// has_data: a unit or a placed ref carries something a count cannot: owner, temper health,
+// custom enchantment, custom name, scripts, or an alias holding it.
 has_data :: proc(ws: ^World_State, db: ^gamedb.DB, id: Form_ID) -> bool {
-	if u, ok := ws.units[id]; ok && u.owner != 0 {return true}
+	if u, ok := ws.units[id]; ok {
+		if u.owner != 0 || u.health > 1.0 || u.enchantment != 0 || u.name != "" {return true}
+	}
 	if len(aliases_of(ws, id)) > 0 {return true}
 	return len(gamedb.effective_scripts(db, id, ref_base(ws, db, id), context.temp_allocator)) > 0
+}
+
+// unit_is_distinct reports whether a unit has crafting state that prevents grouping it with plain items.
+unit_is_distinct :: proc(u: Unit) -> bool {
+	return u.health > 1.0 || u.enchantment != 0 || u.name != ""
+}
+
+unit_health :: proc(ws: ^World_State, unit: Form_ID) -> f32 {
+	if u, ok := ws.units[unit]; ok && u.health > 1.0 {return u.health}
+	return 1.0
+}
+
+unit_enchantment :: proc(ws: ^World_State, db: ^gamedb.DB, base, unit: Form_ID) -> Form_ID {
+	if u, ok := ws.units[unit]; ok && u.enchantment != 0 {return u.enchantment}
+	if slot, ok := gamedb.equip_slot_of(db, base); ok {return slot.enchantment}
+	return 0
+}
+
+item_is_enchanted :: proc(ws: ^World_State, db: ^gamedb.DB, base, unit: Form_ID) -> bool {
+	return unit_enchantment(ws, db, base, unit) != 0
+}
+
+set_unit_health :: proc(ws: ^World_State, unit: Form_ID, health: f32) {
+	if u, ok := &ws.units[unit]; ok {u.health = health}
+}
+
+set_unit_enchantment :: proc(ws: ^World_State, unit, ench: Form_ID, charge: f32, custom_name := "") {
+	u, ok := &ws.units[unit]
+	if !ok {return}
+	u.enchantment = ench
+	u.charge = charge
+	if custom_name != "" {
+		delete(u.name)
+		u.name = strings.clone(custom_name)
+	}
+}
+
+// unit_display_name formats an item's name with custom name and temper tier suffix (temp-allocated).
+unit_display_name :: proc(ws: ^World_State, db: ^gamedb.DB, base, unit: Form_ID) -> string {
+	u, has_u := ws.units[unit]
+	name := u.name if (has_u && u.name != "") else display_name(ws, db, base)
+	if has_u && u.health > 1.0 {
+		if tier := temper_tier_name(db, u.health); tier != "" {
+			return fmt.tprintf("%s (%s)", name, tier)
+		}
+	}
+	return name
 }
 
 // settle turns a held created unit that no longer carries data back into a count.
@@ -127,20 +185,37 @@ stolen_count :: proc(ws: ^World_State, db: ^gamedb.DB, holder, item: Form_ID) ->
 	return n
 }
 
-// Item_Stack is one row of a holder's items as a menu shows them: identical units grouped.
+// Item_Stack is one row of a holder's items as a menu shows them: identical units grouped,
+// distinct tempered/enchanted/named units shown individually with `unit != 0`.
 Item_Stack :: struct {
 	item:   Form_ID,
 	stolen: bool,
 	count:  i32,
+	unit:   Form_ID, // 0 for grouped plain/stolen stacks; non-zero for a distinct unit
 }
 
-// inv_stacks is `holder`'s items as rows: an item's clean ones, then its stolen ones.
+// inv_stacks is `holder`'s items as rows: plain clean, plain stolen, then distinct units.
 inv_stacks :: proc(ws: ^World_State, db: ^gamedb.DB, holder: Form_ID) -> []Item_Stack {
 	out := make([dynamic]Item_Stack, context.temp_allocator)
 	for item in inv_items(ws, db, holder) {
-		n, s := inv_count(ws, db, holder, item), stolen_count(ws, db, holder, item)
-		if n > s {append(&out, Item_Stack{item, false, n - s})}
-		if s > 0 {append(&out, Item_Stack{item, true, s})}
+		plain := plain_count(ws, db, holder, item)
+		clean_u, stolen_u: i32
+		unique := make([dynamic]Form_ID, context.temp_allocator)
+		for id in held_units(ws, holder, item) {
+			u := ws.units[id]
+			if unit_is_distinct(u) {
+				append(&unique, id)
+			} else if u.owner != 0 {
+				stolen_u += 1
+			} else {
+				clean_u += 1
+			}
+		}
+		if plain + clean_u > 0 {append(&out, Item_Stack{item, false, plain + clean_u, 0})}
+		if stolen_u > 0 {append(&out, Item_Stack{item, true, stolen_u, 0})}
+		for id in unique {
+			append(&out, Item_Stack{item, ws.units[id].owner != 0, 1, id})
+		}
 	}
 	return out[:]
 }

@@ -75,6 +75,7 @@ Saved_Equip :: struct {
 	kept:        bool,
 	outfit:      bool,
 	sleep:       bool,
+	unit:        Form_ID `save:"zero_missing"`,
 }
 
 // ── save ─────────────────────────────────────────────────────────────────────
@@ -134,7 +135,7 @@ saved_equipment :: proc(s: ^Save_State) -> []Saved_Equip {
 		for w in eq.worn {
 			names := make([dynamic]string, context.temp_allocator)
 			for slot in w.slots {append(&names, reflect.enum_string(slot))}
-			append(&out, Saved_Equip{actor, w.item, names[:], w.kept, w.outfit, w.sleep})
+			append(&out, Saved_Equip{actor, w.item, names[:], w.kept, w.outfit, w.sleep, w.unit})
 		}
 	}
 	return out[:]
@@ -366,7 +367,11 @@ load_equipment :: proc(s: ^Save_State, f: ^Save_File, rm: ^Save_Remapper) -> boo
 		for name in e.slots {
 			if slot, known := reflect.enum_from_name(gamedb.Slot, name); known {slots += {slot}}
 		}
-		if slots != {} {append(&(&s.equipment[actor]).worn, Worn{item, slots, e.kept, e.outfit, e.sleep})}
+		unit := Form_ID(0)
+		if e.unit != 0 {
+			if u, uok := remap_form(rm, e.unit); uok {unit = u}
+		}
+		if slots != {} {append(&(&s.equipment[actor]).worn, Worn{item, slots, e.kept, e.outfit, e.sleep, unit})}
 	}
 	return true
 }

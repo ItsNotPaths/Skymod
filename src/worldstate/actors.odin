@@ -26,9 +26,12 @@ ref_base :: proc(ws: ^World_State, db: ^gamedb.DB, ref: Form_ID) -> Form_ID {
 	return r.base
 }
 
-// display_name is a form's name: the one an alias gave it, else its base_name.
+// display_name is a form's name: the one an alias or crafting gave it, else its base_name.
 display_name :: proc(ws: ^World_State, db: ^gamedb.DB, form: Form_ID) -> string {
 	if n, ok := ws.display_names[form]; ok {return n}
+	if u, ok := ws.units[form]; ok && u.name != "" {return u.name}
+	if p, ok := ws.crafted_potions[form]; ok {return p.name}
+	if e, ok := ws.crafted_enchantments[form]; ok {return e.name}
 	return base_name(ws, db, form)
 }
 

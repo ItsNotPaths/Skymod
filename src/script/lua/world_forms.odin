@@ -86,10 +86,9 @@ form_get_form_id :: proc(vm: ^VM, L: ^lua.State) -> c.int {
 	return push_int(L, i32(gamedb.load_id(vm.ctx.db, opt_ref_arg(vm, 1))))
 }
 
-// (hole crafting-screen :tags ui :sev gap) PlayerKnows is true only for a word of power the player learned: no crafting screen teaches an ingredient effect or an enchantment.
 @(private = "file")
 form_player_knows :: proc(vm: ^VM, L: ^lua.State) -> c.int {
-	return push_bool(L, worldstate.word_taught(vm.ctx.ws, vm.ctx.ws.player, opt_ref_arg(vm, 1)))
+	return push_bool(L, worldstate.player_knows(vm.ctx.ws, vm.ctx.db, opt_ref_arg(vm, 1)))
 }
 
 // ── script registrations ─────────────────────────────────────────────────────

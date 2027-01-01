@@ -226,6 +226,10 @@ STORY_VOICE_POWER :: Story_Type{'N', 'V', 'P', 'E'}
 STORY_DIALOGUE :: Story_Type{'A', 'D', 'I', 'A'}
 STORY_HELLO :: Story_Type{'A', 'H', 'E', 'L'}
 STORY_DEAD_BODY :: Story_Type{'D', 'E', 'A', 'D'}
+STORY_CRAFT :: Story_Type{'C', 'R', 'F', 'T'}
+STORY_FLATTER :: Story_Type{'F', 'L', 'A', 'T'}
+STORY_BRIBE :: Story_Type{'B', 'R', 'I', 'B'}
+STORY_INTIMIDATE :: Story_Type{'I', 'N', 'T', 'M'}
 
 // queue_story_event keeps an engine event for the next tick's story manager.
 queue_story_event :: proc(ws: ^World_State, e: Story_Event) {

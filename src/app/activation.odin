@@ -32,6 +32,7 @@ Activate_Kind :: enum {
 	Body, // a dead actor: searched like a container
 	Item,
 	Activator,
+	Bench,
 	Flora,
 	Book,
 }
@@ -46,6 +47,7 @@ activate_kind_tag := [Activate_Kind]string {
 	.Body      = "body",
 	.Item      = "item",
 	.Activator = "activator",
+	.Bench     = "bench",
 	.Flora     = "flora",
 	.Book      = "book",
 }
@@ -84,6 +86,8 @@ classify_base :: proc(db: ^gamedb.DB, base: gamedb.Form_ID) -> Activate_Kind {
 		return .Door
 	case gamedb.is_container(db, base):
 		return .Container
+	case gamedb.is_bench(db, base):
+		return .Bench
 	case gamedb.is_actor(db, base):
 		return .Actor
 	case gamedb.is_tree(db, base), base in db.produce:

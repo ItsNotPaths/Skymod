@@ -31,8 +31,10 @@ Context :: struct {
 	target:     Form_ID,
 	quest:      Form_ID, // the quest that owns the conditions: run-on Quest Alias and alias parameters read it
 	effect:     Form_ID, // a perk's spell tab: the effect whose keywords and school answer for the spell
-	pack:       Form_ID, // the package that owns the conditions: package data parameters read it
-	event:      ^worldstate.Story_Event, // the story event being run: run-on Event Data reads it
+	pack:           Form_ID, // the package that owns the conditions: package data parameters read it
+	tempering_item: Form_ID, // selected base item in tempering menu (EPTemperingItemIsEnchanted)
+	tempering_unit: Form_ID, // selected unit in tempering menu (0 = plain)
+	event:          ^worldstate.Story_Event, // the story event being run: run-on Event Data reads it
 	quest_vars: Quest_Vars,
 	lua_pred:   Lua_Pred_Hook,
 	// warned guards the log-once for unimplemented functions, exactly as the native registry does.

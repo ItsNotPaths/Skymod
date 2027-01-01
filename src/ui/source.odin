@@ -35,8 +35,7 @@ EMBED_MESSAGE_BOX :: #load("lua/message_box.lua", string)
 // magic, skills, map, journal, pause and container menus are ImGui placeholders (app/menus.odin).
 //
 // (hole dialogue-screen :tags (ui ui-train) :sev gap) the dialogue screen is an ImGui placeholder (app/dialogue.odin), not a real screen.
-// (hole crafting-screen :tags ui :sev gap) no crafting screen, which is also why EPTemperingItemIsEnchanted (659) cannot know which item is selected.
-// (hole story-craft-event :tags (quest ui) :sev gap :needs (crafting-screen)) crafting queues no CRFT story event (the smithing and alchemy tutorials).
+// (hole crafting-screen :tags (ui ui-train) :sev gap) the crafting screen is an ImGui placeholder (app/crafting_menu.odin over src/crafting), not a Lua UI screen.
 // (hole console-screen :tags (ui ui-train) :sev gap) the console is an ImGui dev panel (tools.console_panel), not a Lua UI screen: a mod cannot restyle or replace it.
 //
 // FRAMEWORK is the framework files (relative paths under the UI lua root) run before any screen, in

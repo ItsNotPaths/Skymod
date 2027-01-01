@@ -32,6 +32,7 @@ Menu :: enum u8 {
 	Skills,
 	Map,
 	Container,
+	Crafting,
 	Pause,
 	Dialogue,
 }
@@ -51,6 +52,7 @@ MENUS := [Menu]Menu_Kind {
 	.Skills    = {"Skills", "Skills", true, {"UIMenuBladeOpenSD", "UIMenuBladeCloseSD"}},
 	.Map       = {"Map", "", true, {"UIMenuBladeOpenSD", "UIMenuBladeCloseSD"}},
 	.Container = {"Container", "", true, {}}, // opens and closes with the container's own sounds
+	.Crafting  = {"Crafting", "", true, {"UIMenuBladeOpenSD", "UIMenuBladeCloseSD"}},
 	.Pause     = {"Paused", "", true, {"UIJournalOpen", "UIJournalClose"}},
 	.Dialogue  = {"Dialogue", "", false, {}},
 }
@@ -94,6 +96,7 @@ frame_menus :: proc(g: ^Game) {
 		audio.ui_sound(&g.audio, &g.v, &g.db, MENUS[was].sounds[1])
 		audio.ui_sound(&g.audio, &g.v, &g.db, MENUS[g.menus.menu].sounds[0])
 		if was == .Container {audio.activate_sound(&g.audio, &g.v, &g.db, &g.sim.ws, g.menus.menu_target, done = true)}
+		if was == .Crafting {close_crafting(g)}
 	}
 	if !message_box_up(g) {toggle_menus(g)} // the box holds the keys until the player picks
 	if g.menus.menu == .None {return}
@@ -112,6 +115,7 @@ frame_menus :: proc(g: ^Game) {
 		case .Skills:    skills_menu(g)
 		case .Map:       map_menu(g)
 		case .Container: container_menu(g)
+		case .Crafting:  crafting_menu(g)
 		case .Pause:     pause_menu(g)
 		case .Dialogue:  dialogue_menu(g)
 		case .None, .Tween:
@@ -135,7 +139,7 @@ toggle_menus :: proc(g: ^Game) {
 		switch g.menus.menu {
 		case .None:     g.menus.menu = .Pause
 		case .Dialogue: handoff.push(&g.bridge.commands, Cmd_Talk_Leave{})
-		case .Tween, .Inventory, .Magic, .Skills, .Map, .Container, .Pause: g.menus.menu = .None // Esc closes any menu
+		case .Tween, .Inventory, .Magic, .Skills, .Map, .Container, .Crafting, .Pause: g.menus.menu = .None // Esc closes any menu
 		}
 	}
 }
@@ -220,13 +224,17 @@ spell_label :: proc(g: ^Game, spell: Form_ID) -> string {
 	return fmt.tprintf("%s%s", "* " if worldstate.is_equipped(&g.sim.ws, &g.db, g.sim.ws.player, spell) else "", label(g, spell))
 }
 
-// stack_label is an item row: worn, stolen, and how many.
+// stack_label is an item row: worn, stolen, custom/tempered name, and how many.
 @(private = "file")
 stack_label :: proc(g: ^Game, s: worldstate.Item_Stack) -> string {
-	worn := "* " if !s.stolen && worldstate.is_equipped(&g.sim.ws, &g.db, g.sim.ws.player, s.item) else ""
+	ws, db := &g.sim.ws, &g.db
+	eq := worldstate.is_equipped(ws, db, ws.player, s.item) && (s.unit == 0 || worldstate.worn_unit(ws, db, ws.player, s.item) == s.unit)
+	worn := "* " if !s.stolen && eq else ""
 	stolen := " (stolen)" if s.stolen else ""
-	if s.count > 1 {return fmt.tprintf("%s%s%s (%d)", worn, label(g, s.item), stolen, s.count)}
-	return fmt.tprintf("%s%s%s", worn, label(g, s.item), stolen)
+	name := worldstate.unit_display_name(ws, db, s.item, s.unit)
+	if name == "" {name = label(g, s.item)}
+	if s.count > 1 {return fmt.tprintf("%s%s%s (%d)", worn, name, stolen, s.count)}
+	return fmt.tprintf("%s%s%s", worn, name, stolen)
 }
 
 // (hole item-categories :tags ui :sev polish) food sits under Potions and keys under Misc: the ALCH food flag and KEYM are not classified.
@@ -235,6 +243,7 @@ ITEM_TABS := [?]cstring{"All", "Weapons", "Apparel", "Potions", "Scrolls", "Ingr
 @(private = "file")
 item_tab :: proc(g: ^Game, s: worldstate.Item_Stack) -> int {
 	item := s.item
+	if item in g.sim.ws.crafted_potions {return 3}
 	if item in g.db.books {return 6}
 	#partial switch gamedb.form_kind(&g.db, item) {
 	case .Weapon:     return 1
@@ -256,12 +265,24 @@ inventory_menu :: proc(g: ^Game) {
 item_card :: proc(g: ^Game, s: worldstate.Item_Stack) {
 	ws, db, item := &g.sim.ws, &g.db, s.item
 	c := script.Call{ws = ws, db = db}
-	imgui.SeparatorText(fmt.ctprintf("%s%s", label(g, item), " (stolen)" if s.stolen else ""))
+	name := worldstate.unit_display_name(ws, db, item, s.unit)
+	if name == "" {name = label(g, item)}
+	imgui.SeparatorText(fmt.ctprintf("%s%s", name, " (stolen)" if s.stolen else ""))
 	imgui.TextUnformatted(fmt.ctprintf("Count  %d", s.count))
-	if v, ok := gamedb.value_of(db, item); ok {imgui.TextUnformatted(fmt.ctprintf("Value  %d", v))}
-	if w, ok := gamedb.weight_of(db, item); ok {imgui.TextUnformatted(fmt.ctprintf("Weight %.1f", w))}
-	effect_lines(g, gamedb.effect_items_of(db, item))
-	if slot, ok := gamedb.equip_slot_of(db, item); ok {effect_lines(g, gamedb.effect_items_of(db, slot.enchantment))}
+	if v, ok := worldstate.item_value(ws, db, item, s.unit); ok {imgui.TextUnformatted(fmt.ctprintf("Value  %d", v))}
+	if w, ok := worldstate.item_weight(ws, db, item); ok {imgui.TextUnformatted(fmt.ctprintf("Weight %.1f", w))}
+	if cp, crafted := ws.crafted_potions[item]; crafted {
+		effect_lines(g, worldstate.crafted_effect_refs(cp.effects))
+	} else {
+		effect_lines(g, gamedb.effect_items_of(db, item))
+	}
+	if ench := worldstate.unit_enchantment(ws, db, item, s.unit); ench != 0 {
+		if ce, crafted := ws.crafted_enchantments[ench]; crafted {
+			effect_lines(g, worldstate.crafted_effect_refs(ce.effects))
+		} else {
+			effect_lines(g, gamedb.effect_items_of(db, ench))
+		}
+	}
 	imgui.Spacing()
 	switch {
 	case item in db.books:
@@ -272,13 +293,13 @@ item_card :: proc(g: ^Game, s: worldstate.Item_Stack) {
 	case is_used(ws, db, item):
 		if imgui.Button("Use") {script.use_item(&c, g.sim.ws.player, item)}
 	case:
-		equip_buttons(g, item)
+		equip_buttons(g, item, s.unit)
 	}
 	imgui.SameLine()
 	if worldstate.quest_object_kept(ws, db, g.sim.ws.player, item) {
 		imgui.TextDisabled("Quest item")
 	} else if imgui.Button("Drop") {
-		script.drop_object(&c, g.sim.ws.player, item, 0, 1, s.stolen)
+		script.drop_object(&c, g.sim.ws.player, item, s.unit, 1, s.stolen)
 	}
 }
 
@@ -290,20 +311,20 @@ is_used :: proc(ws: ^worldstate.World_State, db: ^gamedb.DB, item: Form_ID) -> b
 
 // equip_buttons equips or unequips an item or a spell: one button per hand for an either-hand form.
 @(private = "file")
-equip_buttons :: proc(g: ^Game, form: Form_ID) {
+equip_buttons :: proc(g: ^Game, form: Form_ID, unit: Form_ID = 0) {
 	ws, db := &g.sim.ws, &g.db
 	if _, equips := gamedb.equip_slot_of(db, form); !equips {return}
-	if worldstate.is_equipped(ws, db, g.sim.ws.player, form) {
+	if worldstate.is_equipped(ws, db, g.sim.ws.player, form) && (unit == 0 || worldstate.worn_unit(ws, db, g.sim.ws.player, form) == unit) {
 		if imgui.Button("Unequip") {worldstate.unequip(ws, db, g.sim.ws.player, form)}
 		return
 	}
 	if _, either := worldstate.item_slots(ws, db, form); !either {
-		if imgui.Button("Equip") {worldstate.equip(ws, db, g.sim.ws.player, form)}
+		if imgui.Button("Equip") {worldstate.equip_unit(ws, db, g.sim.ws.player, form, unit)}
 		return
 	}
-	if imgui.Button("Left hand") {worldstate.equip(ws, db, g.sim.ws.player, form, gamedb.Slot.LeftHand)}
+	if imgui.Button("Left hand") {worldstate.equip_unit(ws, db, g.sim.ws.player, form, unit, gamedb.Slot.LeftHand)}
 	imgui.SameLine()
-	if imgui.Button("Right hand") {worldstate.equip(ws, db, g.sim.ws.player, form, gamedb.Slot.RightHand)}
+	if imgui.Button("Right hand") {worldstate.equip_unit(ws, db, g.sim.ws.player, form, unit, gamedb.Slot.RightHand)}
 }
 
 // (hole effect-text :tags (ui magic) :sev polish) effect descriptions show the raw <mag> and <dur> tokens, not the numbers.
@@ -411,7 +432,7 @@ container_menu :: proc(g: ^Game) {
 	via := worldstate.Item_Via.Dead_Body if worldstate.is_dead(&g.sim.ws, &g.db, box) else .Container
 	imgui.TextUnformatted(fmt.ctprintf("%s", label(g, box)))
 	for s in stacks_by_name(g, worldstate.inv_stacks(&g.sim.ws, &g.db, box)) {
-		imgui.TextUnformatted(fmt.ctprintf("%s  x%d", stack_label(g, {s.item, s.stolen, 1}), s.count))
+		imgui.TextUnformatted(fmt.ctprintf("%s  x%d", stack_label(g, {s.item, s.stolen, 1, s.unit}), s.count))
 		imgui.SameLine()
 		if imgui.SmallButton(fmt.ctprintf("Take##%x%v", s.item, s.stolen)) {
 			victim := script.report_theft(&c, g.sim.ws.player, box, s.item, s.count)
@@ -422,7 +443,7 @@ container_menu :: proc(g: ^Game) {
 	imgui.TextUnformatted("Carried")
 	for s in stacks_by_name(g, worldstate.inv_stacks(&g.sim.ws, &g.db, g.sim.ws.player)) {
 		if !s.stolen && worldstate.is_equipped(&g.sim.ws, &g.db, g.sim.ws.player, s.item) || worldstate.quest_object_kept(&g.sim.ws, &g.db, g.sim.ws.player, s.item, box) {continue}
-		imgui.TextUnformatted(fmt.ctprintf("%s  x%d", stack_label(g, {s.item, s.stolen, 1}), s.count))
+		imgui.TextUnformatted(fmt.ctprintf("%s  x%d", stack_label(g, {s.item, s.stolen, 1, s.unit}), s.count))
 		imgui.SameLine()
 		if imgui.SmallButton(fmt.ctprintf("Store##%x%v", s.item, s.stolen)) {script.move_items(&c, {base = s.item, from = g.sim.ws.player, to = box, count = s.count, via = via, stolen = s.stolen})}
 	}

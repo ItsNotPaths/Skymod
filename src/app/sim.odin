@@ -297,6 +297,7 @@ strings_queue_destroy :: proc(q: ^handoff.Queue(string), buf: ^[dynamic]string) 
 Sim_Event :: union {
 	Evt_Place,
 	Evt_Open_Container,
+	Evt_Open_Crafting,
 	Evt_Door,
 	Evt_Follow,
 	Evt_Ref,
@@ -305,6 +306,7 @@ Sim_Event :: union {
 
 Evt_Place :: struct {place: Place} // the player is somewhere else: main shows it (show_place)
 Evt_Open_Container :: struct {container: Form_ID}
+Evt_Open_Crafting :: struct {bench: Form_ID}
 Evt_Door :: struct {hit: Door_Hit} // the player goes through a load door
 Evt_Follow :: struct {} // a script moved the player's ref (MoveTo, jail)
 Evt_Ask :: struct {} // scripts asked for message boxes (worldstate.ask)
@@ -337,6 +339,11 @@ handle_events :: proc(g: ^Game) {
 		case Evt_Open_Container:
 			sim_wait(g)
 			open_container(g, v.container)
+			park_for_menu(g)
+			sim_resume(g)
+		case Evt_Open_Crafting:
+			sim_wait(g)
+			open_crafting(g, v.bench)
 			park_for_menu(g)
 			sim_resume(g)
 		case Evt_Door:

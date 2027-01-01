@@ -57,6 +57,7 @@ TABLE := #partial [esm.CONDITION_FUNCTION_COUNT]Eval {
 	101 = fn_resting,
 	108 = fn_get_weapon_anim_type,
 	109 = fn_is_weapon_skill_type,
+	116 = fn_is_intimidated_by_player,
 	125 = fn_is_guard,
 	130 = fn_get_pc_is_race,
 	131 = fn_get_pc_is_sex,
@@ -102,7 +103,7 @@ TABLE := #partial [esm.CONDITION_FUNCTION_COUNT]Eval {
 	372 = fn_is_in_list,
 	375 = fn_get_crime_gold_violent,
 	376 = fn_get_crime_gold_nonviolent,
-	402 = fn_resting,
+	402 = fn_is_bribed_by_player,
 	403 = fn_get_relationship_rank,
 	408 = fn_is_killer,
 	415 = fn_resting,
@@ -160,10 +161,11 @@ TABLE := #partial [esm.CONDITION_FUNCTION_COUNT]Eval {
 	650 = fn_is_linked_to,
 	651 = fn_get_keyword_data_for_current_location,
 	652 = fn_get_in_shared_crime_faction,
-	654 = fn_resting,
-	655 = fn_resting,
+	654 = fn_get_bribe_success,
+	655 = fn_get_intimidate_success,
 	656 = fn_get_arrested_state,
 	657 = fn_get_arresting_actor,
+	659 = fn_ep_tempering_item_is_enchanted,
 	682 = fn_worn_has_keyword,
 	693 = fn_spell_or_effect_has_keyword,
 	696 = fn_spell_has_skill,
@@ -448,14 +450,12 @@ fn_get_friend_hit :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f
 
 // Functions about a system that does not exist yet answer its resting state, which is the true
 // answer in this engine until the system comes: nobody fights, trespasses, sneaks or runs a package.
-// (hole crime-conditions :tags (combat quest) :sev gap :needs (persuasion)) IsBribedbyPlayer reads 0: nothing bribes.
 // (hole action-state-conditions :tags (combat unclaimed) :sev gap) IsAttackType (16 uses in damage perk tabs, SE), IsSprinting (4) and IsBlocking (2) have no body, so they pass; perk entries gated on them are left out (perk-gap-conditions).
 // (hole action-state-conditions :tags (combat unclaimed) :sev gap) IsWeaponOut, IsWeaponMagicOut, IsCasting and IsBleedingOut read 0: no actor has a drawn, casting or bleedout state.
 // (hole package-conditions :tags ai :sev gap) IsSmallBump and GetGroupMemberCount read 0: no bump is noticed (and no line answers one), and there are no package groups.
 // (hole magic-conditions :tags (magic records unclaimed) :sev gap) these have no body, so they pass: HasShout, GetSpellUsageNum, HasEquippedSpell, GetCurrentCastingType, IsCurrentSpell, IsWardState, IsDualCasting, EPMagic_IsAdvanceSkill, HasBoundWeaponEquipped, EffectWasDualCast.
 // (hole flight :tags (animation combat unclaimed) :sev gap) GetIsFlying and GetFlyingState read 0: no dragon flies.
 // (hole map-markers :tags quest :sev gap) GetMapMarkerVisible reads 0: no marker is ever found; nothing discovers one as the player nears it, and AddToMap and IsMapMarkerVisible are not natives.
-// (hole persuasion :tags dialogue :sev gap) GetIntimidateSuccess and GetBribeSuccess read 0: no speech check marks an actor persuaded.
 // (hole favor-commands :tags (dialogue ai) :sev gap :needs (teammate-behavior)) IsInFavorState reads 0: no follower takes commands.
 @(private = "file")
 fn_resting :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
@@ -562,7 +562,31 @@ fn_get_lowest_relationship_rank :: proc(ctx: ^Context, c: gamedb.Condition, on: 
 // IsInFriendStateWithPlayer: the actor is the player's Friend or closer (rank 1 or more).
 @(private = "file")
 fn_is_in_friend_state_with_player :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
-	return yes(worldstate.rel_rank(ctx.ws, ctx.db, on, ctx.ws.player) >= 1)
+	return yes(
+		worldstate.is_bribed(ctx.ws, on) ||
+		worldstate.is_intimidated(ctx.ws, on) ||
+		worldstate.rel_rank(ctx.ws, ctx.db, on, ctx.ws.player) >= 1,
+	)
+}
+
+@(private = "file")
+fn_is_bribed_by_player :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	return yes(worldstate.is_bribed(ctx.ws, on))
+}
+
+@(private = "file")
+fn_is_intimidated_by_player :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	return yes(worldstate.is_intimidated(ctx.ws, on))
+}
+
+@(private = "file")
+fn_get_bribe_success :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	return yes(worldstate.will_bribe_succeed(ctx.ws, ctx.db, on))
+}
+
+@(private = "file")
+fn_get_intimidate_success :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	return yes(worldstate.will_intimidate_succeed(ctx.ws, ctx.db, on))
 }
 
 // IsKiller(actor): the actor killed `on`.
@@ -1219,4 +1243,9 @@ fn_get_event_data :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f
 	return 0, false
 }
 
-// (hole ctda-659 :tags records :sev gap :needs (crafting-screen)) EPTemperingItemIsEnchanted (659; 384 uses on COBJ, second only to HasPerk) is not implemented: no crafting screen says which item is selected, and player-made enchantments have no instance data, so every tempering recipe is offered.
+// EPTemperingItemIsEnchanted (659): true when the selected tempering item/unit carries an enchantment.
+@(private = "file")
+fn_ep_tempering_item_is_enchanted :: proc(ctx: ^Context, c: gamedb.Condition, on: Form_ID) -> (f32, bool) {
+	if ctx.tempering_item == 0 {return 0, true}
+	return yes(worldstate.item_is_enchanted(ctx.ws, ctx.db, ctx.tempering_item, ctx.tempering_unit))
+}
