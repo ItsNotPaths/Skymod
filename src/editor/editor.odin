@@ -3,7 +3,6 @@ package editor
 // An editing session: the merged records open read/write, what the game would make of them, and one live
 // cell. It has no sim, no scripts and no UI. It imports engine libraries only (build/test.sh checks this).
 // An edit changes the active mod alone; apply shows it in `db`, `ws.content` and the live cell.
-// (hole editor-shared-layers :tags (arch records world) :sev gap) guard against editor drift (like OpenMW-CS duplicating apps/openmw): bind any future Creation Kit GUI directly to editor.Session, records, and world.render_viewport, and add an end-to-end edit -> save JSON -> boot game Content_DB round-trip test alongside build/test.sh's editor-seam import check.
 
 import "core:log"
 import "core:os"

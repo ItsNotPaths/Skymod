@@ -74,54 +74,54 @@ edit_magic :: proc(t: ^testing.T, s: ^editor.Session, loc := #caller_location) {
 
 // spell_at is a spell as the definitions and as the DB hold it.
 @(private = "file")
-spell_at :: proc(s: ^editor.Session, id: string) -> (def: worldstate.Spell_Def, record: gamedb.Spell, both: bool) {
+spell_at :: proc(db: ^gamedb.DB, ws: ^worldstate.World_State, id: string) -> (def: worldstate.Spell_Def, record: gamedb.Spell, both: bool) {
 	form := formid.lua_form("spell", id)
 	defined, recorded: bool
-	def, defined = s.ws.content.spell_defs[form]
-	record, recorded = gamedb.spell_of(&s.db, form)
+	def, defined = ws.content.spell_defs[form]
+	record, recorded = gamedb.spell_of(db, form)
 	return def, record, defined && recorded
 }
 
 @(private = "file")
-expect_edited :: proc(t: ^testing.T, s: ^editor.Session, loc := #caller_location) {
+expect_edited :: proc(t: ^testing.T, db: ^gamedb.DB, ws: ^worldstate.World_State, loc := #caller_location) {
 	frost := formid.lua_form("magic_effect", "frost")
-	effect, defined := s.ws.content.effect_defs[frost]
+	effect, defined := ws.content.effect_defs[frost]
 	testing.expect(t, defined && effect.resist == "FrostResist", "the new effect is defined", loc = loc)
 	testing.expect(t, len(effect.behaviors) == 1 && effect.behaviors[0].module == "test/frost", "with its behavior", loc = loc)
-	_, recorded := gamedb.magic_effect_of(&s.db, frost)
+	_, recorded := gamedb.magic_effect_of(db, frost)
 	testing.expect(t, recorded, "the DB has the new effect", loc = loc)
 
-	chill, _, has_chill := spell_at(s, "chill")
+	chill, _, has_chill := spell_at(db, ws, "chill")
 	testing.expect(t, has_chill && len(chill.entries) == 1 && chill.entries[0].effect == frost && chill.entries[0].m == 7, "the new spell applies it", loc = loc)
 
-	bolt, bolt_record, has_bolt := spell_at(s, "bolt")
+	bolt, bolt_record, has_bolt := spell_at(db, ws, "bolt")
 	testing.expect(t, has_bolt && bolt.cost == 35 && bolt_record.info.cost == 35, "the base spell costs more", loc = loc)
-	testing.expect(t, bolt.display == "" && gamedb.name_of(&s.db, formid.lua_form("spell", "bolt")) == "", "its name is cleared", loc = loc)
+	testing.expect(t, bolt.display == "" && gamedb.name_of(db, formid.lua_form("spell", "bolt")) == "", "its name is cleared", loc = loc)
 	testing.expect(t, len(bolt.entries) == 1 && bolt.shape.speed == 100, "its other fields stay", loc = loc)
 
 	dud := formid.lua_form("spell", "dud")
-	_, in_db := gamedb.spell_of(&s.db, dud)
-	testing.expect(t, dud not_in s.ws.content.spell_defs && !in_db, "the deleted spell is gone", loc = loc)
+	_, in_db := gamedb.spell_of(db, dud)
+	testing.expect(t, dud not_in ws.content.spell_defs && !in_db, "the deleted spell is gone", loc = loc)
 }
 
 @(test)
 test_editor_seam_edit_and_reload :: proc(t: ^testing.T) {
 	s := open_base(t)
 	defer editor.close(&s)
-	bolt, record, ok := spell_at(&s, "bolt")
+	bolt, record, ok := spell_at(&s.db, &s.ws, "bolt")
 	testing.expect(t, ok && bolt.cost == 20 && record.info.cost == 20 && bolt.display == "Bolt", "the base spell")
-	_, _, has_dud := spell_at(&s, "dud")
+	_, _, has_dud := spell_at(&s.db, &s.ws, "dud")
 	testing.expect(t, has_dud, "the spell to delete")
 
 	edit_magic(t, &s)
-	_, _, early := spell_at(&s, "chill")
+	_, _, early := spell_at(&s.db, &s.ws, "chill")
 	testing.expect(t, !early, "nothing changes before apply")
 	apply(t, &s)
-	expect_edited(t, &s)
+	expect_edited(t, &s.db, &s.ws)
 
 	testing.expect(t, editor.set(&s, "spell", "bolt", "cost", `"dear"`) != .Done, "a value of the wrong type is refused")
 	apply(t, &s)
-	expect_edited(t, &s)
+	expect_edited(t, &s.db, &s.ws)
 }
 
 @(test)
@@ -136,24 +136,31 @@ test_editor_seam_roundtrip_write :: proc(t: ^testing.T) {
 
 	again := open_base(t, text)
 	defer editor.close(&again)
-	expect_edited(t, &again)
+	expect_edited(t, &again.db, &again.ws)
 	rewritten, _ := editor.write_active_mod(&again, context.temp_allocator)
 	testing.expect_value(t, rewritten, text)
 }
 
+@(private = "file")
+mod_path :: proc(dir, mod: string) -> string {
+	path, _ := filepath.join({dir, strings.concatenate({mod, ".json"}, context.temp_allocator)}, context.temp_allocator)
+	return path
+}
+
+// base_dir makes a records folder with the base mod in it. The caller removes it.
+@(private = "file")
+base_dir :: proc(t: ^testing.T) -> string {
+	dir, err := os.make_directory_temp("", "skymod_editor_seam_*", context.temp_allocator)
+	if err != nil {testing.fail_now(t, "make the folder")}
+	testing.expect(t, os.write_entire_file(mod_path(dir, "base"), transmute([]u8)string(BASE)) == nil, "write the base")
+	return dir
+}
+
 @(test)
 test_editor_seam_saves_to_a_records_folder :: proc(t: ^testing.T) {
-	temp, _ := os.temp_dir(context.temp_allocator)
-	dir, _ := filepath.join({temp, "skymod_editor_seam"}, context.temp_allocator)
-	os.remove_all(dir)
+	dir := base_dir(t)
 	defer os.remove_all(dir)
-	testing.expect(t, os.make_directory_all(dir) == nil, "make the folder")
-	file :: proc(dir, name: string) -> string {
-		path, _ := filepath.join({dir, name}, context.temp_allocator)
-		return path
-	}
-	testing.expect(t, os.write_entire_file(file(dir, "base.json"), transmute([]u8)string(BASE)) == nil, "write the base")
-	path := file(dir, PATCH + ".json")
+	path := mod_path(dir, PATCH)
 	{
 		s, ok := editor.open({dir}, {}, PATCH)
 		defer editor.close(&s)
@@ -165,7 +172,7 @@ test_editor_seam_saves_to_a_records_folder :: proc(t: ^testing.T) {
 		s, ok := editor.open({dir}, {}, PATCH)
 		defer editor.close(&s)
 		testing.expect(t, ok, "open the saved mod")
-		expect_edited(t, &s)
+		expect_edited(t, &s.db, &s.ws)
 	}
 
 	// A mod that is there and does not load must not be replaced by an empty one.
@@ -178,6 +185,16 @@ test_editor_seam_saves_to_a_records_folder :: proc(t: ^testing.T) {
 		editor.close(&s)
 	}
 	testing.expect(t, !opened, "a broken mod does not open for edits")
+}
+
+// edit_room adds the ref "room/rock2" and moves "room/rock".
+@(private = "file")
+edit_room :: proc(t: ^testing.T, s: ^editor.Session, loc := #caller_location) {
+	done(t, editor.define(s, "placement", "room/rock2"), loc)
+	done(t, editor.set(s, "placement", "room/rock2", "cell", `"room"`), loc)
+	done(t, editor.set(s, "placement", "room/rock2", "base", `"rock"`), loc)
+	done(t, editor.set(s, "placement", "room/rock2", "pos", `{"x": 7, "y": 8, "z": 9}`), loc)
+	done(t, editor.set(s, "placement", "room/rock", "pos", `{"x": 10, "y": 20, "z": 30}`), loc)
 }
 
 @(private = "file")
@@ -198,11 +215,7 @@ test_editor_seam_live_cell_refresh :: proc(t: ^testing.T) {
 	testing.expect(t, c != nil && len(c.refs) == 1, "the cell has its ref")
 	expect_ref(t, &s, "room/rock", {1, 2, 3})
 
-	done(t, editor.define(&s, "placement", "room/rock2"))
-	done(t, editor.set(&s, "placement", "room/rock2", "cell", `"room"`))
-	done(t, editor.set(&s, "placement", "room/rock2", "base", `"rock"`))
-	done(t, editor.set(&s, "placement", "room/rock2", "pos", `{"x": 7, "y": 8, "z": 9}`))
-	done(t, editor.set(&s, "placement", "room/rock", "pos", `{"x": 10, "y": 20, "z": 30}`))
+	edit_room(t, &s)
 	apply(t, &s)
 	expect_ref(t, &s, "room/rock", {10, 20, 30})
 	expect_ref(t, &s, "room/rock2", {7, 8, 9})
@@ -226,6 +239,65 @@ test_editor_seam_live_cell_refresh :: proc(t: ^testing.T) {
 	apply(t, &s)
 	testing.expect(t, s.cell == 0 && len(s.space.cells) == 0, "a deleted cell is not live")
 	testing.expect(t, editor.load_cell_space(&s, formid.lua_form("cell", "field")) == nil, "and does not load")
+}
+
+@(private = "file")
+expect_world_edited :: proc(t: ^testing.T, db: ^gamedb.DB, loc := #caller_location) {
+	room, has_room := gamedb.find_cell(db, "Room")
+	testing.expect(t, has_room && room.interior && room.public, "the cell is public, and its other fields stay", loc = loc)
+	rock := formid.lua_form("other_form", "rock")
+	refs := [?]gamedb.Ref {
+		{form_id = formid.lua_form("placement", "room/rock"), cell_form_id = room.form_id, base = rock, pos = {10, 20, 30}, scale = 1, count = 1, disabled = true},
+		{form_id = formid.lua_form("placement", "room/rock2"), cell_form_id = room.form_id, base = rock, pos = {7, 8, 9}, rot = {0, 0, 1.5}, scale = 2, count = 1},
+	}
+	for want in refs {
+		got, _ := gamedb.ref_by_formid(db, want.form_id)
+		testing.expect_value(t, got, want, loc)
+	}
+	testing.expect_value(t, len(gamedb.refs_of(db, room.form_id)), len(refs), loc)
+
+	_, has_gate := gamedb.ref_by_formid(db, formid.lua_form("placement", "land/gate"))
+	_, has_field := gamedb.cell_by_formid(db, formid.lua_form("cell", "field"))
+	testing.expect(t, !has_gate && !has_field, "the deleted ref and cell are gone", loc = loc)
+}
+
+@(test)
+test_editor_seam_game_boots_the_saved_mod :: proc(t: ^testing.T) {
+	dir := base_dir(t)
+	defer os.remove_all(dir)
+	{
+		s, ok := editor.open({dir}, {}, PATCH)
+		defer editor.close(&s)
+		testing.expect(t, ok, "open the folder to edit")
+		edit_magic(t, &s)
+		edit_room(t, &s)
+		done(t, editor.set(&s, "placement", "room/rock2", "rot", `{"x": 0, "y": 0, "z": 1.5}`))
+		done(t, editor.set(&s, "placement", "room/rock2", "scale", "2"))
+		done(t, editor.set(&s, "placement", "room/rock", "disabled", "true"))
+		done(t, editor.set(&s, "cell", "room", "public", "true"))
+		done(t, editor.delete_record(&s, "placement", "land/gate"))
+		done(t, editor.delete_record(&s, "cell", "field"))
+		apply(t, &s)
+		expect_edited(t, &s.db, &s.ws)
+		expect_world_edited(t, &s.db)
+		testing.expect(t, editor.save_active_mod(&s, mod_path(dir, PATCH)), "save")
+	}
+
+	// Mirrors the game's boot (load_gamedb_mods and worldstate.load_magic).
+	db := gamedb.open_plugins({})
+	defer gamedb.destroy(&db)
+	recs, opened := records.open_records({dir}, gamedb.plugin_order(&db))
+	defer records.close_records(&recs)
+	testing.expect(t, opened, "the game opens the folder")
+	gamedb.load_all_records(&db, recs.state, recs.forms, recs.blobs_roots)
+	ws: worldstate.World_State
+	worldstate.init(&ws)
+	defer worldstate.destroy(&ws)
+	ws.content.records, ws.content.record_forms = recs.state, recs.forms
+	worldstate.load_magic(&ws, &db)
+
+	expect_edited(t, &db, &ws)
+	expect_world_edited(t, &db)
 }
 
 @(private = "file")
