@@ -277,6 +277,7 @@ DB :: struct {
 	txst_diffuse:  map[Form_ID]string, // TXST formID -> TX00 diffuse path (owned)
 	ltex_grass:    map[Form_ID]Form_ID, // LTEX formID -> its GRAS grass-type formID (GNAM)
 	grasses:       map[Form_ID]Grass, // GRAS formID -> grass type (model owned)
+	known_forms:   map[Form_ID]bool, // every form a record defines or names (form_exists)
 	form_kinds:    map[Form_ID]Form_Kind, // form -> Papyrus class kind (QUST/GLOB/FACT); absent = Unknown
 	plugin_slots:  map[string]u32, // lower-cased plugin filename -> the global slot of its own forms (owned keys)
 	zones:                 map[Form_ID]Zone,    // ECZN -> its levels, flags and location
@@ -438,17 +439,17 @@ Faction_Rank :: struct {
 // worldstate overlay; this is what the overlay diverges from.
 Faction :: struct {
 	flags:     u32, // esm.FACT_* bits
-	relations: []Faction_Relation, // XNAM (owned)
+	relations: []Faction_Relation `cbor:"-"`, // XNAM (owned)
 	ranks:     []Faction_Rank, // RNAM + MNAM/FNAM titles (owned)
 	crime:     esm.Crime_Values, // CRVA bounty table
 	has_crime: bool, // false when the faction carries no CRVA (crime values read as zero)
-	vendor:    Vendor, // VENV and the vendor conditions, for a FACT_VENDOR faction
-	jail:          Form_ID, // JAIL: the exterior jail marker ref
-	follower_wait: Form_ID, // WAIT: where followers wait while the player is jailed
-	stolen_chest:  Form_ID, // STOL: the ref jail takes stolen goods to
-	player_chest:  Form_ID, // PLCN: the ref jail takes everything else to
-	crime_group:   Form_ID, // CRGR: an FLST of the factions that share its bounties
-	jail_outfit:   Form_ID, // JOUT
+	vendor:    Vendor `cbor:"-"`, // VENV and the vendor conditions, for a FACT_VENDOR faction
+	jail:          Form_ID `save:"zero_missing"`, // JAIL: the exterior jail marker ref
+	follower_wait: Form_ID `save:"zero_missing"`, // WAIT: where followers wait while the player is jailed
+	stolen_chest:  Form_ID `save:"zero_missing"`, // STOL: the ref jail takes stolen goods to
+	player_chest:  Form_ID `save:"zero_missing"`, // PLCN: the ref jail takes everything else to
+	crime_group:   Form_ID `save:"zero_missing"`, // CRGR: an FLST of the factions that share its bounties
+	jail_outfit:   Form_ID `save:"zero_missing"`, // JOUT
 }
 
 // Vendor is when a vendor faction's members trade (FACT VENV, xEdit).
@@ -892,6 +893,7 @@ init_empty :: proc(allocator := context.allocator) -> DB {
 		txst_diffuse  = make(map[Form_ID]string, 1024, allocator),
 		ltex_grass    = make(map[Form_ID]Form_ID, 128, allocator),
 		grasses       = make(map[Form_ID]Grass, 64, allocator),
+		known_forms    = make(map[Form_ID]bool, 4096, allocator),
 		form_kinds     = make(map[Form_ID]Form_Kind, 4096, allocator),
 		plugin_slots   = make(map[string]u32, 64, allocator),
 		zones                 = make(map[Form_ID]Zone, 1024, allocator),
@@ -1023,6 +1025,8 @@ build_plugins :: proc(plugins: []Loaded_Plugin, allocator := context.allocator, 
 // add_player_ref: no plugin holds the player ref. The engine makes it, in no cell; its placement is its Moved delta.
 @(private)
 add_player_ref :: proc(db: ^DB) {
+	db.known_forms[formid.START_CHARACTER] = true
+	db.known_forms[formid.PLAYER] = true // aliases and script values hold PlayerRef itself
 	db.ref_by_id[formid.START_CHARACTER] = Ref{form_id = formid.START_CHARACTER, base = formid.PLAYER_BASE, scale = 1, count = 1, persistent = true}
 }
 
@@ -1620,6 +1624,13 @@ actor_base :: proc(db: ^DB, form: Form_ID) -> (Actor_Base, bool) {
 	return a, ok
 }
 
+// form_exists reports whether the loaded plugins and records still have `fid`. With no DB nothing can tell.
+form_exists :: proc(db: ^DB, fid: Form_ID) -> bool {
+	if db == nil {return true}
+	if r, ok := db.ref_by_id[fid]; ok {return !r.deleted}
+	return fid in db.known_forms || fid in db.form_kinds
+}
+
 // ref_effective_disabled reports whether a placed ref is disabled in the STATIC default
 // state: its own "Initially Disabled" flag, or its enable parent chain (XESP) gating it off.
 // A ref with an enable parent is enabled iff the parent is enabled, XOR the "opposite" flag.
@@ -1651,6 +1662,11 @@ enable_chain_has :: proc(db: ^DB, r: Ref, parent: Form_ID) -> bool {
 visit :: proc(rec: esm.Record, ctx: esm.Walk_Context, user: rawptr) -> bool {
 	db := (^DB)(user)
 	s := esm.sig(rec)
+	if rec.flags & REFR_DELETED != 0 {
+		delete_key(&db.known_forms, rec.form_id)
+	} else if rec.form_id != 0 {
+		db.known_forms[rec.form_id] = true
+	}
 
 	// Classify the form's Papyrus class off its signature, independent of what else we index off
 	// the record (a WEAP is both an indexed base mesh AND a Weapon handle). Last write wins on

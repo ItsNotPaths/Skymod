@@ -67,12 +67,16 @@ items :: proc(list: ^Value, allocator := context.temp_allocator) -> []^Value {
 
 // present is the records of a kind that no mod deleted.
 present :: proc(state: ^State, kind: string, allocator := context.temp_allocator) -> []^Record {
+	return with_state(state, kind, .Present, allocator)
+}
+
+with_state :: proc(state: ^State, kind: string, wanted: Record_State, allocator := context.temp_allocator) -> []^Record {
 	n: u32
 	record_count(state, kind, &n)
 	out := make([dynamic]^Record, 0, n, allocator)
 	for i in 0 ..< n {
 		r: ^Record
-		if record_at(state, kind, i, &r) == .Done && record_status(r) == .Present {append(&out, r)}
+		if record_at(state, kind, i, &r) == .Done && record_status(r) == wanted {append(&out, r)}
 	}
 	return out[:]
 }

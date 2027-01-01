@@ -213,7 +213,8 @@ test_records_give_the_database_of_the_plugin :: proc(t: ^testing.T) {
 	got := load_records_db(t, fx)
 	defer gamedb.destroy(&got)
 	// The records name more forms than the walk does.
-	for text in db_differences(&want, &got, "form_by_edid") {testing.expect(t, false, text)}
+	for text in db_differences(&want, &got, "form_by_edid", "known_forms") {testing.expect(t, false, text)}
+	for form in want.known_forms {testing.expectf(t, gamedb.form_exists(&got, form), "the records do not know %v", Form(form))}
 }
 
 // What the comparison cannot see: that the plugin's values are there at all.

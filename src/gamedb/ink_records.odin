@@ -87,7 +87,16 @@ make_links :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) -> Link
 	}
 	intern_plugins(&l, forms)
 	for id, text in forms {
-		if form, ok := form_from_text(db, text); ok {l.forms[{"", id}] = form}
+		form := form_from_text(db, text) or_continue
+		l.forms[{"", id}] = form
+		db.known_forms[form] = true // a word of power has no record
+	}
+	for kind in LINK_KINDS {
+		for r in ink.with_state(state, kind, .Deleted) {
+			form := record_form(db, forms, r)
+			delete_key(&db.known_forms, form)
+			delete_key(&db.form_kinds, form)
+		}
 	}
 	for imported in ([]bool{true, false}) { // an authored record may take the editor id of an imported one
 		for kind in LINK_KINDS {
@@ -96,6 +105,7 @@ make_links :: proc(db: ^DB, state: ^ink.State, forms: map[string]string) -> Link
 				if (id in forms) != imported {continue}
 				form := record_form(db, forms, r)
 				l.forms[{kind, id}] = form
+				db.known_forms[form] = true
 				if (Link_Key{"", id}) not_in l.forms {l.forms[{"", id}] = form}
 				edid := ink.as_text(ink.get(r, "editor_id"))
 				if _, taken := form_by_editor_id(db, edid); !taken {put_edid(db, &db.form_by_edid, form, edid)}
@@ -155,7 +165,10 @@ link_id :: proc(l: ^Links, id: string, kind := "") -> Form_ID {
 	if form, ok := l.forms[{kind, id}]; ok {return form}
 	if form, ok := l.forms[{"", id}]; ok {return form}
 	if form, ok := form_by_editor_id(l.db, id); ok {return form}
-	if form, ok := recordless_form(l, id); ok {return form}
+	if form, ok := recordless_form(l, id); ok {
+		l.db.known_forms[form] = true
+		return form
+	}
 	log.warnf("records: nothing is called %q", id)
 	return 0
 }
