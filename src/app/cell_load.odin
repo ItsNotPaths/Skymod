@@ -23,7 +23,7 @@ import "../vfs"
 import "../world"
 import "../worldstate"
 
-// Form_ID is the global form handle (= gamedb.Form_ID = u64): (slot<<32)|local.
+// Form_ID is the global form handle (= gamedb.Form_ID): (slot<<32)|local.
 Form_ID :: gamedb.Form_ID
 
 // sort_names sorts file/dir names case-insensitively, in place — the one comparator every

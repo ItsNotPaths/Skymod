@@ -334,9 +334,13 @@ put_leaf :: proc(c: ^Compiler, at: int, val: ^ink.Value) -> (err: string) {
 		case "ref":
 			leaf.reference, ok = read_form(c.resolver, field)
 		case "param1":
-			leaf.param1, ok = read_form(c.resolver, field)
+			form: Form_ID
+			form, ok = read_form(c.resolver, field)
+			leaf.param1 = u64(form)
 		case "param2":
-			leaf.param2, ok = read_form(c.resolver, field)
+			form: Form_ID
+			form, ok = read_form(c.resolver, field)
+			leaf.param2 = u64(form)
 		case "param3":
 			param: i64
 			ok = ink.integer(field, &param) == .Done

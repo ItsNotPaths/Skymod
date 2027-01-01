@@ -18,7 +18,7 @@ import "../formats/esm"
 import "../formid"
 import strtab "../formats/strings"
 
-// Form_ID is the global form handle (esm.Form_ID = u64): (slot<<32)|local. All gamedb
+// Form_ID is the global form handle (esm.Form_ID): (slot<<32)|local. All gamedb
 // keys/handles are global — every plugin's FormIDs are remapped into this space at build.
 Form_ID :: esm.Form_ID
 

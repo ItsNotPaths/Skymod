@@ -97,7 +97,7 @@ test_worldstate_save_load :: proc(t: ^testing.T) {
 
 	d, has := ws.get(&dst, 0x000ABCDE)
 	testing.expect(t, has, "delta A missing after load")
-	testing.expect_value(t, d.cell, u64(0x0001A26F))
+	testing.expect_value(t, d.cell, 0x0001A26F)
 	testing.expect(t, .Moved in d.live, "Moved flag lost")
 	testing.expect(t, .Scaled in d.live, "Scaled flag lost")
 	testing.expectf(t, abs(d.scale - 3.5) < 1e-5, "scale mismatch: %v", d.scale)
@@ -129,7 +129,7 @@ test_worldstate_save_load :: proc(t: ^testing.T) {
 	testing.expect_value(t, dst.alias_holders[0x000ABCDE][0], alias)
 	testing.expect_value(t, dst.display_names[0x000ABCDE], "Bandit the Marked")
 	testing.expect(t, dd.disabled, "disabled value lost")
-	testing.expect_value(t, dd.cell, u64(0x0002BEEF))
+	testing.expect_value(t, dd.cell, 0x0002BEEF)
 
 	// by_cell index rebuilt on load (the two cell-A refs together; the disabled ref in cell B).
 	testing.expect_value(t, len(ws.refs_in(&dst, 0x0001A26F)), 2)
@@ -139,8 +139,8 @@ test_worldstate_save_load :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(ws.created_in(&dst, 0x0003CAFE)), 1)
 	cr, crok := ws.get_created(&dst, new_id)
 	testing.expect(t, crok, "created ref missing after load")
-	testing.expect_value(t, cr.base, u64(0x000DEAD0))
-	testing.expect_value(t, cr.cell, u64(0x0003CAFE))
+	testing.expect_value(t, cr.base, 0x000DEAD0)
+	testing.expect_value(t, cr.cell, 0x0003CAFE)
 	testing.expectf(t, abs(cr.scale - 1.5) < 1e-5, "created scale mismatch: %v", cr.scale)
 	testing.expect_value(t, dst.next_created, formid.CREATED_FORM_BASE + 1)
 

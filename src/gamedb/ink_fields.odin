@@ -1,7 +1,7 @@
 package gamedb
 
 // Plain structs as inklib fields, by reflection: a struct is an object with a field for each member, a list
-// is a list, and an array is one flat list. A u64 is a form, and an enum is its name in lower case. The
+// is a list, and an array is one flat list. A Form_ID is a form, and an enum is its name in lower case. The
 // importer writes with the same names (field_key, enum_key, array_items) and leaves out zero values.
 
 import "core:mem"

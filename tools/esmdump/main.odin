@@ -43,7 +43,7 @@ import "../../src/conditions"
 import "../../src/gamedb"
 import "../../src/vfs"
 
-// Form_ID is the global form handle (= gamedb.Form_ID = u64).
+// Form_ID is the global form handle (= gamedb.Form_ID).
 Form_ID :: gamedb.Form_ID
 
 main :: proc() {

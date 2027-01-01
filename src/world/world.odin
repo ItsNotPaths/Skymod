@@ -118,7 +118,7 @@ Instance_Vis :: enum u8 {
 	Hidden,
 }
 
-// Form_ID is the global form handle (= gamedb.Form_ID = u64): (slot<<32)|local.
+// Form_ID is the global form handle (= gamedb.Form_ID): (slot<<32)|local.
 Form_ID :: gamedb.Form_ID
 
 // Instance is one placed reference: its model (shared, nil until uploaded) referenced

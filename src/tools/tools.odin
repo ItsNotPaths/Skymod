@@ -10,6 +10,7 @@ import "core:fmt"
 import "core:math"
 import "core:path/filepath"
 import "core:strings"
+import "../formid"
 import smath "../math"
 import imgui "../../vendor/odin-imgui"
 
@@ -111,7 +112,7 @@ Inspector :: struct {
 	has_sel:        bool,
 	sel_name:       string, // MODL mesh path of the picked instance
 	sel_display:    string, // FULL display name (gamedb.name_of), "" if unnamed
-	sel_base:       u64, // global Form_ID of the picked base (display only)
+	sel_base:       formid.Form_ID, // the picked base (display only)
 	sel_pos:        smath.Vec3,
 	sel_rot:        smath.Vec3, // stored euler radians
 	sel_has_door:   bool,

@@ -2,7 +2,7 @@ package formid
 
 // Rules for the Form_ID space that more than one package reads: a Form_ID is slot << 32 | local.
 
-Form_ID :: u64
+Form_ID :: distinct u64
 
 // CREATED_SLOT is the high word of runtime-created forms (PlaceAtMe / spawn): no load order reaches
 // it, so a created ref never collides with a plugin's, and it is the same on every install, so a save

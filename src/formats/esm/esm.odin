@@ -22,6 +22,7 @@ import "base:intrinsics"
 import "core:compress/deflate"
 import "core:encoding/endian"
 import "core:strings"
+import "../../formid"
 
 REC_HEADER :: 24
 FIELD_HEADER :: 6
@@ -70,7 +71,7 @@ fsig :: proc(f: Field) -> string {return f.type}
 // low 24 bits Skyrim uses, with room to spare). Wide on purpose — no 255-master wall, no
 // ESL FExxx special-casing. `slot` is allocated stably (the form-table, manager layer);
 // today slot == load-order index. See mydocs/mods.md.
-Form_ID :: u64
+Form_ID :: formid.Form_ID
 
 // INVALID_SLOT is a reserved slot for an UNRESOLVED master reference — a plugin whose declared
 // master is missing/disabled. resolve_load_order maps that master's local index here so its forms

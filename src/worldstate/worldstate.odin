@@ -22,8 +22,8 @@ import "../actorstate"
 import "../formid"
 import "../gamedb"
 
-// Form_ID is the global form handle (= gamedb.Form_ID = u64): (slot<<32)|local.
-Form_ID :: u64
+// Form_ID is the global form handle (= gamedb.Form_ID): (slot<<32)|local.
+Form_ID :: formid.Form_ID
 
 // World_State joins the three stores. `content` is not `using`, so each read of a definition says so.
 World_State :: struct {

@@ -40,7 +40,7 @@ load_resolve :: proc(user: rawptr, uuid: string, filename: string) -> (slot: u32
 
 @(test)
 test_save_remap_cross_install :: proc(t: ^testing.T) {
-	fid :: proc(slot: u32, local: u64) -> ws.Form_ID {return (ws.Form_ID(slot) << 32) | local}
+	fid :: proc(slot: u32, local: ws.Form_ID) -> ws.Form_ID {return (ws.Form_ID(slot) << 32) | local}
 
 	src: ws.World_State
 	ws.init(&src)
@@ -105,7 +105,7 @@ ft_resolve :: proc(user: rawptr, uuid: string, filename: string) -> (slot: u32, 
 
 @(test)
 test_save_remap_real_formtable :: proc(t: ^testing.T) {
-	fid :: proc(slot: u32, local: u64) -> ws.Form_ID {return (ws.Form_ID(slot) << 32) | local}
+	fid :: proc(slot: u32, local: ws.Form_ID) -> ws.Form_ID {return (ws.Form_ID(slot) << 32) | local}
 
 	// Install A: Cool.esp is the first user plugin → slot 0x10. Save a moved object owned by it.
 	ftA: mods.Form_Table
