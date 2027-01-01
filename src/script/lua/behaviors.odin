@@ -440,7 +440,7 @@ run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, b: ^worldstate.Effect_Behavior
 	set_num(L, fx, "d", e.duration)
 	set_num(L, fx, "elapsed", e.elapsed)
 	set_behavior(L, fx, b)
-	push_fx_state(vm, h)
+	push_fx_state(vm, h, b.id)
 	lua.setfield(L, fx, "state")
 
 	push_pinned(L, fn)
@@ -448,7 +448,8 @@ run_effect_fn :: proc(vm: ^VM, h: script.Form_ID, b: ^worldstate.Effect_Behavior
 	for a in args {lua.pushnumber(L, lua.Number(a))}
 	call_fn(vm, effect_label(vm, e.effect, b, name), c.int(1 + len(args)))
 
-	if ref, ok := vm.fx_states[h]; ok && lua.getfield(L, fx, "state") == i32(lua.TTABLE) {
+	states, _ := vm.fx_states[h]
+	if ref, ok := states[b.id]; ok && lua.getfield(L, fx, "state") == i32(lua.TTABLE) {
 		lua.rawseti(L, lua.REGISTRYINDEX, lua.Integer(ref))
 	}
 }
@@ -479,51 +480,83 @@ push_params :: proc(L: ^lua.State, params: []worldstate.Behavior_Param) {
 
 // ── fx.state ─────────────────────────────────────────────────────────────────
 
-// push_fx_state pushes an effect's live fx.state table, made from its saved fields on first use.
+// push_fx_state pushes the live fx.state table of one behavior of an effect, made from its saved fields on
+// first use.
 @(private = "file")
-push_fx_state :: proc(vm: ^VM, h: script.Form_ID) {
+push_fx_state :: proc(vm: ^VM, h: script.Form_ID, behavior: string) {
 	L := vm.L
-	if ref, ok := vm.fx_states[h]; ok {
+	states, _ := vm.fx_states[h]
+	if ref, ok := states[behavior]; ok {
 		lua.rawgeti(L, lua.REGISTRYINDEX, lua.Integer(ref))
 		return
 	}
+	lua.newtable(L)
 	fields, _ := vm.ctx.ws.effect_states[h]
-	lua.createtable(L, 0, c.int(len(fields)))
 	for f in fields {
+		if f.behavior != behavior {continue}
 		push_saved_value(L, f.value)
 		lua.setfield(L, -2, strings.clone_to_cstring(f.name, context.temp_allocator))
 	}
 	lua.pushvalue(L, -1)
-	vm.fx_states[h] = lua.L_ref(L, lua.REGISTRYINDEX)
+	pin_fx_state(vm, h, behavior)
 }
 
-// keep_landed keeps the fx.state of the landing context at `ctx` for the effect it may start
-// (claim_landed).
+// pin_fx_state pops the table on top of the stack and makes it a behavior's live fx.state. It must have none.
+@(private = "file")
+pin_fx_state :: proc(vm: ^VM, h: script.Form_ID, behavior: string) {
+	if h not_in vm.fx_states {vm.fx_states[h] = make(map[string]c.int)}
+	states := &vm.fx_states[h]
+	states[strings.clone(behavior)] = c.int(pin(vm.L))
+}
+
+// keep_landed puts the fx.state of the landing context at `ctx` in the table at `landed`, by behavior id.
+// The slot at `landed` stays nil until a behavior writes something.
 @(private)
-keep_landed :: proc(vm: ^VM, e: ^worldstate.Active_Effect, ctx: c.int) {
-	L := vm.L
+keep_landed :: proc(L: ^lua.State, landed, ctx: c.int, behavior: string) {
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 	if lua.getfield(L, ctx, "state") != i32(lua.TTABLE) {return}
 	lua.pushnil(L)
 	if lua.next(L, -2) == 0 {return} // it wrote nothing
 	lua.pop(L, 2)
-	e.landed = lua.L_ref(L, lua.REGISTRYINDEX)
+	if lua.isnil(L, landed) {
+		lua.newtable(L)
+		lua.replace(L, landed)
+	}
+	lua.setfield(L, landed, strings.clone_to_cstring(behavior, context.temp_allocator))
+}
+
+// pin_landed keeps the table at `landed` for the effect that the landing may start (claim_landed).
+@(private)
+pin_landed :: proc(vm: ^VM, e: ^worldstate.Active_Effect, landed: c.int) {
+	if lua.isnil(vm.L, landed) {return}
+	lua.pushvalue(vm.L, landed)
+	e.landed = i32(pin(vm.L))
 	append(&vm.landed, e.landed)
 }
 
-// claim_landed gives each effect that started the fx.state its landing wrote, and drops the ones of
-// landings that started nothing. Call it between landings.
+// claim_landed gives the behaviors of each effect that started the fx.state their landing wrote, and drops
+// the ones of landings that started nothing. Call it between landings.
 @(private)
 claim_landed :: proc(vm: ^VM) {
 	if len(vm.landed) == 0 {return}
+	L := vm.L
 	for h, &e in vm.ctx.ws.effects {
 		if i, ok := slice.linear_search(vm.landed[:], e.landed); ok {
 			unordered_remove(&vm.landed, i)
-			vm.fx_states[h] = e.landed
+			lua.rawgeti(L, lua.REGISTRYINDEX, lua.Integer(e.landed))
+			lua.pushnil(L)
+			for lua.next(L, -2) != 0 {pin_fx_state(vm, h, to_string(L, -2))}
+			lua.pop(L, 1)
+			lua.L_unref(L, lua.REGISTRYINDEX, e.landed)
 		}
 		e.landed = 0
 	}
+	drop_landed(vm)
+}
+
+@(private = "file")
+drop_landed :: proc(vm: ^VM) {
 	for ref in vm.landed {lua.L_unref(vm.L, lua.REGISTRYINDEX, ref)}
 	clear(&vm.landed)
 }
@@ -531,40 +564,61 @@ claim_landed :: proc(vm: ^VM) {
 // save_fx_states copies every live fx.state into the overlay for a save.
 @(private)
 save_fx_states :: proc(vm: ^VM) {
-	L := vm.L
 	claim_landed(vm)
-	for h, ref in vm.fx_states {
-		fields := make([dynamic]worldstate.FX_Field)
-		lua.rawgeti(L, lua.REGISTRYINDEX, lua.Integer(ref))
-		lua.pushnil(L)
-		for lua.next(L, -2) != 0 {
-			value, ok := saved_value(L, -1)
-			if ok && lua.type(L, -2) == .STRING {
-				append(&fields, worldstate.FX_Field{to_string(L, -2, context.allocator), value})
-			} else {
-				worldstate.free_script_value(value)
-				lua.pushvalue(L, -2) // a copy: tostring on the key itself would break next
-				log.warnf("effect %X: fx.state[%s] is not saved: use string keys, and bools, 32-bit numbers, strings, refs or flat arrays of them", h, to_string(L, -1))
-				lua.pop(L, 1)
-			}
-			lua.pop(L, 1)
+	for h in vm.fx_states {
+		// a behavior that has not run since the load has only saved fields: make them live, or they are lost
+		saved, _ := vm.ctx.ws.effect_states[h]
+		for f in saved {
+			push_fx_state(vm, h, f.behavior)
+			lua.pop(vm.L, 1)
 		}
-		lua.pop(L, 1)
+		fields := make([dynamic]worldstate.FX_Field)
+		for behavior, ref in vm.fx_states[h] {append_fx_fields(vm, &fields, h, behavior, ref)}
 		worldstate.set_effect_state(vm.ctx.ws, h, fields)
 	}
 }
 
+// append_fx_fields adds the fields of the pinned fx.state `ref` that a save can hold, and logs the others.
+@(private = "file")
+append_fx_fields :: proc(vm: ^VM, fields: ^[dynamic]worldstate.FX_Field, h: script.Form_ID, behavior: string, ref: c.int) {
+	L := vm.L
+	lua.rawgeti(L, lua.REGISTRYINDEX, lua.Integer(ref))
+	lua.pushnil(L)
+	for lua.next(L, -2) != 0 {
+		value, ok := saved_value(L, -1)
+		if ok && lua.type(L, -2) == .STRING {
+			append(fields, worldstate.FX_Field{strings.clone(behavior), to_string(L, -2, context.allocator), value})
+		} else {
+			worldstate.free_script_value(value)
+			lua.pushvalue(L, -2) // a copy: tostring on the key itself would break next
+			log.warnf("effect %X %s: fx.state[%s] is not saved: use string keys, and bools, 32-bit numbers, strings, refs or flat arrays of them", h, behavior, to_string(L, -1))
+			lua.pop(L, 1)
+		}
+		lua.pop(L, 1)
+	}
+	lua.pop(L, 1)
+}
+
 @(private)
 drop_fx_state :: proc(vm: ^VM, h: script.Form_ID) {
-	if ref, ok := vm.fx_states[h]; ok {lua.L_unref(vm.L, lua.REGISTRYINDEX, ref)}
+	states, _ := vm.fx_states[h]
+	free_fx_states(vm, states)
 	delete_key(&vm.fx_states, h)
 }
 
 // clear_fx_states drops every live fx.state, as a load replaces the effects.
 @(private)
 clear_fx_states :: proc(vm: ^VM) {
-	for _, ref in vm.fx_states {lua.L_unref(vm.L, lua.REGISTRYINDEX, ref)}
+	for _, states in vm.fx_states {free_fx_states(vm, states)}
 	clear(&vm.fx_states)
-	for ref in vm.landed {lua.L_unref(vm.L, lua.REGISTRYINDEX, ref)}
-	clear(&vm.landed)
+	drop_landed(vm)
+}
+
+@(private = "file")
+free_fx_states :: proc(vm: ^VM, states: map[string]c.int) {
+	for behavior, ref in states {
+		lua.L_unref(vm.L, lua.REGISTRYINDEX, ref)
+		delete(behavior)
+	}
+	delete(states)
 }

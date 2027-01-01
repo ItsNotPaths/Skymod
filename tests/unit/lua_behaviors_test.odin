@@ -250,6 +250,44 @@ test_behaviors_params :: proc(t: ^testing.T) {
 		end`)
 }
 
+// Behaviors on one effect, of one module or of two, use the same fx.state keys: each sees only its own
+// writes, from on_land to on_finish.
+@(test)
+test_behaviors_isolated_state :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, "skymod_behaviors_isolated")
+	defer bench_destroy(&b)
+	for module in ([]string{"shared", "separate"}) {
+		slua.register_behavior(&b.vm, module, `
+			local function write(fx)
+				assert(fx.state.tag == fx.behavior, fx.state.tag)
+				fx.state.count = fx.state.count + fx.params.step
+			end
+			local function replace(fx)
+				assert(fx.state.tag == fx.behavior, fx.state.tag)
+				fx.state = { tag = fx.behavior, count = fx.state.count + fx.params.step }
+			end
+			return {
+				on_land = function(fx)
+					assert(next(fx.state) == nil, "a landing starts with no state")
+					fx.state = { tag = fx.behavior, count = fx.params.step }
+				end,
+				on_hit = write, on_start = replace, on_tick = write,
+				on_finish = function(fx) replace(fx); total[fx.behavior] = fx.state.count end,
+			}`)
+	}
+	load_records(t, &b.vm, `
+		{"verb": "define", "kind": "magic_effect", "id": "burn"},
+		{"verb": "define", "kind": "effect_behavior", "id": "ones", "magic_effect": "burn", "behavior": "shared", "params": [{"name": "step", "integer": 1}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "tens", "magic_effect": "burn", "behavior": "shared", "params": [{"name": "step", "integer": 10}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "hundreds", "magic_effect": "burn", "behavior": "separate", "params": [{"name": "step", "integer": 100}]}`)
+	run(t, &b, `total = {}; world.start_effect("burn", target, caster, { duration = 3 })`)
+	tick(&b, 4)
+	run(t, &b, `for behavior, step in pairs({ ones = 1, tens = 10, hundreds = 100 }) do
+			assert(total[behavior] == 6 * step, behavior .. " " .. tostring(total[behavior])) -- land, hit, start, 2 ticks, finish
+		end`)
+}
+
 // Modules load from nested folders by lower-case ID; a later mod's file wins, unless it is broken.
 @(test)
 test_behaviors_from_folders :: proc(t: ^testing.T) {
@@ -419,6 +457,28 @@ lua_num :: proc(b: ^Bench, expr: string) -> f32 {
 @(private = "file") SLOT_OLD :: u32(0x10)
 @(private = "file") SLOT_NEW :: u32(0x20)
 
+// save_and_load saves the game, runs `after_save`, and loads it back with Cool.esp in SLOT_NEW.
+@(private = "file")
+save_and_load :: proc(t: ^testing.T, b: ^Bench, after_save := "", loc := #caller_location) {
+	saving := worldstate.Form_Bridge {
+		identify = proc(user: rawptr, slot: u32) -> (string, string, bool) {
+			if slot == SLOT_OLD || slot == SLOT_NEW {return "uuid-cool", "Cool.esp", true}
+			return "uuid-base", "Base.esm", slot == 0
+		},
+	}
+	loading := worldstate.Form_Bridge {
+		resolve = proc(user: rawptr, uuid, filename: string) -> (u32, bool) {return SLOT_NEW if uuid == "uuid-cool" else 0, true},
+	}
+	path, _ := filepath.join({b.dir, "state.skysave"}, context.temp_allocator)
+	_ = os.make_directory_all(b.dir)
+	slua.save_scripts(&b.vm)
+	testing.expect(t, worldstate.save_to_file(&b.ws, path, {save_number = 1}, &saving), "save", loc = loc)
+	run(t, b, after_save, loc)
+	_, loaded := worldstate.load_from_file(&b.ws, path, &loading)
+	testing.expect(t, loaded, "load", loc = loc)
+	slua.reload_scripts(&b.vm, &b.db)
+}
+
 @(private = "file")
 STATEFUL :: `return {
 	on_land = function(fx) fx.state.landed = true end,
@@ -449,24 +509,7 @@ test_behaviors_saved_state :: proc(t: ^testing.T) {
 	run(t, &b, `assert(seen.landed and seen.count == 7)
 		fresh = world.start_effect("burn", caster, caster, { lasts = true })`)
 
-	path := "/tmp/skymod_behaviors_state.skysave"
-	defer os.remove(path)
-	saving := worldstate.Form_Bridge {
-		identify = proc(user: rawptr, slot: u32) -> (string, string, bool) {
-			if slot == SLOT_OLD {return "uuid-cool", "Cool.esp", true}
-			return "uuid-base", "Base.esm", slot == 0
-		},
-	}
-	loading := worldstate.Form_Bridge {
-		resolve = proc(user: rawptr, uuid, filename: string) -> (u32, bool) {return SLOT_NEW if uuid == "uuid-cool" else 0, true},
-	}
-	slua.save_scripts(&b.vm)
-	testing.expect(t, worldstate.save_to_file(&b.ws, path, {save_number = 1}, &saving), "save")
-
-	run(t, &b, `seen.count, seen.name = 99, "changed after the save"`)
-	_, loaded := worldstate.load_from_file(&b.ws, path, &loading)
-	testing.expect(t, loaded, "load")
-	slua.reload_scripts(&b.vm, &b.db)
+	save_and_load(t, &b, `seen.count, seen.name = 99, "changed after the save"`)
 	run(t, &b, `seen, log = nil, ""`)
 
 	run(t, &b, `world.dispel(fresh)`)
@@ -479,6 +522,54 @@ test_behaviors_saved_state :: proc(t: ^testing.T) {
 		assert(#seen.list == 3 and seen.list[0] == "a" and seen.list[1] == 2 and rawequal(seen.list[2], ref(0x200000ABCD)))
 		assert(type(seen.empty) == "table" and #seen.empty == 0)
 		assert(seen.unsaved == nil, "a nested table is not saved")`)
+}
+
+// Each behavior's fx.state comes back from a save as its own, also one saved before the first tick, and one
+// whose behavior does not run between two saves.
+@(test)
+test_behaviors_saved_isolated_state :: proc(t: ^testing.T) {
+	b: Bench
+	bench_init(t, &b, "skymod_behaviors_saved_isolated")
+	defer bench_destroy(&b)
+	run(t, &b, `friends = { ones = ref(0x100000ABCD), tens = ref(0x100000BEEF), late = ref(0x100000CAFE) }
+		function land(fx) fx.state.tag, fx.state.count, fx.state.friend = fx.behavior, fx.params.step, friends[fx.behavior] end
+		function see(fx) seen[(fx.target == target and "old " or "fresh ") .. fx.behavior] = fx.state end
+		function expect(key, behavior, count, friend)
+			local s = seen[key .. " " .. behavior]
+			assert(s.tag == behavior and s.count == count and rawequal(s.friend, friend), key .. " " .. behavior)
+		end
+		seen = {}`)
+	slua.register_behavior(&b.vm, "steady", `return {
+		on_land = land, on_tick = see,
+		on_start = function(fx) log = log .. fx.behavior .. ";"; fx.state.count = fx.state.count + fx.params.step end,
+	}`)
+	slua.register_behavior(&b.vm, "late", `return { on_land = land, on_finish = see }`)
+	set_records(t, &b.ws, `
+		{"verb": "define", "kind": "magic_effect", "id": "burn"},
+		{"verb": "define", "kind": "effect_behavior", "id": "ones", "magic_effect": "burn", "behavior": "steady", "params": [{"name": "step", "integer": 1}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "tens", "magic_effect": "burn", "behavior": "steady", "params": [{"name": "step", "integer": 10}]},
+		{"verb": "define", "kind": "effect_behavior", "id": "late", "magic_effect": "burn", "behavior": "late", "params": [{"name": "step", "integer": 100}]}`)
+	slua.start_game(&b.vm, &b.db)
+	run(t, &b, `old = world.start_effect("burn", target, caster, { lasts = true })`)
+	tick(&b)
+	expect_log(t, &b, "ones;tens;")
+	run(t, &b, `fresh = world.start_effect("burn", caster, caster, { lasts = true })`)
+
+	save_and_load(t, &b)
+	run(t, &b, `seen, log = {}, ""`)
+	tick(&b)
+	expect_log(t, &b, "ones;tens;") // the fresh one's only
+	save_and_load(t, &b)
+	run(t, &b, `seen = {}`)
+	tick(&b)
+	expect_log(t, &b, "ones;tens;")
+	run(t, &b, `world.dispel(old); world.dispel(fresh)`)
+	tick(&b)
+	run(t, &b, `for _, key in ipairs({ "old", "fresh" }) do
+			expect(key, "ones", 2, ref(0x200000ABCD))
+			expect(key, "tens", 20, ref(0x200000BEEF))
+			expect(key, "late", 100, ref(0x200000CAFE))
+		end`)
 }
 
 // ── coexistence and safety ───────────────────────────────────────────────────
@@ -571,7 +662,14 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 	{
 		context.allocator = mem.tracking_allocator(&track)
 		b: Bench
-		bench_init(t, &b, "skymod_behaviors_leaks", {{"behaviors/a/b.lua", `return { on_land = function(fx) assert(fx.params.label == "hot") end, on_tick = function() end }`}})
+		bench_init(t, &b, "skymod_behaviors_leaks", {{"behaviors/a/b.lua", `return {
+			on_land = function(fx)
+				assert(fx.params.label == "hot")
+				fx.state.from_land, fx.state.ticks = "more", 0
+				return fx.m.value <= 90
+			end,
+			on_tick = function(fx) fx.state = { from_land = fx.state.from_land, ticks = fx.state.ticks + 1 } end,
+		}`}})
 		defer bench_destroy(&b)
 		set_records(t, &b.ws, BURN + `,
 			{"verb": "define", "kind": "effect_behavior", "id": "burn_more", "magic_effect": "burn", "behavior": "a/b", "params": [
@@ -585,8 +683,14 @@ test_behaviors_no_leaks :: proc(t: ^testing.T) {
 			tick(b)
 			slua.save_scripts(&b.vm)
 			testing.expect_value(t, len(b.ws.effect_states), 1)
+			for _, fields in b.ws.effect_states {
+				owners := make(map[string]bool, context.temp_allocator)
+				for f in fields {owners[f.behavior] = true}
+				testing.expect_value(t, len(owners), 2) // both behaviors have state
+			}
 			tick(b, 3)
 			testing.expect(t, len(b.ws.effects) == 0 && len(b.ws.effect_states) == 0, "a saved state goes with its effect")
+			run(t, b, `assert(world.start_effect("burn", target, caster, { magnitude = 95 }) == nil, "the second behavior stops it, after the first wrote state")`)
 			// a landing the effect never starts from
 			e := worldstate.Active_Effect{effect = formid.lua_form("magic_effect", "burn"), target = TARGET, caster = CASTER, magnitude = 1}
 			testing.expect(t, worldstate.land_effect(&b.ws, &b.db, &e), "it lands")

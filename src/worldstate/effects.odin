@@ -22,7 +22,7 @@ Active_Effect :: struct {
 	ended:     bool, // OnEffectFinish is due or sent
 	finished:  bool, // OnEffectFinish sent
 	phase:     Effect_Phase, // how far its behavior callbacks have run
-	landed:    i32 `cbor:"-"`, // the VM's handle of the fx.state its landing wrote, until it starts; 0 none
+	landed:    i32 `cbor:"-"`, // the VM's handle of the fx.states its landing wrote, until it starts; 0 none
 }
 
 Effect_Phase :: enum u8 {
@@ -31,13 +31,14 @@ Effect_Phase :: enum u8 {
 	Finished, // on_finish ran
 }
 
-// FX_Field is one saved field of an effect's fx.state. Owned.
+// FX_Field is one saved field of the fx.state that one behavior of an effect has. Owned.
 FX_Field :: struct {
-	name:  string,
-	value: Script_Value,
+	behavior: string, // Effect_Behavior.id
+	name:     string,
+	value:    Script_Value,
 }
 
-// set_effect_state replaces the saved fx.state of an effect, taking ownership of `fields`.
+// set_effect_state replaces the saved fx.state of every behavior of an effect, taking ownership of `fields`.
 set_effect_state :: proc(ws: ^World_State, h: Form_ID, fields: [dynamic]FX_Field) {
 	drop_effect_state(ws, h)
 	if len(fields) > 0 {ws.effect_states[h] = fields} else {free_fx_fields(fields)}
@@ -52,6 +53,7 @@ drop_effect_state :: proc(ws: ^World_State, h: Form_ID) {
 @(private)
 free_fx_fields :: proc(fields: [dynamic]FX_Field) {
 	for f in fields {
+		delete(f.behavior)
 		delete(f.name)
 		free_script_value(f.value)
 	}

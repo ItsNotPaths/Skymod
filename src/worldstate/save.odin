@@ -1095,7 +1095,7 @@ load_from_file :: proc(ws: ^World_State, path: string, bridge: ^Form_Bridge = ni
 			index_effect(ws, s.handle, e.target)
 			fields := make([dynamic]FX_Field, 0, len(s.state))
 			for f in s.state {
-				if value, vok := clone_value(f.value, remap, have_remap, rf); vok {append(&fields, FX_Field{strings.clone(f.name), value})}
+				if value, vok := clone_value(f.value, remap, have_remap, rf); vok {append(&fields, FX_Field{strings.clone(f.behavior), strings.clone(f.name), value})}
 			}
 			set_effect_state(ws, s.handle, fields)
 		}

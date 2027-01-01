@@ -25,7 +25,6 @@ package script
 //     from init_behaviors has these alone. The shared drivers (start_game, tick_effects, sync_refs) skip
 //     script instances there (push_rt_fn).
 //   Some natives_*.odin files also hold rules that both layers call (check_death, source_item).
-// (hole behavior-state-isolation :tags (arch script save) :sev gap) isolate fx.state per attached behavior ID on active effects and save deltas so multiple behaviors on one effect never collide on state keys.
 // (hole behavior-lifecycle-phases :tags (arch script magic) :sev gap) expose explicit lifecycle phases (on_cast, on_hit, on_land, on_start, on_tick, on_finish) with order-independent part { add, mult, set } accumulators where multiple behaviors merge shared values.
 
 import "base:runtime"

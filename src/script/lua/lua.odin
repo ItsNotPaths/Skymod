@@ -37,8 +37,8 @@ VM :: struct {
 	behavior_files:    map[string][dynamic]Script_Layer, // behaviors/: module ID -> its files
 	behaviors:         map[string]Behavior_Hooks, // module ID -> its pinned callbacks, once loaded (behaviors.odin)
 	hooks:             [dynamic]Hook, // world.hook's and rt.hook's, in the order they run
-	fx_states:         map[script.Form_ID]c.int, // effect handle -> its live fx.state table, pinned
-	landed:            [dynamic]c.int, // fx.state tables of landings whose effect has not started yet
+	fx_states:         map[script.Form_ID]map[string]c.int, // effect handle -> behavior id (owned) -> its live fx.state table, pinned
+	landed:            [dynamic]c.int, // a pinned { [behavior id] = fx.state } per landing whose effect has not started yet
 }
 
 // UPVAL_VM is lua_upvalueindex(1) — the closure upvalue holding the ^VM. The

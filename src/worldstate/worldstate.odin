@@ -77,7 +77,7 @@ Save_State :: struct {
 	projectiles:     [dynamic]Flight,              // projectiles that can still hit (projectiles.odin)
 	zones:           map[Form_ID]Zone,             // zone ref -> a volume made at runtime (zones.odin)
 	effects:         map[Form_ID]Active_Effect,    // effect handle -> a scripted magic effect on a target
-	effect_states:   map[Form_ID][dynamic]FX_Field, // effect handle -> its behavior's fx.state, as last saved
+	effect_states:   map[Form_ID][dynamic]FX_Field, // effect handle -> its behaviors' fx.state, as last saved
 	next_effect:     u32,                          // the last effect handle's counter
 	visuals:         map[u32]Visual,               // visual handle -> an effect the graphics seam draws (visuals.odin)
 	effects_on:      map[Form_ID][dynamic]Form_ID, // target -> its effect handles (the reverse of effects; not saved)
