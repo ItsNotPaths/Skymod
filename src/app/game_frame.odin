@@ -896,8 +896,6 @@ select_actor :: proc(g: ^Game, actor: Form_ID) {
 	}
 }
 
-SKY_COLOR :: [4]f32{0.45, 0.58, 0.78, 1.0} // the clear colour behind the world (no sky yet)
-
 // frame_render acquires the swapchain, has the graphics table draw the scene into the frame's
 // target, and composes the UI over it.
 @(private = "file")

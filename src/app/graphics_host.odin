@@ -5,8 +5,8 @@ package main
 
 import "base:runtime"
 import "core:mem"
-import "core:time"
 import "../graphics"
+import smath "../math"
 import "../models"
 import "../plugin"
 import "../render"
@@ -160,70 +160,51 @@ GRAPHICS_BUILTIN :: graphics.Table{draw_builtin}
 draw_builtin :: proc "c" (f: ^graphics.Frame) {
 	g := (^Host_Data)(f.host.data).g
 	context = (^Host_Data)(f.host.data).ctx
-	in_interior, active_scene := g.fr.in_interior, g.fr.active_scene
-	// A portal interior is loaded and (when not entered) viewed through the doorway.
-	interior_active := g.interiors_on && g.interiors.active
+	opts := world.Viewport_Options {
+		interior      = g.fr.in_interior,
+		time          = f.time,
+		full_radius   = g.tuning.full_radius,
+		grass_dist    = g.tuning.grass_dist,
+		show_hitboxes = g.dev.show_hitboxes,
+		db            = &g.db,
+	}
+	hooks := world.Viewport_Hooks{f, draw_drop_markers, draw_portal, draw_bodies}
+	world.render_viewport(drawn_scene(g), &g.r, g.view.cam, opts, hooks, &g.dev.prof.viewport)
+}
 
-	// Snapshot the drawn scene's chunks into its flat per-frame list once (Fix A): every
-	// draw pass below iterates that tight array instead of walking the chunk MAP and
-	// streaming its big inline Chunk values through cache ~9×/frame.
-	world.cull_begin(drawn_scene(g))
-	render.scene_begin(&g.r, SKY_COLOR)
-	vp := f.camera.proj * f.camera.view
-	if in_interior {
-		// Inside a loaded interior cell (interior-local coords): draw it full-screen.
-		world.draw(active_scene, &g.r, vp)
-		world.draw_effects(active_scene, &g.r, vp, f.time)
-		world.draw_highlight(active_scene, &g.r, vp)
-	} else {
-		t_terrain := time.tick_now()
-		world.draw_terrain_field(&g.scene, &g.r, vp, f.camera.pos) // CDLOD whole-world terrain (drawn under streamed detail)
-		g.dev.prof.terrain += time.duration_milliseconds(time.tick_since(t_terrain))
-		t_near := time.tick_now()
-		world.draw(&g.scene, &g.r, vp)
-		g.dev.prof.near += time.duration_milliseconds(time.tick_since(t_near))
-		// Drop-test markers: a box at each falling ball's pose, blended across the tick.
-		for i in 0 ..< g.bridge.snap.drops {
-			if m, ok := world.posed(&g.bridge.snap.bodies, {0, i32(i)}, g.fr.alpha); ok {render.draw_mesh(&g.r, g.dev.drop_marker, vp, m, {})}
-		}
-		t_objdraw := time.tick_now()
-		world.draw_object_lod(&g.scene, &g.r, vp, f.camera.pos, g.tuning.full_radius) // baked per-quad distant objects
-		g.dev.prof.objdraw += time.duration_milliseconds(time.tick_since(t_objdraw))
-		t_grass := time.tick_now()
-		if g.tuning.grass_dist > 0 {
-			world.draw_grass(&g.scene, &g.r, vp, f.camera.pos, g.tuning.grass_dist)
-		}
-		g.dev.prof.grass += time.duration_milliseconds(time.tick_since(t_grass))
-		// Stencil portal: render the nearest in-range interior THROUGH its doorway, from a
-		// virtual camera relayed into interior space. After exterior opaque geometry (so a
-		// wall in front of the door hides it), before the translucent effect pass.
-		if interior_active {
-			relay := world.relay_view_proj(
-				g.interiors.active_portal,
-				f.camera.pos,
-				camera_forward(g.view.cam),
-				render.aspect(&g.r),
-				CAM_FOV_Y,
-				CAM_NEAR,
-				CAM_FAR,
-				g.tuning.portal_push,
-				g.tuning.portal_yaw_off,
-			)
-			world.interiors_render(&g.interiors, &g.r, vp, relay)
-		}
-		t_water := time.tick_now()
-		world.draw_water_lod(&g.scene, &g.r, vp, f.camera.pos, g.tuning.full_radius, f.time) // baked distant water (per-quad, real heights)
-		world.draw_water(&g.scene, &g.r, vp, f.camera.pos, f.time) // near animated per-cell water (bubble), over the distant
-		g.dev.prof.water += time.duration_milliseconds(time.tick_since(t_water))
-		t_effects := time.tick_now()
-		world.draw_effects(&g.scene, &g.r, vp, f.time) // additive FX (flowing water/fire/beams), over opaque (last)
-		g.dev.prof.effects += time.duration_milliseconds(time.tick_since(t_effects))
-		world.draw_highlight(&g.scene, &g.r, vp) // inspect-mode hover highlight
+// The hooks of draw_builtin; `user` is the ^graphics.Frame.
+
+// draw_drop_markers draws a box at each ball of the drop test, blended across the tick.
+@(private = "file")
+draw_drop_markers :: proc(user: rawptr, vp: smath.Mat4) {
+	g := (^Host_Data)((^graphics.Frame)(user).host.data).g
+	for i in 0 ..< g.bridge.snap.drops {
+		if m, ok := world.posed(&g.bridge.snap.bodies, {0, i32(i)}, g.fr.alpha); ok {render.draw_mesh(&g.r, g.dev.drop_marker, vp, m, {})}
 	}
-	draw_actor_bodies(g, f, vp)
-	// Collision-hitbox wireframe (K): green outlines of EXACTLY what Jolt collides.
-	if g.dev.show_hitboxes {
-		world.build_collision_debug(drawn_scene(g), &g.db)
-		world.draw_collision_debug(drawn_scene(g), &g.r, vp)
-	}
+}
+
+// draw_portal draws the nearest interior through its doorway, from a camera moved into the interior's space.
+// A wall in front of the door hides it, so it comes after everything opaque.
+@(private = "file")
+draw_portal :: proc(user: rawptr, vp: smath.Mat4) {
+	g := (^Host_Data)((^graphics.Frame)(user).host.data).g
+	if !g.interiors_on || !g.interiors.active {return}
+	relay := world.relay_view_proj(
+		g.interiors.active_portal,
+		g.view.cam.pos,
+		camera_forward(g.view.cam),
+		render.aspect(&g.r),
+		CAM_FOV_Y,
+		CAM_NEAR,
+		CAM_FAR,
+		g.tuning.portal_push,
+		g.tuning.portal_yaw_off,
+	)
+	world.interiors_render(&g.interiors, &g.r, vp, relay)
+}
+
+@(private = "file")
+draw_bodies :: proc(user: rawptr, vp: smath.Mat4) {
+	f := (^graphics.Frame)(user)
+	draw_actor_bodies((^Host_Data)(f.host.data).g, f, vp)
 }

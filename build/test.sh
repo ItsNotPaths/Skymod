@@ -74,6 +74,22 @@ if [ -n "$bad" ]; then
 fi
 echo "  clean"
 
+# The Game and a future Creation Kit link the same engine libraries, so none of them may import the Game
+# shell or what only the game runs (mydocs/engine-refactor.md, Pillar 5). The first line is the seam; the
+# second is what src/editor links besides.
+echo "==> editor-seam"
+for pkg in inklib/bindings records assetdb physics world render audio ui editor \
+           gamedb worldstate vfs collisions; do
+    bad="$(grep -hoP '^import(\s+\w+)?\s+"\K[^"]+' src/$pkg/*.odin \
+           | grep -E '^(\.\./)+(app|script|ai|dialogue|detection|transpile|installer|mods|settings)(/|$)' || true)"
+    if [ -n "$bad" ]; then
+        echo "  src/$pkg imports the Game shell:" >&2
+        echo "$bad" | sed 's/^/    /' >&2
+        exit 1
+    fi
+done
+echo "  clean"
+
 echo "==> test plugins (tests/plugins -> build/out/test-plugins)"
 mkdir -p build/out/test-plugins
 for dir in tests/plugins/*/; do

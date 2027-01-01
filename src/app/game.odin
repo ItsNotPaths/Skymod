@@ -90,7 +90,8 @@ Frame_Profile :: struct {
 	// acquire — it BLOCKS when the GPU is behind, so a high acquire with low pass times means
 	// GPU-bound; high pass times mean CPU(draw-submission)-bound. Sum of passes + acquire vs
 	// render shows how much is unattributed (scene_begin/end_frame/present).
-	acquire, terrain, near, objdraw, grass, water, effects: f64,
+	acquire:               f64,
+	using viewport:        world.Viewport_Prof,
 }
 
 // Slow-frame detector (diagnostic): snapshot of the accumulated phase timers at the previous
@@ -255,7 +256,6 @@ Tuning :: struct {
 // on run_game's stack, always passed as ^Game — several subsystems hold pointers INTO it
 // (space.phys → phys, space.ws → ws, the REPL closure → noclip, save_bridge → save_ft),
 // so its address must be stable for the session. No `using` on the sub-structs: callers name the owner.
-// (hole editor-seam :tags (arch world render ui records) :sev struct) separate Skyrim-free engine libraries (inklib, assetdb, physics, world, render, audio, ui) from the Game shell in src/app/ so a future Creation Kit links the exact same libraries, opens Content_DB read/write via the inklib edit API, and renders live cells over the same world viewport (mydocs/engine-refactor.md).
 Game :: struct {
 	// borrowed from main() for the whole session
 	logging: ^slog.Logging,
