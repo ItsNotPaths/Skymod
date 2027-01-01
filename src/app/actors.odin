@@ -64,7 +64,7 @@ tick_actor_bodies :: proc(g: ^Game) {
 	defer lap(g, .Actors, &t)
 	cells := make([dynamic]Form_ID, 0, len(sp.cells), context.temp_allocator)
 	for cell in sp.cells {append(&cells, cell)}
-	nav.rebuild(&g.sim.agents.mesh, &g.db, cells[:]) // before new capsules are placed on it
+	nav.sync_cells(&g.sim.agents.mesh, &g.db, cells[:]) // before new capsules are placed on it
 	lap(g, .Nav, &t)
 	ai.track_cells(&g.sim.agents, &g.sim.ws, &g.db, cells[:]) // pulls in actors whose package sends them to a cell that just loaded
 	ai.skip_time(&g.sim.agents, &g.sim.ws, &g.db)

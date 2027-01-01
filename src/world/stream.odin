@@ -231,7 +231,6 @@ stream_loading :: proc(st: ^Streamer) -> bool {
 // Tamriel ↔ WhiterunWorld). The old chunks go as the sim retires their cells. The workers and asset
 // cache stay alive: decoded models are keyed by path, so a shared mesh stays cached across worlds.
 // (hole main-thread-loads :tags (world threading) :sev gap) whole-worldspace object and water LOD bakes on the main thread at each worldspace change, so a city gate hitches.
-// (hole navmesh-async-cache :tags (ai world threading) :sev polish) build and cache per-cell navmesh tiles asynchronously on a worker thread so cell transitions and dynamic obstacles never stall the sim or main thread.
 stream_retarget :: proc(st: ^Streamer, world_fid: Form_ID) {
 	st.world_fid = world_fid
 	bake_object_lod(st) // re-bake distant-object LOD for the new worldspace

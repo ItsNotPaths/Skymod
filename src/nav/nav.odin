@@ -13,37 +13,17 @@ import "../gamedb"
 Form_ID :: gamedb.Form_ID
 
 // Path_Mesh is the loaded cells' navmeshes as one walkable surface. The geometry is borrowed from gamedb.
+// One made by hand from `meshes` alone has no tiles, and its queries scan every triangle.
 Path_Mesh :: struct {
-	cells:   map[Form_ID]bool,
-	meshes:  [dynamic]gamedb.Navmesh,
-	by_form: map[Form_ID]int,
+	cells:     map[Form_ID]bool, // the cells whose tile is in the mesh
+	meshes:    [dynamic]gamedb.Navmesh,
+	by_form:   map[Form_ID]int,
+	mesh_tile: [dynamic]Mesh_Tile_Ref, // parallel to meshes
+	cache:     ^Tile_Cache,
 }
 
 // Tri names one triangle: its mesh in the Path_Mesh and its index there.
 Tri :: [2]i32
-
-// rebuild stitches the navmeshes of `cells` into the mesh, if the set changed.
-rebuild :: proc(m: ^Path_Mesh, db: ^gamedb.DB, cells: []Form_ID) {
-	same := len(cells) == len(m.cells)
-	for c in cells {same = same && c in m.cells}
-	if same {return}
-	clear(&m.cells)
-	clear(&m.meshes)
-	clear(&m.by_form)
-	for c in cells {
-		m.cells[c] = true
-		for nm in gamedb.navmeshes_in(db, c) {
-			m.by_form[nm.form] = len(m.meshes)
-			append(&m.meshes, nm)
-		}
-	}
-}
-
-destroy :: proc(m: ^Path_Mesh) {
-	delete(m.cells)
-	delete(m.meshes)
-	delete(m.by_form)
-}
 
 // (hole natural-paths :tags ai :sev wish) A* plus the funnel gives every actor the same optimal racing line, hugging each inside corner; wanted: paths that wander a little and differ per actor (noise on costs, corners taken wide, a preference for the middle of a road).
 // find_path writes the corners from `from` to `to` into `out`. Both ends snap to the nearest
@@ -67,7 +47,7 @@ find_path :: proc(m: ^Path_Mesh, from, to: [3]f32, out: ^[dynamic][3]f32) -> boo
 	return true
 }
 
-// neighbors are the triangles across a triangle's edges, with the edge each crosses. Ledges are skipped.
+// neighbors are the open triangles across a triangle's edges, with the edge each crosses. Ledges are skipped.
 @(private)
 neighbors :: proc(m: ^Path_Mesh, t: Tri) -> (out: [3]Tri, edge: [3]int, n: int) {
 	nm := &m.meshes[t.x]
@@ -75,15 +55,15 @@ neighbors :: proc(m: ^Path_Mesh, t: Tri) -> (out: [3]Tri, edge: [3]int, n: int) 
 	for e in 0 ..< 3 {
 		a := tri.adj[e]
 		if a < 0 {continue}
-		if tri.flags & (1 << u16(e)) == 0 {
-			out[n], edge[n] = {t.x, i32(a)}, e
-			n += 1
-			continue
+		next := Tri{t.x, i32(a)}
+		if tri.flags & (1 << u16(e)) != 0 {
+			link := nm.edge_links[a]
+			other, loaded := m.by_form[link.navmesh]
+			if !loaded || link.kind != .Portal || int(link.tri) >= len(m.meshes[other].tris) {continue} // 36 vanilla links outlived an override
+			next = {i32(other), i32(link.tri)}
 		}
-		link := nm.edge_links[a]
-		other, loaded := m.by_form[link.navmesh]
-		if !loaded || link.kind != .Portal || int(link.tri) >= len(m.meshes[other].tris) {continue} // 36 vanilla links outlived an override
-		out[n], edge[n] = {i32(other), i32(link.tri)}, e
+		if blocked(m, next) {continue}
+		out[n], edge[n] = next, e
 		n += 1
 	}
 	return
@@ -138,7 +118,7 @@ portal :: proc(m: ^Path_Mesh, a, b: Tri) -> [2][3]f32 {
 	nm := &m.meshes[a.x]
 	tri := nm.tris[a.y]
 	p0, p1 := nm.verts[tri.verts[e]], nm.verts[tri.verts[(e + 1) % 3]]
-	return {p1, p0} if area2(nm.verts[tri.verts[0]], nm.verts[tri.verts[1]], nm.verts[tri.verts[2]]) > 0 else {p0, p1}
+	return {p1, p0} if area(m, a) > 0 else {p0, p1}
 }
 
 CLEARANCE :: f32(32) // a path keeps this far from a portal's ends, so a capsule (human r 18) clears corners
@@ -192,10 +172,8 @@ funnel :: proc(portals: [][2][3]f32, out: ^[dynamic][3]f32) {
 // on_tri is the point of a triangle nearest p across XY, at the triangle's height there.
 @(private)
 on_tri :: proc(m: ^Path_Mesh, t: Tri, p: [3]f32) -> [3]f32 {
-	nm := &m.meshes[t.x]
-	v := nm.tris[t.y].verts
-	a, b, c := nm.verts[v[0]], nm.verts[v[1]], nm.verts[v[2]]
-	s := area2(a, b, c)
+	a, b, c := tri_corners(m, t)
+	s := area(m, t)
 	if s == 0 {return a}
 	q := p
 	if area2(a, b, p) * s < 0 || area2(b, c, p) * s < 0 || area2(c, a, p) * s < 0 {
@@ -221,27 +199,93 @@ area2 :: proc(a, b, c: [3]f32) -> f32 {
 }
 
 @(private)
-center :: proc(m: ^Path_Mesh, t: Tri) -> [3]f32 {
-	nm := &m.meshes[t.x]
-	v := nm.tris[t.y].verts
-	return (nm.verts[v[0]] + nm.verts[v[1]] + nm.verts[v[2]]) / 3
+corners :: proc(nm: ^gamedb.Navmesh, tri: esm.Nav_Tri) -> (a, b, c: [3]f32) {
+	return nm.verts[tri.verts[0]], nm.verts[tri.verts[1]], nm.verts[tri.verts[2]]
 }
 
-// nearest_tri is the triangle under p, or failing that the one whose centre is nearest.
 @(private)
-nearest_tri :: proc(m: ^Path_Mesh, p: [3]f32) -> (best: Tri, ok: bool) {
-	best_d := max(f32)
-	for &nm, mi in m.meshes {
-		for tri, ti in nm.tris {
-			a, b, c := nm.verts[tri.verts[0]], nm.verts[tri.verts[1]], nm.verts[tri.verts[2]]
-			s := area2(a, b, c)
-			inside := s != 0 && area2(a, b, p) * s >= 0 && area2(b, c, p) * s >= 0 && area2(c, a, p) * s >= 0
-			mid := (a + b + c) / 3
-			d := abs(p.z - mid.z) if inside else 1e6 + linalg.distance(p, mid) // under p, only height separates floors
-			if d < best_d {best, best_d, ok = {i32(mi), i32(ti)}, d, true}
+tri_corners :: proc(m: ^Path_Mesh, t: Tri) -> (a, b, c: [3]f32) {
+	nm := &m.meshes[t.x]
+	return corners(nm, nm.tris[t.y])
+}
+
+// in_tile is a triangle's place in its tile's per-triangle slices, if the mesh has tiles.
+@(private)
+in_tile :: proc(m: ^Path_Mesh, t: Tri) -> (tile: ^Nav_Tile, i: int, ok: bool) {
+	if len(m.mesh_tile) == 0 {return}
+	r := m.mesh_tile[t.x]
+	return r.tile, r.first_tri + int(t.y), true
+}
+
+@(private)
+center :: proc(m: ^Path_Mesh, t: Tri) -> [3]f32 {
+	if tile, i, ok := in_tile(m, t); ok {return tile.centers[i]}
+	a, b, c := tri_corners(m, t)
+	return (a + b + c) / 3
+}
+
+@(private)
+area :: proc(m: ^Path_Mesh, t: Tri) -> f32 {
+	if tile, i, ok := in_tile(m, t); ok {return tile.areas[i]}
+	return area2(tri_corners(m, t))
+}
+
+@(private)
+blocked :: proc(m: ^Path_Mesh, t: Tri) -> bool {
+	tile, i, ok := in_tile(m, t)
+	return ok && tile.blocked[i]
+}
+
+OFF_TRI :: f32(1e6) // ranks every triangle beside p after every one under it
+
+// Nearest is the best triangle of a nearest_tri search so far.
+@(private = "file")
+Nearest :: struct {
+	tri: Tri,
+	d:   f32,
+}
+
+// nearest_tri is the open triangle under p, or failing that the one whose centre is nearest.
+nearest_tri :: proc(m: ^Path_Mesh, p: [3]f32) -> (tri: Tri, ok: bool) {
+	best := Nearest{d = max(f32)}
+	if len(m.mesh_tile) == 0 {
+		for nm, mi in m.meshes {
+			for ti in 0 ..< len(nm.tris) {consider(m, {i32(mi), i32(ti)}, p, &best)}
 		}
 	}
-	return
+	for r, mi in m.mesh_tile {
+		if r.mesh == 0 {nearest_in_tile(m, r.tile, i32(mi), p, &best)}
+	}
+	return best.tri, best.d < max(f32)
+}
+
+@(private = "file")
+consider :: proc(m: ^Path_Mesh, t: Tri, p: [3]f32, best: ^Nearest) {
+	if blocked(m, t) {return}
+	a, b, c := tri_corners(m, t)
+	s, mid := area(m, t), center(m, t)
+	inside := s != 0 && area2(a, b, p) * s >= 0 && area2(b, c, p) * s >= 0 && area2(c, a, p) * s >= 0
+	d := abs(p.z - mid.z) if inside else OFF_TRI + linalg.distance(p, mid) // under p, only height separates floors
+	first := t.x < best.tri.x || t.x == best.tri.x && t.y < best.tri.y // a tie goes to the first, whatever the scan order
+	if d < best.d || d == best.d && first {best^ = {t, d}}
+}
+
+// nearest_in_tile searches the bucket under p, then the rings around it until none can hold a nearer centre.
+@(private = "file")
+nearest_in_tile :: proc(m: ^Path_Mesh, t: ^Nav_Tile, first_mesh: i32, p: [3]f32, best: ^Nearest) {
+	if len(t.centers) == 0 {return}
+	if gap := bounds_gap(t, p.xy) - GRID_PAD; gap > 0 && OFF_TRI + gap > best.d {return}
+	at := bucket_at(t, p.xy)
+	for k := i32(0); ; k += 1 {
+		for y in max(at.y - k, 0) ..= min(at.y + k, t.grid_h - 1) {
+			step := 1 if abs(y - at.y) == k else 2 * k // whole rows at the ring's top and bottom, else its two sides
+			for x := at.x - k; x <= at.x + k; x += step {
+				if x < 0 || x >= t.grid_w {continue}
+				for e in bucket(t, x, y) {consider(m, {first_mesh + e.x, e.y}, p, best)}
+			}
+		}
+		if OFF_TRI + ring_gap(t, p.xy, at, k) - GRID_PAD > best.d {return}
+	}
 }
 
 // Route_Step is one cell of a coarse route: the actor crosses `cell` and leaves it at `exit`,
@@ -443,14 +487,40 @@ navmesh_near :: proc(db: ^gamedb.DB, cell: Form_ID, p: [3]f32) -> (best: Form_ID
 	return m.meshes[t.x].form, true
 }
 
-// dry_points_near are the centres of the dry triangles within radius of p, nearest first.
+// dry_tris_near are the open dry triangles whose centre lies within radius of p across XY.
+@(private = "file")
+dry_tris_near :: proc(m: ^Path_Mesh, p: [3]f32, radius: f32) -> []Tri {
+	keep :: proc(m: ^Path_Mesh, t: Tri, p: [3]f32, radius: f32, out: ^[dynamic]Tri) {
+		if m.meshes[t.x].tris[t.y].flags & esm.NAV_TRI_WATER != 0 || blocked(m, t) {return}
+		if linalg.distance(center(m, t).xy, p.xy) <= radius {append(out, t)}
+	}
+	out := make([dynamic]Tri, context.temp_allocator)
+	if len(m.mesh_tile) == 0 {
+		for nm, mi in m.meshes {
+			for ti in 0 ..< len(nm.tris) {keep(m, {i32(mi), i32(ti)}, p, radius, &out)}
+		}
+	}
+	lo, hi := p.xy - radius - GRID_PAD, p.xy + radius + GRID_PAD
+	for r, mi in m.mesh_tile {
+		if r.mesh != 0 || !overlaps(r.tile.lo, r.tile.hi, lo, hi) {continue}
+		first, last := bucket_at(r.tile, lo), bucket_at(r.tile, hi)
+		for y in first.y ..= last.y {
+			for x in first.x ..= last.x {
+				for e in bucket(r.tile, x, y) {
+					t := Tri{i32(mi) + e.x, e.y}
+					if bucket_at(r.tile, center(m, t).xy) == {x, y} {keep(m, t, p, radius, &out)} // once, in its centre's bucket
+				}
+			}
+		}
+	}
+	return out[:]
+}
+
+// dry_points_near are the centres of the open dry triangles within radius of p, nearest first.
 dry_points_near :: proc(m: ^Path_Mesh, p: [3]f32, radius: f32, allocator := context.temp_allocator) -> [][3]f32 {
 	out := make([dynamic][3]f32, allocator)
-	for &nm, mi in m.meshes {
-		for tri, ti in nm.tris {
-			c := center(m, {i32(mi), i32(ti)})
-			if tri.flags & esm.NAV_TRI_WATER == 0 && linalg.distance(c, p) <= radius {append(&out, c)}
-		}
+	for t in dry_tris_near(m, p, radius) {
+		if c := center(m, t); linalg.distance(c, p) <= radius {append(&out, c)}
 	}
 	origin := p
 	context.user_ptr = &origin
@@ -487,18 +557,14 @@ dry_point_in_cell :: proc(db: ^gamedb.DB, cell: Form_ID, p: [3]f32) -> (best: [3
 	return
 }
 
-// random_point_near is the centre of a random dry triangle whose centre lies within radius of p,
+// random_point_near is the centre of a random open dry triangle whose centre lies within radius of p,
 // picked by area, so open ground wins over the slivers behind stalls and furniture.
 random_point_near :: proc(m: ^Path_Mesh, p: [3]f32, radius: f32) -> (point: [3]f32, ok: bool) {
 	total := f32(0)
-	for &nm, mi in m.meshes {
-		for tri, ti in nm.tris {
-			c := center(m, {i32(mi), i32(ti)})
-			if tri.flags & esm.NAV_TRI_WATER != 0 || linalg.length(c.xy - p.xy) > radius {continue}
-			area := abs(area2(nm.verts[tri.verts[0]], nm.verts[tri.verts[1]], nm.verts[tri.verts[2]]))
-			total += area
-			if rand.float32() * total < area {point, ok = c, true} // weighted reservoir pick
-		}
+	for t in dry_tris_near(m, p, radius) {
+		weight := abs(area(m, t))
+		total += weight
+		if rand.float32() * total < weight {point, ok = center(m, t), true} // weighted reservoir pick
 	}
 	return
 }
