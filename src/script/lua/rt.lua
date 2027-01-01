@@ -114,6 +114,7 @@ end
 
 local function parent_of(cls) return cls.__parent and rt.load(cls.__parent) end
 
+-- (hole lua-startup-bind :tags script :sev polish :needs transpiler-procedural) flatten inherited class tables and bind direct Odin C-functions once at startup so calls skip class-chain walks and dynamic native dispatch.
 -- lookup finds a function up the class chain, the current state's table before each level's
 -- default one. Cached per class and state; a miss caches false.
 local function lookup(cls, state, lname)

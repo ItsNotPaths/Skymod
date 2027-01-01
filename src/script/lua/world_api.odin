@@ -3,6 +3,7 @@ package script_lua
 // skymod.world: what a behavior sees and does to the world. Each verb calls worldstate directly, not the
 // native registry. A ref argument may be a script instance where the Papyrus layer is on (read_ref).
 // Vectors are { x =, y =, z = }.
+// (hole world-api-unify :tags (arch script) :sev gap :needs lua-1-based) move shared gameplay rules out of src/script/natives_*.odin, expose all ~364 implemented natives across every domain as direct procedural Odin world.* verbs without script.Value boxing, host the ~323 unimplemented manifest stubs in Lua, and retire script.Registry.
 
 import "core:c"
 import "core:strings"
