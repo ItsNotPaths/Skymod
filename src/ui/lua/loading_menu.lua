@@ -40,7 +40,7 @@ ui.screen(function()
     bar {
       anchor = "bottom",
       offset = { 0, -60 },
-      size = { bar_w, BAR_STYLES.stat.size[1] },
+      size = { bar_w, BAR_STYLES.stat.size[2] },
       value = p.frac or 0,
       fill = FILL,
     },

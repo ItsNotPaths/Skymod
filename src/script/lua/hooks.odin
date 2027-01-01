@@ -178,7 +178,7 @@ run_weapon_hit :: proc(data: rawptr, a: ^combat.Attack, ranged: bool, spells: ^[
 	run_hooks(vm, kind, forms, ctx) or_return
 	for p in parts {get_part(L, p.key, p.part)}
 	if lua.getfield(L, ctx, "spells") == i32(lua.TTABLE) {
-		for i in 0 ..< lua.Integer(lua.rawlen(L, -1)) {
+		for i in 1 ..= lua.Integer(lua.rawlen(L, -1)) {
 			lua.rawgeti(L, -1, i)
 			if f, ok := ref_form(L, -1); ok {append(spells, f)}
 			lua.pop(L, 1)
@@ -195,7 +195,7 @@ hook_apply :: proc "c" (L: ^lua.State) -> c.int {
 	spell := named_form(vm, 1)
 	if spell == 0 {return 0}
 	push_ref(L, spell)
-	lua.rawseti(L, upvalueindex(2), lua.Integer(lua.rawlen(L, upvalueindex(2))))
+	lua.rawseti(L, upvalueindex(2), lua.Integer(lua.rawlen(L, upvalueindex(2))) + 1)
 	return 0
 }
 

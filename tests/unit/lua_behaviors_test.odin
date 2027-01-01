@@ -108,7 +108,7 @@ LIFECYCLE :: `return {
 		log = log .. "start;"
 	end,
 	on_tick = function(fx, dt)
-		assert(dt == 1 and fx.handle == world.effects_on(target)[0])
+		assert(dt == 1 and fx.handle == world.effects_on(target)[1])
 		fx.state.ticks = fx.state.ticks + 1
 		log = log .. "tick" .. math.tointeger(fx.elapsed) .. ";"
 	end,
@@ -295,7 +295,7 @@ test_behaviors_order_independent :: proc(t: ^testing.T) {
 						fresh(fx.cost); change(fx.cost, 10)
 					end,
 					on_land = landing,
-					on_hit = function(fx) seen[#seen] = { m = fx.m.value, d = fx.d.value }; landing(fx) end,
+					on_hit = function(fx) seen[#seen + 1] = { m = fx.m.value, d = fx.d.value }; landing(fx) end,
 				}
 			end
 			world.hook("Half", { magiccost = function(c) c.cost.mult = 0.5 end })`)
@@ -409,7 +409,7 @@ test_behaviors_params :: proc(t: ^testing.T) {
 			assert(p.count == 7 and math.type(p.count) == "integer")
 			assert(p.scale == 2 and math.type(p.scale) == "float")
 			assert(type(p.effect) == "userdata" and rawequal(p.effect, world.ref("burn")))
-			assert(#p.bones == 2 and p.bones[0] == "head" and p.bones[1] == "hand")
+			assert(#p.bones == 2 and p.bones[1] == "head" and p.bones[2] == "hand")
 			local other = got[event .. " other"]
 			assert(other.label == "cold" and other.count == nil)
 			assert(next(got[event .. " bare"]) == nil)
@@ -615,9 +615,9 @@ test_behaviors_world_api :: proc(t: ^testing.T) {
 	run(t, &b, `a = world.start_effect("flame", other, actor, { magnitude = 5, duration = 10 })
 		c = world.start_effect(world.ref("chill"), other, nil, { lasts = true })
 		on = world.effects_on(other)
-		assert(#on == 2 and on[0] == a and on[1] == c)
+		assert(#on == 2 and on[1] == a and on[2] == c)
 		world.dispel(a)
-		assert(#world.effects_on(other) == 1 and world.effects_on(other)[0] == c)`)
+		assert(#world.effects_on(other) == 1 and world.effects_on(other)[1] == c)`)
 
 	run(t, &b, `for _, bad in ipairs({
 			function() world.av(actor, "Nothing") end,
@@ -702,7 +702,7 @@ test_behaviors_saved_state :: proc(t: ^testing.T) {
 		assert(seen.half == 0.5 and seen.on == true and seen.off == false and seen.landed)
 		assert(rawequal(seen.friend, ref(0x200000ABCD)), tostring(seen.friend))
 		assert(rawequal(seen.none, None))
-		assert(#seen.list == 3 and seen.list[0] == "a" and seen.list[1] == 2 and rawequal(seen.list[2], ref(0x200000ABCD)))
+		assert(#seen.list == 3 and seen.list[1] == "a" and seen.list[2] == 2 and rawequal(seen.list[3], ref(0x200000ABCD)))
 		assert(type(seen.empty) == "table" and #seen.empty == 0)
 		assert(seen.unsaved == nil, "a nested table is not saved")`)
 }

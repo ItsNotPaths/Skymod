@@ -62,7 +62,7 @@ saved_value :: proc(L: ^lua.State, idx: c.int) -> (v: worldstate.Script_Value, o
 		n += 1
 		lua.pop(L, 1)
 	}
-	if n != int(lua.rawlen(L, idx)) {return} // it has other keys than 0 .. n-1
+	if n != int(lua.rawlen(L, idx)) {return} // it has other keys than 1 .. n
 	return saved_array(L, idx, n), true
 }
 
@@ -82,7 +82,7 @@ can_save :: proc(L: ^lua.State, idx: c.int) -> bool {
 saved_array :: proc(L: ^lua.State, idx: c.int, n: int) -> worldstate.Script_Value {
 	arr := make([]worldstate.Script_Value, n)
 	for &e, i in arr {
-		lua.rawgeti(L, idx, lua.Integer(i))
+		lua.rawgeti(L, idx, lua.Integer(i + 1))
 		e = saved_scalar(L, -1)
 		lua.pop(L, 1)
 	}
@@ -130,7 +130,7 @@ restore_var :: proc(vm: ^VM, form: script.Form_ID, v: worldstate.Script_Var) {
 	if lua.pcall(L, 4, 0, 0) != 0 {log.errorf("lua: rt.restore_var: %s", to_string(L, -1))}
 }
 
-// push_saved_value pushes a saved value, an array as a 0-based table.
+// push_saved_value pushes a saved value, an array as a sequence.
 @(private)
 push_saved_value :: proc(L: ^lua.State, v: worldstate.Script_Value) {
 	switch x in v {

@@ -104,14 +104,20 @@ assert(rt.concat("n=", 2) == "n=2", "concat converts")
 assert(rt.idiv(-7, 2) == -3 and rt.imod(-7, 2) == -1, "Papyrus idiv/imod")
 assert(rt.idiv(1, 0) == 0, "divide by zero yields 0")
 
--- arrays: 0-based, typed defaults, never nil
+-- arrays: Papyrus positions are 0-based, the table is a Lua sequence; typed defaults, never nil
 local a = rt.array(3, "int")
-assert(rt.alen(a) == 3 and #a == 3 and a[0] == 0, "typed zeros")
+assert(rt.alen(a) == 3 and #a == 3 and a[1] == 0 and a[0] == nil, "typed zeros")
 rt.aset(a, 2, 5)
 assert(rt.aget(a, 2) == 5 and rt.afind(a, 5, 0) == 2 and rt.arfind(a, 0, -1) == 1, "set/get/find")
-assert(rt.aget(a, 3) == None, "out of range reads None")
+assert(a[3] == 5, "position 2 is Lua index 3")
+rt.aset(a, 0, 7)
+assert(rt.aget(a, 0) == 7 and rt.afind(a, 7) == 0 and rt.arfind(a, 7) == 0, "position 0 is the first element")
+assert(rt.afind(a, 7, 1) == -1 and rt.arfind(a, 5, 1) == -1, "a find starts at its 0-based start")
+assert(rt.aget(a, 3) == None and rt.aget(a, -1) == None, "out of range reads None")
+rt.aset(a, 3, 1)
+assert(#a == 3, "an out of range write is dropped")
 local objs = rt.array(2, "actor")
-assert(objs[0] == None and #objs == 2, "object slots hold None, not nil")
+assert(objs[1] == None and #objs == 2, "object slots hold None, not nil")
 
 -- hand-written classes (mydocs/script-api.md): short forms, typed fields, clocks, OnTick
 files.lever = [[
@@ -165,7 +171,7 @@ local saved = {}
 rt.save_vars(function(form, _, name, value, n)
   if name and form == ref(0x2000) then saved[name] = { value = value, n = n } end
 end)
-assert(saved.pos.n == 3 and saved.pos.value[0] == 9, "a vec3 saves as three floats")
+assert(saved.pos.n == 3 and saved.pos.value[1] == 9, "a vec3 saves as three floats")
 assert(saved.TickRate == nil and saved.fired.value == 1, "only changed fields are saved")
 rt.restore_var(ref(0x2000), "lever", "pos", { 4, 5, 6 })
 assert(lever:GetPos().x == 4 and lever.pos.z == 6, "a saved vec3 comes back as a vec3")

@@ -107,7 +107,7 @@ local C = rt.class("Watch", nil)
 __log = {}
 for _, e in ipairs({ "OnCellAttach", "OnLoad", "OnCellLoad", "OnUnload", "OnCellDetach", "OnAttachedToCell", "OnDetachedFromCell" }) do
   C.__fn[string.lower(e)] = function(self)
-    __log[#__log] = (self.form === ref(0x201) and "a:" or "b:") .. e
+    __log[#__log + 1] = (self.form === ref(0x201) and "a:" or "b:") .. e
   end
 end
 return C
@@ -138,12 +138,12 @@ GLOW_LUA :: `local rt = require('skymod.rt')
 local C = rt.class("Glow", nil)
 __fx = {}
 C.__fn["oneffectstart"] = function(self, target, caster)
-  __fx[#__fx] = "start:" .. tostring(target === self:GetTargetActor())
+  __fx[#__fx + 1] = "start:" .. tostring(target === self:GetTargetActor())
 end
-C.__fn["oneffectfinish"] = function(self) __fx[#__fx] = "finish"; self.vars["::state"] = "fading" end
-C.__fn["onmagiceffectapply"] = function(self, caster, effect) __fx[#__fx] = "apply" end
+C.__fn["oneffectfinish"] = function(self) __fx[#__fx + 1] = "finish"; self.vars["::state"] = "fading" end
+C.__fn["onmagiceffectapply"] = function(self, caster, effect) __fx[#__fx + 1] = "apply" end
 C.__states["fading"] = {}
-C.__states["fading"]["ontick"] = function(self) __fx[#__fx] = "tick"; self.vars["::state"] = "" end
+C.__states["fading"]["ontick"] = function(self) __fx[#__fx + 1] = "tick"; self.vars["::state"] = "" end
 return C
 `
 
@@ -1436,7 +1436,7 @@ test_zone_level_hooks :: proc(t: ^testing.T) {
 	testing.expect_value(t, worldstate.zone_level(&f.ws, &f.db, ZONE), 8) // min 5, plus the formula's 3
 	slua.tick_zone_levels(&f.vm, &f.ws)
 	slua.drain(&f.vm)
-	testing.expect(t, slua.do_string(&f.vm, `assert(__zone[0] === ref(0x901) and __zone[1] == 8)`), "OnZoneLevelSet heard")
+	testing.expect(t, slua.do_string(&f.vm, `assert(__zone[1] === ref(0x901) and __zone[2] == 8)`), "OnZoneLevelSet heard")
 }
 
 // GetVMQuestVariable reads a quest script member through the VM's condition hook.
@@ -1663,7 +1663,7 @@ test_script_factions :: proc(t: ^testing.T) {
 	check :: proc(t: ^testing.T, ws: ^worldstate.World_State, db: ^gamedb.DB, red, blue: gamedb.Form_ID) {
 		rf, ok := worldstate.faction(ws, db, red)
 		testing.expect(t, ok && rf.flags == esm.FACT_TRACK_CRIME && rf.crime.assault == 40 && rf.crime.murder == 1000 && rf.crime.arrest, "crime data")
-		testing.expect(t, len(rf.ranks) == 2 && rf.ranks[1].male_title == "Boss", "ranks")
+		testing.expect(t, len(rf.ranks) == 2 && rf.ranks[0].index == 0 && rf.ranks[1].index == 1 && rf.ranks[1].male_title == "Boss", "ranks count from 0")
 		r, _ := worldstate.relation(ws, db, blue, red)
 		testing.expect(t, r.combat == .Enemy && r.modifier == -20, "blue hates red")
 		back, _ := worldstate.relation(ws, db, red, blue)

@@ -146,7 +146,7 @@ engine_message_box :: proc "c" (L: ^lua.State) -> c.int {
 	lua.createtable(L, c.int(len(box.buttons)), 0)
 	for b, i in box.buttons {
 		lua.pushstring(L, strings.clone_to_cstring(b, context.temp_allocator))
-		lua.seti(L, -2, lua.Integer(i))
+		lua.seti(L, -2, lua.Integer(i + 1))
 	}
 	lua.setfield(L, -2, "buttons")
 	return 1
@@ -235,7 +235,7 @@ engine_hud :: proc "c" (L: ^lua.State) -> c.int {
 		lua.createtable(L, 0, 2)
 		set_str_field(L, "text", text(s, n.text))
 		lua.pushnumber(L, lua.Number(n.age));lua.setfield(L, -2, "age")
-		lua.seti(L, -2, lua.Integer(i))
+		lua.seti(L, -2, lua.Integer(i + 1))
 	}
 	lua.setfield(L, -2, "notes")
 	return 1
@@ -285,7 +285,7 @@ engine_credits :: proc "c" (L: ^lua.State) -> c.int {
 	lua.createtable(L, c.int(len(host.credits)), 0)
 	for ln, i in host.credits {
 		lua.pushstring(L, strings.clone_to_cstring(ln, context.temp_allocator))
-		lua.seti(L, -2, lua.Integer(i))
+		lua.seti(L, -2, lua.Integer(i + 1))
 	}
 	return 1
 }
@@ -334,7 +334,7 @@ engine_list_saves :: proc "c" (L: ^lua.State) -> c.int {
 	lua.createtable(L, c.int(len(saves)), 0)
 	for s, i in saves {
 		push_save_entry(L, s)
-		lua.seti(L, -2, lua.Integer(i))
+		lua.seti(L, -2, lua.Integer(i + 1))
 	}
 	return 1
 }

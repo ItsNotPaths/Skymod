@@ -24,11 +24,11 @@ BAR_STYLES = {
 
 function bar(t)
   local st = BAR_STYLES[t.style or "stat"]
-  local w = (t.size and t.size[0]) or st.size[0]
-  local h = (t.size and t.size[1]) or st.size[1]
-  local k = h / st.size[1] -- the chrome's ends and the fill inset scale with the height
-  local l, top, r, bottom = st.inset[0] * k, st.inset[1] * k, st.inset[2] * k, st.inset[3] * k
-  local cap = st.cap / st.size[0]
+  local w = (t.size and t.size[1]) or st.size[1]
+  local h = (t.size and t.size[2]) or st.size[2]
+  local k = h / st.size[2] -- the chrome's ends and the fill inset scale with the height
+  local l, top, r, bottom = st.inset[1] * k, st.inset[2] * k, st.inset[3] * k, st.inset[4] * k
+  local cap = st.cap / st.size[1]
   return {
     _kind = "container",
     anchor = t.anchor,

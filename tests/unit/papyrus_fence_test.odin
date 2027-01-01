@@ -76,7 +76,7 @@ test_fence_no_papyrus_installed :: proc(t: ^testing.T) {
 		for _, name in ipairs({ "native_call", "Debug", "Game", "Utility", "ObjectReference", "Actor", "Form", "None" }) do
 			assert(_G[name] == nil, name)
 		end
-		for name in pairs(_G) do assert(name:sub(0, 1) ~= "__", name .. " is one of rt.lua's") end`)
+		for name in pairs(_G) do assert(name:sub(1, 2) ~= "__", name .. " is one of rt.lua's") end`)
 }
 
 @(test)
@@ -110,7 +110,7 @@ test_fence_behaviors :: proc(t: ^testing.T) {
 			e.m.mult = 2
 		end })
 		h = world.start_effect("burn", target, caster, { magnitude = 10, duration = 9 })
-		assert(h and world.effects_on(target)[0] == h)`)
+		assert(h and world.effects_on(target)[1] == h)`)
 	for _ in 0 ..< 4 {slua.tick_effects(&b.vm, &b.ws, 1)}
 	run(t, &b, `assert(log == "land;hit;start;finish1", log)
 		assert(world.av(target, "Health") == 75, world.av(target, "Health"))

@@ -16,8 +16,7 @@ package script_lua
 // Cross-platform by construction: nothing here is OS-specific. It links our own
 // static Lua build (vendor/lua, built by build/build-lua.sh from pinned source, patched
 // there) through a copy of Odin's lua.odin binding.
-// (hole lua-1-based :tags (arch script) :sev gap) drop build/lua-01-zero-index.patch and return to 1-based Lua across Odin C-API index calls, rt.lua (keeping Papyrus arrays 0-based inside rt.aget/aset/afind/arfind), src/ui/lua, ~20 .patch.lua files, and unit tests.
-// (hole lua-vendorable-patches :tags (arch script) :sev gap :needs lua-1-based) rebase +=/-=/*=//=/%=/..=, !/!=/&&/||, and cross-type __eq/===/!==/~== onto pristine Lua 5.4 as standalone vendorable patches, and split SkyMod's 12-line ASCII case-fold == into its own isolated patch.
+// (hole lua-vendorable-patches :tags (arch script) :sev gap) rebase +=/-=/*=//=/%=/..=, !/!=/&&/||, and cross-type __eq/===/!==/~== onto pristine Lua 5.4 as standalone vendorable patches, and split SkyMod's 12-line ASCII case-fold == into its own isolated patch.
 
 import "base:runtime"
 import "core:c"

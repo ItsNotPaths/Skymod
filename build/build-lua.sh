@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the vendored Lua source into vendor/lua/linux/liblua54.a, the path the copied
 # lua.odin binding foreign-imports. Every build/lua-*.patch is applied to the source first,
-# in name order. Rebuilds whenever a patch or this script is newer than the lib.
+# in name order. Rebuilds when the stamp beside the lib, a hash of this script and the patches
+# by name, differs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,12 +11,8 @@ LIB="$DEST/linux/liblua54.a"
 
 [ -f "$DEST/src/lua.h" ] || { echo "error: vendor/lua missing — run ./download-deps.sh first" >&2; exit 1; }
 
-stale=0
-[ -f "$LIB" ] || stale=1
-for f in "$0" "$ROOT"/build/lua-*.patch; do
-    [ -f "$f" ] && [ "$f" -nt "$LIB" ] && stale=1
-done
-if [ "$stale" = 0 ]; then
+stamp="$(cd "$ROOT/build" && find . -maxdepth 1 \( -name build-lua.sh -o -name 'lua-*.patch' \) -print0 | sort -z | xargs -0 sha256sum)"
+if [ -f "$LIB" ] && [ "$stamp" = "$(cat "$LIB.stamp" 2>/dev/null)" ]; then
     echo "  already present: vendor/lua/linux/liblua54.a"
     exit 0
 fi
@@ -39,4 +36,5 @@ ls ./*.c | grep -vE '/luac?\.c$' |
 mkdir -p "$DEST/linux"
 rm -f "$LIB"
 ar rcs "$LIB" ./*.o
+echo "$stamp" >"$LIB.stamp"
 echo "  done: vendor/lua/linux/liblua54.a"

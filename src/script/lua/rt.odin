@@ -188,7 +188,7 @@ rt_faction :: proc "c" (L: ^lua.State) -> c.int {
 	if lua.getfield(L, 2, "ranks") == i32(lua.TTABLE) {
 		lua.pushnil(L)
 		for lua.next(L, -2) != 0 {
-			append(&ranks, gamedb.Faction_Rank{index = u32(lua.tointeger(L, -2)), male_title = to_string(L, -1, context.allocator)})
+			append(&ranks, gamedb.Faction_Rank{index = u32(lua.tointeger(L, -2) - 1), male_title = to_string(L, -1, context.allocator)})
 			lua.pop(L, 1)
 		}
 	}
@@ -395,7 +395,7 @@ rt_zone :: proc "c" (L: ^lua.State) -> c.int {
 		z.shape = {half = r, kind = .Sphere}
 	} else if lua.getfield(L, -1, "box") == i32(lua.TTABLE) {
 		for i in 0 ..< 3 {
-			lua.geti(L, -1, lua.Integer(i))
+			lua.geti(L, -1, lua.Integer(i + 1))
 			z.shape.half[i] = f32(lua.tonumber(L, -1)) / 2
 			lua.pop(L, 1)
 		}

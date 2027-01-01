@@ -1,5 +1,6 @@
 -- skymod.rt: the runtime every converted Papyrus script requires. The contract it serves is the
--- `rt` table in mydocs/papyrus-transpiler.md. Positions are 0-based: the engine's Lua is patched.
+-- `rt` table in mydocs/papyrus-transpiler.md. A Papyrus array is a Lua sequence (1 .. n); the rt.a*
+-- functions take and return Papyrus's 0-based positions.
 --
 -- Receivers are one of three things: a ref (engine userdata wrapping a form), a script instance
 -- (a table per form and attached script), or None (the engine sentinel; nil counts as None).
@@ -190,9 +191,9 @@ local function is_stage(v) return getmetatable(v) == Stage end
 function rt.sequence(...)
   local names = { ... }
   local seq, list = {}, {}
-  for i = 0, #names - 1 do
-    list[i] = setmetatable({ name = names[i], pos = i, seq = seq, list = list, first = names[0] }, Stage)
-    seq[names[i]] = list[i]
+  for i, name in ipairs(names) do
+    list[i] = setmetatable({ name = name, pos = i, seq = seq, list = list, first = names[1] }, Stage)
+    seq[name] = list[i]
   end
   return seq
 end
@@ -350,7 +351,7 @@ local function place(g, inst)
   g.n = g.n + 1
   local list = g.slots[slot] or {}
   g.slots[slot] = list
-  list[#list] = inst
+  list[#list + 1] = inst
 end
 
 local function schedule(inst, rate)
@@ -359,9 +360,9 @@ local function schedule(inst, rate)
   if not g then
     g = { n = 0, slots = {}, waiting = {} }
     groups[rate] = g
-    rates[#rates] = rate
+    rates[#rates + 1] = rate
   end
-  if g.every then place(g, inst) else g.waiting[#g.waiting] = inst end
+  if g.every then place(g, inst) else g.waiting[#g.waiting + 1] = inst end
 end
 
 -- snapshot copies a member's start value; an array is copied so writes into it show as changes.
@@ -394,7 +395,7 @@ end
 local function clock_fields(specs)
   local list = {}
   for k, s in pairs(specs) do
-    if clock_kinds[low(s.type)] then list[#list] = { name = k, kind = low(s.type) } end
+    if clock_kinds[low(s.type)] then list[#list + 1] = { name = k, kind = low(s.type) } end
   end
   return list
 end
@@ -410,17 +411,17 @@ function rt.instance(form, script, props)
   local chain = {}
   local c = cls
   while c do
-    chain[#chain] = c
+    chain[#chain + 1] = c
     c = parent_of(c)
   end
   local specs = {}
-  for i = #chain - 1, 0, -1 do
+  for i = #chain, 1, -1 do
     for k, v in pairs(chain[i].__vars) do specs[k] = spec_of(k, v) end
   end
   local vars = {}
   for k, s in pairs(specs) do vars[k] = type_default(s.type, s.default) end
   vars["::state"] = "" -- the empty state, as GetState() reports it before any GotoState
-  for i = 0, #chain - 1 do -- the nearest auto state; OnBeginState does not run for it (CK)
+  for i = 1, #chain do -- the nearest auto state; OnBeginState does not run for it (CK)
     if chain[i].__autostate then
       vars["::state"] = chain[i].__autostate
       break
@@ -436,7 +437,7 @@ function rt.instance(form, script, props)
   end
   for name, value in pairs(props or {}) do
     if type(value) == "table" and getmetatable(value) == nil then rt.as_array(value) end
-    for i = 0, #chain - 1 do
+    for i = 1, #chain do
       local backer = chain[i].__autoprop[name]
       if backer then
         vars[backer] = value
@@ -453,7 +454,7 @@ function rt.instance(form, script, props)
   per[low(script)] = inst
   local list = ordered[form] or {}
   ordered[form] = list
-  list[#list] = inst
+  list[#list + 1] = inst
   clocked(vars, cls.__clocks)
   if cls.__ticks then schedule(inst, vars.TickRate) end
   return inst
@@ -462,10 +463,9 @@ end
 function rt.instances_of(form) return instances[form] end
 
 local function drop(list, inst)
-  for j = 0, #list - 1 do
+  for j = 1, #list do
     if rawequal(list[j], inst) then
-      for k = j, #list - 2 do list[k] = list[k + 1] end
-      list[#list - 1] = nil
+      table.remove(list, j)
       return true
     end
   end
@@ -505,7 +505,7 @@ end
 local Array = { __name = "array" }
 local function is_array(v) return getmetatable(v) == Array end
 
--- rt.as_array marks a 0-based table (a plugin's array property) as a Papyrus array.
+-- rt.as_array marks a sequence (a plugin's array property) as a Papyrus array.
 function rt.as_array(t) return setmetatable(t, Array) end
 
 local function to_int(v)
@@ -555,7 +555,7 @@ to_string = function(v)
   end
   if is_array(v) then
     local parts = {}
-    for i = 0, #v - 1 do parts[i] = to_string(v[i]) end
+    for i = 1, #v do parts[i] = to_string(v[i]) end
     return "[" .. table.concat(parts, ", ") .. "]"
   end
   return tostring(v)
@@ -608,7 +608,7 @@ end
 function rt.array(n, elem)
   local d = type_default(elem)
   local a = setmetatable({}, Array)
-  for i = 0, n - 1 do a[i] = d end
+  for i = 1, n do a[i] = d end
   return a
 end
 
@@ -627,19 +627,19 @@ end
 
 function rt.aget(a, i)
   if not in_range(a, i) then return None end
-  return a[i]
+  return a[i + 1]
 end
 
 function rt.aset(a, i, v)
   if not in_range(a, i) then return end
   if v == nil then v = None end
-  a[i] = v
+  a[i + 1] = v
 end
 
 function rt.afind(a, v, start)
   if is_none(a) then return -1 end
   for i = start or 0, #a - 1 do
-    if a[i] == v then return i end
+    if a[i + 1] == v then return i end
   end
   return -1
 end
@@ -649,7 +649,7 @@ function rt.arfind(a, v, start)
   start = start or -1
   if start < 0 then start = #a + start end
   for i = start, 0, -1 do
-    if a[i] == v then return i end
+    if a[i + 1] == v then return i end
   end
   return -1
 end
@@ -662,8 +662,8 @@ local function args_out(...)
   for i = 1, n do
     if is_instance((select(i, ...))) then
       local t = table.pack(...)
-      for j = 0, n - 1 do t[j] = form_of(t[j]) end
-      return table.unpack(t, 0, n - 1)
+      for j = 1, n do t[j] = form_of(t[j]) end
+      return table.unpack(t, 1, n)
     end
   end
   return ...
@@ -688,24 +688,24 @@ local function with_defaults(list, ...)
   local named = n == 1 and type(first) == "table" and getmetatable(first) == nil
   if not named and n >= #list then return ... end
   local out = {}
-  for i = 0, #list - 1 do
+  for i = 1, #list do
     local p = list[i]
     local v
-    if named then v = first[p[0]] elseif i < n then v = (select(i + 1, ...)) end
+    if named then v = first[p[1]] elseif i <= n then v = (select(i, ...)) end
     if rawequal(v, nil) then -- a None passed on purpose is an argument (None == nil in Papyrus equality)
-      if #p < 2 then error("missing argument '" .. p[0] .. "'", 3) end
-      v = p[1]
+      if #p < 2 then error("missing argument '" .. p[1] .. "'", 3) end
+      v = p[2]
     end
     out[i] = v
   end
   if named then
     for k in pairs(first) do
       local known = false
-      for i = 0, #list - 1 do known = known or list[i][0] == k end
+      for i = 1, #list do known = known or list[i][1] == k end
       if not known then error("no parameter '" .. tostring(k) .. "'", 3) end
     end
   end
-  return table.unpack(out, 0, #list - 1)
+  return table.unpack(out, 1, #list)
 end
 
 -- rt.params declares a script function's parameters, for hand-written scripts:
@@ -1004,7 +1004,7 @@ local queue = {}
 
 function rt.send(form, name, ...)
   if not instances[form] then return false end
-  queue[#queue] = { form = form, name = name, args = table.pack(...) }
+  queue[#queue + 1] = { form = form, name = name, args = table.pack(...) }
   return true
 end
 
@@ -1037,7 +1037,7 @@ function rt.drain()
   queue = {}
   for _, e in ipairs(q) do
     for _, inst in ipairs(ordered[e.form] or {}) do
-      rt.event(inst, e.name, table.unpack(e.args, 0, e.args.n - 1))
+      rt.event(inst, e.name, table.unpack(e.args, 1, e.args.n))
     end
   end
   return #q
@@ -1053,17 +1053,17 @@ end
 -- rt.tick calls OnTick on the instances due this tick, once per tick after the queue drains: group
 -- by group in the order they were made, each slot in the order its instances were made.
 function rt.tick(dt)
-  for i = 0, #rates - 1 do
+  for i = 1, #rates do
     local g = groups[rates[i]]
     if not g.every then
       g.every = math.max(1, math.floor(rates[i] / dt + 0.5))
-      for j = 0, #g.waiting - 1 do place(g, g.waiting[j]) end
+      for j = 1, #g.waiting do place(g, g.waiting[j]) end
       g.waiting = nil
     end
     local list = g.slots[ticks % g.every]
     if list then
-      local j = 0
-      while j < #list do
+      local j = 1
+      while j <= #list do
         local inst = list[j]
         rt.event(inst, "OnTick")
         if list[j] == inst then j = j + 1 end -- else its OnTick deleted its form and the rest moved down
@@ -1092,8 +1092,8 @@ function rt.attach(form, list, init)
     if rt.instance(form, s.name, s.props) then made = made + 1 end
   end
   if made > 0 and starting then
-    starting.forms[#starting.forms] = form
-    if init then starting.fresh[#starting.fresh] = form end
+    starting.forms[#starting.forms + 1] = form
+    if init then starting.fresh[#starting.fresh + 1] = form end
   elseif made > 0 and init then
     send_now(form, "OnInit")
   end
@@ -1112,9 +1112,9 @@ function rt.start_end()
   local s = starting
   starting = nil
   game_loading = true
-  for i = 0, #s.forms - 1 do send_now(s.forms[i], "OnGameLoaded") end
+  for i = 1, #s.forms do send_now(s.forms[i], "OnGameLoaded") end
   game_loading = false
-  for i = 0, #s.fresh - 1 do send_now(s.fresh[i], "OnInit") end
+  for i = 1, #s.fresh do send_now(s.fresh[i], "OnInit") end
 end
 
 -- rt.actor_value(name, {default = v, kind = "static" | "latched" | "pool" | "timer" | "stopwatch" |
@@ -1189,7 +1189,7 @@ end
 --   crime = {murder =, assault =, trespass =, pickpocket =, steal_multiplier =, escape =,
 --            werewolf =, arrest = bool, attack_on_detect = bool}
 --   jail, follower_wait, stolen_chest, player_chest, crime_group, jail_outfit = forms
---   ranks = {"Novice", "Master"}  -- rank 0 first (Lua here is 0-based)
+--   ranks = {"Novice", "Master"}  -- rank 0 first
 --   relations = {{faction =, reaction = "enemy" | "ally" | "friend" | "neutral", modifier =,
 --                 mutual = true}}  -- mutual (the default) sets the other faction's side too
 local FACTION_FORMS = { jail = true, follower_wait = true, stolen_chest = true, player_chest = true, crime_group = true, jail_outfit = true }
@@ -1275,7 +1275,7 @@ end
 
 -- rt.save_vars calls emit(form) for every form with scripts, then emit(form, script, member,
 -- value, length) for each member that differs from its start value. An array arrives as a
--- 0-based table of forms and scalars with its length, a vec3 as three floats, a stage as its name.
+-- sequence of forms and scalars with its length, a vec3 as three floats, a stage as its name.
 function rt.save_vars(emit)
   for form, per in pairs(instances) do
     emit(form)
@@ -1284,7 +1284,7 @@ function rt.save_vars(emit)
         if not same(v, inst.base[name]) then
           if is_array(v) then
             local out = {}
-            for i = 0, #v - 1 do out[i] = form_of(v[i]) end
+            for i = 1, #v do out[i] = form_of(v[i]) end
             emit(form, script, name, out, #v)
           elseif is_vec3(v) then
             emit(form, script, name, { v.x, v.y, v.z }, 3)
@@ -1316,7 +1316,7 @@ function rt.restore_var(form, script, name, value)
   if not inst then return end
   local base = inst.base[name]
   if type(value) == "table" then
-    value = is_vec3(base) and rt.vec3(value[0], value[1], value[2]) or rt.as_array(value)
+    value = is_vec3(base) and rt.vec3(value[1], value[2], value[3]) or rt.as_array(value)
   elseif is_stage(base) then
     local st = base.seq[value]
     if not st then

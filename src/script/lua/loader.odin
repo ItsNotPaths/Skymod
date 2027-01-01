@@ -78,7 +78,7 @@ free_index :: proc(index: ^map[string][dynamic]Script_Layer) {
 	index^ = nil
 }
 
-// __script_layers(lname) -> { [0] = {path = ..., patch = bool}, ... }, lowest priority first.
+// __script_layers(lname) -> { {path = ..., patch = bool}, ... }, lowest priority first.
 @(private)
 rt_script_layers :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
@@ -91,7 +91,7 @@ rt_script_layers :: proc "c" (L: ^lua.State) -> c.int {
 		lua.setfield(L, -2, "path")
 		lua.pushboolean(L, b32(l.patch))
 		lua.setfield(L, -2, "patch")
-		lua.rawseti(L, -2, lua.Integer(i))
+		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}
 	return 1
 }

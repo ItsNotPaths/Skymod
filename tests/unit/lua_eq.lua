@@ -16,7 +16,7 @@ local function no() return setmetatable({}, eqmt(false)) end
 local function syntax_err(src, near)
   local f, msg = load(src)
   if f ~= nil then return false end
-  return near == nil or string.find(msg, near, 0, true) ~= nil
+  return near == nil or string.find(msg, near, 1, true) ~= nil
 end
 
 -- string folding
@@ -46,7 +46,7 @@ end
 do
   local t = yes()
   local others = {0, 1, 1.5, "abc", true, false, {}, io.stdout}
-  for i = 0, #others - 1 do
+  for i = 1, #others do
     local v = others[i]
     calls = 0
     assert(t == v, "tbl == " .. tostring(v))
@@ -148,10 +148,10 @@ do
     local other = {}
     return t == other, t == nil, t == 1, t == 1.5, t ~= "x", t == "no", nil == t
   end)
-  for _ = 0, 6 do assert(co() == "in eq", "yield") end
+  for _ = 1, 7 do assert(co() == "in eq", "yield") end
   local r = table.pack(co())
   assert(r.n == 7, "yield results count")
-  assert(r[0] and r[1] and r[2] and r[3] and not r[4] and not r[5] and r[6], "yield results")
+  assert(r[1] and r[2] and r[3] and r[4] and not r[5] and not r[6] and r[7], "yield results")
 end
 
 -- '__eq' is named in debug info for every form

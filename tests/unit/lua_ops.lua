@@ -3,7 +3,7 @@
 local function syntax_err(src, near)
   local f, msg = load(src)
   if f ~= nil then return false end
-  return near == nil or string.find(msg, near, 0, true) ~= nil
+  return near == nil or string.find(msg, near, 1, true) ~= nil
 end
 
 -- every operator on a local
@@ -83,10 +83,10 @@ do
   assert(reads === 2 and writes === 2 and store.v === "2!", "one read, one write")
 
   local order = {}
-  local function mark(tag, v) order[#order] = tag; return v end
+  local function mark(tag, v) order[#order + 1] = tag; return v end
   local u = {[0] = 1}
   mark("t", u)[mark("k", 0)] += mark("e", 5)
-  assert(#order === 3 and order[0] === "t" and order[1] === "k" and order[2] === "e",
+  assert(#order === 3 and order[1] === "t" and order[2] === "k" and order[3] === "e",
          "target before right side")
   assert(u[0] === 6, "ordered result")
 end
@@ -115,7 +115,7 @@ do
   local seen = {}
   local mt = {}
   for _, ev in ipairs{"add", "sub", "mul", "div", "mod", "concat"} do
-    mt["__" .. ev] = function(a, b) seen[#seen] = ev; return a end
+    mt["__" .. ev] = function(a, b) seen[#seen + 1] = ev; return a end
   end
   local o = setmetatable({}, mt)
   local r = o
@@ -123,18 +123,18 @@ do
   assert(rawequal(r, o), "metamethod result assigned")
   assert(#seen === 6, "all six metamethods")
   local want = {"add", "sub", "mul", "div", "mod", "concat"}
-  for i = 0, #want - 1 do assert(seen[i] === want[i], "metamethod " .. want[i]) end
+  for i = 1, #want do assert(seen[i] === want[i], "metamethod " .. want[i]) end
 
   local sides
   local cat = setmetatable({}, {__concat = function(a, b) sides = {a, b}; return "c" end})
   local s = "pre"
   s ..= cat
-  assert(s === "c" and sides[0] === "pre" and rawequal(sides[1], cat), "__concat operands in order")
+  assert(s === "c" and sides[1] === "pre" and rawequal(sides[2], cat), "__concat operands in order")
 
   local ok, msg = pcall(function() local n = nil; n += 1 end)
-  assert(not ok and string.find(msg, "local 'n'", 0, true), "error names the local")
+  assert(not ok and string.find(msg, "local 'n'", 1, true), "error names the local")
   ok, msg = pcall(function() local t = {}; t.f += 1 end)
-  assert(not ok and string.find(msg, "field 'f'", 0, true), "error names the field")
+  assert(not ok and string.find(msg, "field 'f'", 1, true), "error names the field")
 end
 
 -- syntax errors

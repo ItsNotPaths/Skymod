@@ -1,8 +1,8 @@
 -- ui/message_box.lua
 --
 -- The message box: a message's text and its buttons over the paused world. The engine hands over the
--- text and the button labels (engine.message_box()); the screen hands back the picked button index
--- with ui.exit. A message with no buttons gets one OK button, as in Skyrim.
+-- text and the button labels (engine.message_box()); the screen hands back the picked button's 0-based
+-- index (Message.Show's result) with ui.exit. A message with no buttons gets one OK button, as in Skyrim.
 
 local OK       = "Ok"
 local WIDTH    = 560
@@ -34,7 +34,7 @@ ui.screen(function()
     align = "center",
   }
   for i, label in ipairs(labels) do
-    buttons[#buttons] = button { label, action = pick_action(i), id = "pick_" .. i, scale = 0.3 }
+    buttons[#buttons + 1] = button { label, action = pick_action(i - 1), id = "pick_" .. (i - 1), scale = 0.3 }
   end
 
   return box {

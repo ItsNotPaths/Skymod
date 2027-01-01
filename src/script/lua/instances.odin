@@ -33,8 +33,8 @@ attach :: proc(vm: ^VM, form: script.Form_ID, scripts: []esm.Script_Attach, init
 		lua.setfield(L, -2, "name")
 		push_props(L, a.props)
 		lua.setfield(L, -2, "props")
-		lua.rawseti(L, -2, lua.Integer(n))
 		n += 1
+		lua.rawseti(L, -2, lua.Integer(n))
 	}
 	lua.pushboolean(L, b32(init))
 	if lua.pcall(L, 3, 1, 0) != 0 {
@@ -317,12 +317,12 @@ push_object :: proc(L: ^lua.State, o: esm.Prop_Object) {
 	push_ref(L, h)
 }
 
-// push_array pushes a 0-based table; rt.instance marks it as a Papyrus array.
+// push_array pushes a sequence; rt.instance marks it as a Papyrus array.
 @(private)
 push_array :: proc(L: ^lua.State, xs: []$T, push: proc(L: ^lua.State, x: T)) {
 	lua.createtable(L, c.int(len(xs)), 0)
 	for x, i in xs {
 		push(L, x)
-		lua.rawseti(L, -2, lua.Integer(i))
+		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}
 }

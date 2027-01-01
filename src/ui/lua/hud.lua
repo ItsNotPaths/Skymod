@@ -112,12 +112,12 @@ local function meter(root, style, fill_path, value, color, a)
   local box = moving and moving.Full
   if not box then return end
   local st = BAR_STYLES[style]
-  local window = st.size[1] - st.inset[1] - st.inset[3]
+  local window = st.size[2] - st.inset[2] - st.inset[4]
   local r = {
-    x = box.x - st.inset[0],
-    y = box.y + box.h / 2 - st.inset[1] - window / 2,
-    w = box.w + st.inset[0] + st.inset[2],
-    h = st.size[1],
+    x = box.x - st.inset[1],
+    y = box.y + box.h / 2 - st.inset[2] - window / 2,
+    w = box.w + st.inset[1] + st.inset[3],
+    h = st.size[2],
   }
   local from = "center"
   local e = moving.Empty
@@ -125,7 +125,7 @@ local function meter(root, style, fill_path, value, color, a)
     local d = (e.x + e.w / 2) - (box.x + box.w / 2)
     if d < -1 then from = "left" elseif d > 1 then from = "right" end
   end
-  root[#root] = bar(with(place(r), {
+  root[#root + 1] = bar(with(place(r), {
     style = style, value = value, from = from,
     fill = alpha(color, a), chrome_color = alpha("#ffffff", a),
   }))
@@ -139,7 +139,7 @@ local function meters(root, h)
     { "stamina", h.stamina, ROOT .. "Stamina.StaminaMeter_mc",          STAMINA },
   }
   for _, e in ipairs(list) do
-    local name, m, fill_path, color = e[0], e[1], e[2], e[3]
+    local name, m, fill_path, color = e[1], e[2], e[3], e[4]
     local a = visibility(name, frac(m) < 0.999 or (name == "health" and h.combat))
     if a > 0 then meter(root, "stat", fill_path, frac(m), color, a) end
   end
@@ -152,11 +152,11 @@ local function compass(root, heading)
   local frame, art = ART["interface/hud/compass.dds"], ART["interface/hud/compass_strip.dds"]
   local strip, mask = INST[c .. "DirectionRect"], INST[c .. "CompassMask_mc"]
   if not frame or not art or not strip or not strip.at or not mask then return end
-  root[#root] = image(with(place(frame), { source = "interface/hud/compass.dds" }))
+  root[#root + 1] = image(with(place(frame), { source = "interface/hud/compass.dds" }))
   local turn = strip.at.ThreeSixty.x - strip.at.Zero.x
   local x = art.x + turn * heading / 360 -- the strip art's left edge now (the art is drawn at "Zero")
   local m = mask.rect
-  root[#root] = image(with(place({ x = m.x, y = art.y, w = m.w, h = art.h }), {
+  root[#root + 1] = image(with(place({ x = m.x, y = art.y, w = m.w, h = art.h }), {
     source = "interface/hud/compass_strip.dds",
     uv = { (m.x - x) / art.w, 0, (m.x + m.w - x) / art.w, 1 },
   }))
@@ -166,13 +166,13 @@ end
 local function sneak_eye(root, h)
   if not h.sneaking then return end
   local open = EYE_SHUT + (1 - EYE_SHUT) * h.detection
-  root[#root] = image {
+  root[#root + 1] = image {
     source = "interface/sneak_eye.dds",
     anchor = "center",
     size = { EYE_W, EYE_H * open },
     color = alpha("#d7d7d7", 0.5 + 0.5 * h.detection),
   }
-  root[#root] = text {
+  root[#root + 1] = text {
     h.detected and "DETECTED" or "HIDDEN",
     anchor = "center",
     offset = { 0, -EYE_H },
@@ -188,7 +188,7 @@ local function foe(root, f)
   meter(root, "enemy", ROOT .. "EnemyHealth_mc", frac(f.health), HEALTH, 1)
   local label = INST[ROOT .. "EnemyHealth_mc.BracketsInstance.RolloverNameInstance"]
   if not label then return end
-  root[#root] = container(with(place(label.rect), {
+  root[#root + 1] = container(with(place(label.rect), {
     text { f.name, anchor = "center", scale = text_scale(20), color = "#999999" },
   }))
 end
@@ -196,23 +196,23 @@ end
 -- The newest notifications, oldest on top, each fading out at the end of its life.
 local function notes(root, list)
   local shown = {}
-  for i = #list - 1, 0, -1 do
+  for i = #list, 1, -1 do
     local n = list[i]
     if n.age < NOTE_LIFE and #shown < NOTE_MAX then
-      shown[#shown] = n
+      shown[#shown + 1] = n
     end
   end
   if #shown == 0 then return end
   local col = column { anchor = "top_left", offset = { 60, 50 }, gap = 4 }
-  for i = #shown - 1, 0, -1 do
+  for i = #shown, 1, -1 do
     local n = shown[i]
-    col[#col] = text {
+    col[#col + 1] = text {
       n.text,
       scale = 0.31,
       color = alpha("#ffffff", (NOTE_LIFE - n.age) / NOTE_FADE),
     }
   end
-  root[#root] = col
+  root[#root + 1] = col
 end
 
 ui.screen(function()
@@ -240,7 +240,7 @@ ui.screen(function()
     local verb = VERB[a.kind] or "Activate"
     local name = (a.kind == "door") and a.dest or a.name
 
-    root[#root] = row {
+    root[#root + 1] = row {
       anchor = "center",
       offset = { 0, VERB_Y },
       gap = 8,
@@ -253,7 +253,7 @@ ui.screen(function()
       },
     }
     if name and name ~= "" then
-      root[#root] = text {
+      root[#root + 1] = text {
         a.locked and (name .. "   (Locked)") or name,
         anchor = "center",
         offset = { 0, NAME_Y },
