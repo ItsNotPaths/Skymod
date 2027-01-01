@@ -112,12 +112,12 @@ cmd.def("prid", function(x)
 end, "prid <formid> — select a ref by id")
 `
 
-// repl_init builds the REPL onto the gameplay VM (registry + call context) and
+// repl_init builds the REPL onto the gameplay VM and
 // installs the prelude, the __repl_out capture bridge, and the player/sel globals.
-repl_init :: proc(repl: ^Repl, reg: ^script.Registry, ctx: script.Call, allocator := context.allocator) -> bool {
+repl_init :: proc(repl: ^Repl, ctx: script.Call, allocator := context.allocator) -> bool {
 	repl.alloc = allocator
 	repl.out = make([dynamic]string, allocator)
-	if !init(&repl.vm, reg, ctx) {
+	if !init(&repl.vm, ctx) {
 		return false
 	}
 	L := repl.vm.L

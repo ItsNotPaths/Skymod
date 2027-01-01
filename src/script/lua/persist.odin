@@ -92,19 +92,15 @@ saved_array :: proc(L: ^lua.State, idx: c.int, n: int) -> worldstate.Script_Valu
 
 @(private = "file")
 saved_scalar :: proc(L: ^lua.State, idx: c.int) -> worldstate.Script_Value {
-	switch x in to_value(L, idx) {
-	case i32:
-		return x
-	case f32:
-		return x
-	case bool:
-		return x
-	case string:
-		return strings.clone(x)
-	case script.Form_ID:
-		return x
+	#partial switch lua.type(L, idx) {
+	case .BOOLEAN: return bool(lua.toboolean(L, idx))
+	case .NUMBER:
+		if lua.isinteger(L, idx) {return i32(lua.tointeger(L, idx))}
+		return f32(lua.tonumber(L, idx))
+	case .STRING:  return to_string(L, idx, context.allocator)
 	}
-	return worldstate.Form_ID(0)
+	form, _ := ref_form(L, idx)
+	return form
 }
 
 // attach_known gives `form` its scripts. A form the save has no record of runs OnInit; one it
@@ -182,7 +178,7 @@ quest_var :: proc(data: rawptr, quest: script.Form_ID, name: string) -> (f32, bo
 	top := lua.gettop(L)
 	defer lua.settop(L, top)
 	if !push_rt_fn(vm, "quest_var") {return 0, false}
-	push_value(L, quest)
+	push_ref(L, quest)
 	lua.pushstring(L, strings.clone_to_cstring(strings.to_lower(name, context.temp_allocator), context.temp_allocator))
 	if lua.pcall(L, 2, 1, 0) != 0 {
 		log.errorf("lua: rt.quest_var: %s", to_string(L, -1))

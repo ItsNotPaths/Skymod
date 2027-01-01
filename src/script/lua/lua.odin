@@ -2,13 +2,13 @@ package script_lua
 
 // The Lua 5.4 gameplay VM, in two layers. The engine's (init_behaviors): refs, skymod.world, behavior
 // modules, hooks and the handler budget. Papyrus compatibility on top (init, papyrus.odin): methods
-// on refs, the native registry and skymod.rt. Legacy scripts and behaviors share one VM in the game; the
-// engine layer never needs the other. src/script/registry.odin lists the files of each. Later, IN-WORLD UI
+// on refs, the class globals and skymod.rt. Legacy scripts and behaviors share one VM in the game; the
+// engine layer never needs the other. src/script/call.odin lists the files of each. Later, IN-WORLD UI
 // behavior handlers (HUD, inventory, dialogue: UI that reads/mutates world state) run here too.
 //
 // The PRE-WORLD UI — the main menu, mod manager, and load screen — is deliberately
 // NOT on this VM (see src/ui/runtime.odin): it runs before any gamedb/worldstate
-// exists, so it has nothing to dispatch into the registry. It uses its own isolated
+// exists, so it has no world to call. It uses its own isolated
 // VM with a small `engine.*` host table instead. The split is along the world-context
 // boundary, not UI-vs-gameplay; the `ui` substrate + table→node loader are VM-agnostic
 // and reused by both.
@@ -24,11 +24,11 @@ import "core:strings"
 import lua "../../../vendor/lua"
 import script ".."
 
-// VM binds a Lua state to the registry and an engine call-context (self/ws/db).
+// VM binds a Lua state to an engine call-context (ws/db).
 VM :: struct {
 	L:                 ^lua.State,
-	reg:               ^script.Registry, // non-nil when the Papyrus layer is on
-	ctx:               script.Call, // self/ws/db template; reg is filled by script.call()
+	papyrus:           bool, // the Papyrus layer is on
+	ctx:               script.Call, // what the verbs work on
 	host_context:      runtime.Context, // captured per run so the "c"-callconv bridge can log/alloc
 	warned:            map[string]bool, // what warn_once logged
 	handlers:          Handlers, // the budget and the profile (handlers.odin)
@@ -54,17 +54,17 @@ upvalueindex :: #force_inline proc "contextless" (i: c.int) -> c.int {
 	return lua.REGISTRYINDEX - i
 }
 
-// init makes a VM with the Papyrus layer, over the natives of `reg`. False (and a log line) on failure.
-init :: proc(vm: ^VM, reg: ^script.Registry, ctx: script.Call) -> bool {
+// init makes a VM with the Papyrus layer. False (and a log line) on failure.
+init :: proc(vm: ^VM, ctx: script.Call) -> bool {
 	if !init_behaviors(vm, ctx) {return false}
-	if !setup_papyrus(vm, reg) {
+	if !setup_papyrus(vm) {
 		destroy(vm)
 		return false
 	}
 	return true
 }
 
-// init_behaviors makes a VM with the engine layer alone. It loads no legacy script and calls no native.
+// init_behaviors makes a VM with the engine layer alone. It loads no legacy script.
 init_behaviors :: proc(vm: ^VM, ctx: script.Call) -> bool {
 	vm.memory = {limit = VM_MEMORY_LIMIT}
 	vm.L = lua.newstate(vm_alloc, vm)
@@ -135,45 +135,6 @@ run_chunk :: proc(vm: ^VM, code: string, nresults: c.int) -> bool {
 }
 
 // ── marshalling ──────────────────────────────────────────────────────────────
-
-@(private)
-to_value :: proc(L: ^lua.State, idx: c.int) -> script.Value {
-	#partial switch lua.type(L, idx) {
-	case .BOOLEAN:
-		return bool(lua.toboolean(L, idx))
-	case .NUMBER:
-		if lua.isinteger(L, idx) {
-			return i32(lua.tointeger(L, idx))
-		}
-		return f32(lua.tonumber(L, idx))
-	case .STRING:
-		return to_string(L, idx)
-	case .USERDATA:
-		// A ref userdata carries a Form_ID; any other userdata → Papyrus None.
-		if form, ok := ref_form(L, idx); ok {
-			return form
-		}
-	}
-	return nil // nil / unsupported → Papyrus None
-}
-
-@(private)
-push_value :: proc(L: ^lua.State, v: script.Value) {
-	switch x in v {
-	case i32:
-		lua.pushinteger(L, lua.Integer(x))
-	case f32:
-		lua.pushnumber(L, lua.Number(x))
-	case bool:
-		lua.pushboolean(L, b32(x))
-	case string:
-		lua.pushstring(L, strings.clone_to_cstring(x, context.temp_allocator))
-	case script.Form_ID:
-		push_ref(L, x) // Form_ID → ref userdata (plain ints rejected, decision #1)
-	case:
-		lua.pushnil(L)
-	}
-}
 
 // to_string clones a Lua string off the stack into `alloc` (temp by default).
 // Identifiers and trace strings carry no embedded NULs; a binary-safe (length-

@@ -2,25 +2,9 @@ package script
 
 // Rules over actors: Health and death, perks, faction rank, disintegration.
 
-import "core:log"
 import "../formats/esm"
 import "../gamedb"
 import "../worldstate"
-
-// resolve_av is an actor value's canonical name. An unknown name warns once.
-resolve_av :: proc(c: ^Call, name: string) -> (string, bool) {
-	av, ok := worldstate.av_name(c.ws, name)
-	if !ok && c.reg != nil {
-		k := key_own("av", name, c.reg.allocator)
-		if k in c.reg.warned {
-			delete(string(k), c.reg.allocator)
-		} else {
-			c.reg.warned[k] = true
-			log.warnf("script: unknown actor value %q", name)
-		}
-	}
-	return av, ok
-}
 
 // av_percent is current / max, 1.0 when the max is 0 and always for CarryWeight.
 av_percent :: proc(c: ^Call, actor: Form_ID, av: string) -> f32 {
@@ -108,7 +92,7 @@ add_perk :: proc(c: ^Call, actor, perk: Form_ID) {
 	worldstate.perk_add(c.ws, actor, perk)
 	p, _ := gamedb.perk_of(c.db, perk)
 	for e in p.entries {
-		if e.kind == .Quest {set_stage(&Call{ws = c.ws, db = c.db, reg = c.reg}, e.form, u16(e.stage))}
+		if e.kind == .Quest {set_stage(c, e.form, u16(e.stage))}
 	}
 	sync_constant_effects(c, actor)
 }

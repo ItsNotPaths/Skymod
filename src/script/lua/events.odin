@@ -524,7 +524,7 @@ call_rt :: proc(vm: ^VM, name: cstring, args: ..f64) -> int {
 // instance. It makes room for the caller's `args` too. The caller restores the stack.
 @(private)
 push_rt_fn :: proc(vm: ^VM, name: cstring, args := 0) -> bool {
-	if vm.reg == nil || !ensure_stack(vm, args) {return false}
+	if !vm.papyrus || !ensure_stack(vm, args) {return false}
 	L := vm.L
 	lua.getglobal(L, "require")
 	lua.pushstring(L, "skymod.rt")

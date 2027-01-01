@@ -8,7 +8,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "../../src/formats/pex"
-import "../../src/script"
+import slua "../../src/script/lua"
 
 NATIVES_TSV :: "mydocs/natives-classified.tsv"
 
@@ -477,8 +477,9 @@ coverage :: proc(m: map[string]int, pct: f64) -> int {
 
 guard_report :: proc(c: ^Corpus) {
 	rows := c.guards.natives
-	reg: script.Registry
-	script.init(&reg)
+	vm: slua.VM
+	if !slua.init_behaviors(&vm, {}) {return}
+	defer slua.destroy(&vm)
 	cl := gather(c, rows, true)
 	all := gather(c, rows, false)
 	pct :: proc(n, d: int) -> f64 {return 100.0 * f64(n) / f64(max(d, 1))}
@@ -506,7 +507,7 @@ guard_report :: proc(c: ^Corpus) {
 		row, ok := rows[strings.to_lower(p.k, context.temp_allocator)]
 		if !ok {row = Native_Row{p.k, "?", "?", "?", "?", "?"}}
 		dot := strings.index_byte(p.k, '.')
-		impl := "impl" if dot >= 0 && script.is_implemented(&reg, p.k[:dot], p.k[dot + 1:]) else "stub"
+		impl := "impl" if dot >= 0 && slua.is_implemented(&vm, p.k[:dot], p.k[dot + 1:]) else "stub"
 		fmt.printfln("  %-48s % 7d % 7d  %-9s %-3s %-9s %-10s %s  (cum %.1f%%)", p.k, p.v, all.natives[p.k] or_else 0,
 			row.cost, row.deleted, row.timing, row.bucket, impl, pct(cum, total))
 	}

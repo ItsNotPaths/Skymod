@@ -14,29 +14,16 @@ import "core:fmt"
 import "core:strings"
 import lua "../../vendor/lua"
 import "../ai"
-import "../audio"
 import "../formid"
-import "../gamedb"
 import "../script"
 import slua "../script/lua"
-import "../vfs"
 import "../worldstate"
 
 // console_repl_init builds the gameplay REPL for the console panel and registers the
 // host commands. `noclip` is a pointer to the frame loop's live no-clip flag so the
 // `tcl`/`noclip` command toggles the same state the F-key / physics path reads.
-console_repl_init :: proc(
-	repl: ^slua.Repl,
-	reg: ^script.Registry,
-	ws: ^worldstate.World_State,
-	db: ^gamedb.DB,
-	a: ^audio.Audio,
-	v: ^vfs.VFS,
-	noclip: ^bool,
-) -> bool {
-	if !slua.repl_init(repl, reg, script.Call{ws = ws, db = db, audio = a, vfs = v}) {
-		return false
-	}
+console_repl_init :: proc(repl: ^slua.Repl, ctx: script.Call, noclip: ^bool) -> bool {
+	if !slua.repl_init(repl, ctx) {return false}
 	// noclip toggles a bool the frame loop owns; the pointer rides as the closure's
 	// upvalue. `tcl` is the CE spelling (the preprocessor maps `tcl` → cmd.noclip()).
 	slua.repl_register_cmd(repl, "noclip", "toggle no-clip free-fly", console_cmd_noclip, noclip)

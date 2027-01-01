@@ -6,12 +6,13 @@
 -- Receivers are one of three things: a ref (engine userdata wrapping a form), a script instance
 -- (a table per form and attached script), or nil, which is Papyrus None.
 
-local native, method, has_method = __native, __method, __has_method
-local is_engine_class = __is_engine_class
+local world = require("skymod.world")
+local is_engine_class, resolve_class_fn = world._is_engine_class, world._resolve_class_fn
+local class_chain = __class_chain
 local class_of, is_a, warn, script_layers = __class_of, __is_a, __warn, __script_layers
 local av_part = __av_part
 local resolve_ref, make_zone, spawn_hazard = __resolve, __make_zone, __spawn_hazard
-local method_kind, condition, native_condition = __method_kind, __condition, __native_condition
+local condition, has_condition = __condition, __has_condition
 local add_hook = __add_hook
 local run_handler = __run_handler -- (class, name, f, ...): pcall under the budget (handlers.odin)
 local lower, format, fmod = string.lower, string.format, math.fmod
@@ -706,21 +707,6 @@ function rt.arfind(a, v, start)
   return -1
 end
 
--- ── natives ─────────────────────────────────────────────────────────────────
-
--- args_out hands natives forms, never script instances.
-local function args_out(...)
-  local n = select('#', ...)
-  for i = 1, n do
-    if is_instance((select(i, ...))) then
-      local t = table.pack(...)
-      for j = 1, n do t[j] = form_of(t[j]) end
-      return table.unpack(t, 1, n)
-    end
-  end
-  return ...
-end
-
 -- ── arguments ───────────────────────────────────────────────────────────────
 -- A parameter list is { {name, default}, ... } in declaration order; an entry with no default is
 -- required. A call may leave out trailing arguments, which take their defaults, or pass one plain
@@ -730,11 +716,6 @@ local ok_params, generated = pcall(require, 'skymod.params') -- "class.fn" -> li
 local native_params = ok_params and generated.natives or {}
 local script_params = ok_params and generated.scripts or {} -- converted script functions
 local OPT_NIL = ok_params and generated.NIL -- a default of None, which a list cannot hold as nil
-local params_by_fn = {} -- lowercase fn -> the first native's list, for calls whose class resolves engine-side
-for key, list in pairs(native_params) do
-  local fn = key:match("%.(.*)$")
-  if params_by_fn[fn] == nil then params_by_fn[fn] = list end
-end
 
 local function with_defaults(list, ...)
   local n, first = select('#', ...), ...
@@ -784,29 +765,36 @@ end
 local waits = { ["utility.wait"] = true, ["utility.waitgametime"] = true }
 local rt_source = debug.getinfo(1, "S").source
 
-local function wait_returns(fn)
-  return function()
-    local level = 2
-    local at = debug.getinfo(level, "S")
-    while at and at.source == rt_source do
-      level = level + 1
-      at = debug.getinfo(level, "S")
-    end
-    local where = at and (at.short_src .. ":" .. at.linedefined) or "?"
-    warn_once("wait:" .. where, fn .. " returns at once in the function at " .. where .. ": split or rewrite it")
+local function warn_wait(fn)
+  local level = 2
+  local at = debug.getinfo(level, "S")
+  while at and at.source == rt_source do
+    level = level + 1
+    at = debug.getinfo(level, "S")
   end
+  local where = at and (at.short_src .. ":" .. at.linedefined) or "?"
+  warn_once("wait:" .. where, fn .. " returns at once in the function at " .. where .. ": split or rewrite it")
+end
+
+local function unknown_native(class, fn)
+  local name = class .. "." .. fn
+  warn_once("native:" .. low(name), "unknown native " .. name .. " (not in the declared manifest)")
+  return nil
+end
+
+-- engine_fn is the native class.fn and its argument defaults.
+local function engine_fn(class, fn)
+  local _, f = resolve_class_fn(class, fn)
+  if f then return f, native_params[low(class .. "." .. fn)] end
 end
 
 function rt.native(class, fn, global)
-  if waits[low(class .. "." .. fn)] then return wait_returns(fn) end
-  if not global and native_condition(class, fn) then return function(self, ...) return condition(form_of(self), fn, ...) end end
-  local p = native_params[low(class .. "." .. fn)]
-  if global then
-    if p then return function(...) return native(class, fn, nil, args_out(with_defaults(p, ...))) end end
-    return function(...) return native(class, fn, nil, args_out(...)) end
-  end
-  if p then return function(self, ...) return native(class, fn, form_of(self), args_out(with_defaults(p, ...))) end end
-  return function(self, ...) return native(class, fn, form_of(self), args_out(...)) end
+  if waits[low(class .. "." .. fn)] then return function() warn_wait(fn) end end
+  local f, p = engine_fn(class, fn)
+  if not f then return function() return unknown_native(class, fn) end end
+  if not p then return f end
+  if global then return function(...) return f(with_defaults(p, ...)) end end
+  return function(self, ...) return f(self, with_defaults(p, ...)) end
 end
 
 -- ── calls ───────────────────────────────────────────────────────────────────
@@ -832,6 +820,24 @@ local function resolve(recv, lname)
   return nil
 end
 
+local condition_methods = {} -- name -> ref:name(...) for a condition function
+local function condition_method(name)
+  local m = condition_methods[name]
+  if not m then
+    m = function(self, ...) return condition(self, name, ...) end
+    condition_methods[name] = m
+  end
+  return m
+end
+
+-- engine_method is what the engine does for recv:name(), and its argument defaults: a native on the form's
+-- class chain, else the condition function of that name; nil for none.
+local function engine_method(recv, name)
+  local class, f = resolve_class_fn(class_chain(recv), name)
+  if f then return f, native_params[low(class .. "." .. name)] end
+  if has_condition(name) then return condition_method(name) end
+end
+
 function rt.call(recv, name, ...)
   if recv == nil then error("'" .. name .. "' called on nil", 2) end
   local lname = low(name)
@@ -841,9 +847,10 @@ function rt.call(recv, name, ...)
     if p then return f(self, with_defaults(p, ...)) end
     return f(self, ...)
   end
-  local p = params_by_fn[lname]
-  if p then return method(form_of(recv), name, args_out(with_defaults(p, ...))) end
-  return method(form_of(recv), name, args_out(...))
+  local m, p = engine_method(recv, name)
+  if not m then return unknown_native(class_of(form_of(recv)), name) end
+  if p then return m(recv, with_defaults(p, ...)) end
+  return m(recv, ...)
 end
 
 -- ── names ───────────────────────────────────────────────────────────────────
@@ -876,7 +883,7 @@ local function name_of(inst, k)
       c = parent_of(c)
     end
     if not n and defines(inst.class, "__propget_" .. l) then n = PROP end
-    n = n or has_method(inst.form, k)
+    n = n or engine_method(inst, k) ~= nil
   end
   names[k] = n
   return n
@@ -888,16 +895,6 @@ local function caller(k)
   if not m then
     m = function(self, ...) return rt.call(self, k, ...) end
     methods[k] = m
-  end
-  return m
-end
-
-local conditions = {} -- name -> ref:name(...) for a condition function
-local function condition_caller(k)
-  local m = conditions[k]
-  if not m then
-    m = function(self, ...) return condition(self, k, ...) end
-    conditions[k] = m
   end
   return m
 end
@@ -963,10 +960,7 @@ Ref.__index = function(r, k)
   local owner = field_owner(r, k)
   if owner then return owner[k] end
   if engine_prop(r, k) then return rt.get(r, k) end
-  if resolve(r, low(k)) then return caller(k) end
-  local kind = method_kind(r, k)
-  if kind == "condition" then return condition_caller(k) end
-  if kind then return caller(k) end
+  if resolve(r, low(k)) or engine_method(r, k) then return caller(k) end
   no_name(r, k)
 end
 Ref.__newindex = function(r, k, v)
@@ -988,9 +982,11 @@ function rt.static(class, name, ...)
     if p then return f(with_defaults(p, ...)) end
     return f(...)
   end
-  local p = native_params[low(class .. "." .. name)]
-  if p then return native(class, name, nil, args_out(with_defaults(p, ...))) end
-  return native(class, name, nil, args_out(...))
+  if waits[low(class .. "." .. name)] then return warn_wait(name) end
+  local nf, p = engine_fn(class, name)
+  if not nf then return unknown_native(class, name) end
+  if p then return nf(with_defaults(p, ...)) end
+  return nf(...)
 end
 
 function rt.parent(self, class, name, ...)

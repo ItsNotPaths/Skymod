@@ -78,7 +78,7 @@ SNEAK_SPEED :: f32(222) // MOVT NPC_Sneaking_MT forward run
 // Subsystems with their own liveness flag (phys_ok, char_ok, repl_ok, interiors_on) use it.
 Game_Up :: struct {
 	platform, render, ui, audio, loadui, hud, box, profile, vfs, db, scene, ws, formtable, traversal,
-	console, marker, sreg: bool,
+	console, marker: bool,
 }
 
 // Per-phase frame-time profile (ms summed over the diag window, averaged on print). Finds
@@ -317,8 +317,8 @@ Game :: struct {
 	tuning: Tuning,
 
 	// scripting
-	sreg:    script.Registry,
-	repl_ok: bool,
+	papyrus_ids: script.Papyrus_IDs,
+	repl_ok:     bool,
 
 	// frame accounting
 	tick:    Tick, // fixed-step sim clock (see Tick); game_frame drives it
@@ -627,11 +627,9 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	plugin.apply(&g.plugins, magicphys.SEAM, magicphys.VERSION, &g.sim.magicphys)
 	g.view.graphics = GRAPHICS_BUILTIN
 	plugin.apply(&g.plugins, graphics.SEAM, graphics.VERSION, &g.view.graphics)
-	script.init(&g.sreg)
-	g.up.sreg = true
 	if g.records.state != nil {
 		for dir in mod_dirs(base, &g.mprofile, installer.RECORDS_DIR) {
-			script.load_ids_dir(&g.sreg, dir, proc(user: rawptr, kind, ink_id: string) -> (Form_ID, bool) {
+			script.load_ids_dir(&g.papyrus_ids, dir, proc(user: rawptr, kind, ink_id: string) -> (Form_ID, bool) {
 				g := (^Game)(user)
 				if text, ok := g.records.forms[ink_id]; ok {
 					if form, fok := gamedb.form_from_text(&g.db, text); fok {return form, true}
@@ -640,7 +638,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 			}, g)
 		}
 	}
-	g.repl_ok = console_repl_init(&g.sim.repl, &g.sreg, &g.sim.ws, &g.db, &g.audio, &g.v, &g.sim.noclip)
+	g.repl_ok = console_repl_init(&g.sim.repl, {ws = &g.sim.ws, db = &g.db, ids = &g.papyrus_ids, audio = &g.audio, vfs = &g.v}, &g.sim.noclip)
 	if g.repl_ok {
 		g.sim.agents.quest_vars = g.sim.repl.vm.ctx.quest_vars
 		g.sim.agents.lua = {&g.sim.repl.vm, slua.run_procedure}
@@ -713,7 +711,7 @@ game_teardown :: proc(g: ^Game) {
 	for s in ([]^Snapshot{&g.bridge.snaps.slot, &g.sim.snap_back, &g.bridge.snap}) {snapshot_destroy(s)}
 	if g.repl_ok {slua.repl_destroy(&g.sim.repl)}
 	slua.transitions_destroy(&g.sim.trans)
-	if g.up.sreg {script.destroy(&g.sreg)}
+	script.destroy_ids(&g.papyrus_ids)
 	actor_bodies_clear(g) // may be homed in an interior world — before traversal
 	delete(g.sim.actor_bodies)
 	ai.destroy(&g.sim.agents)

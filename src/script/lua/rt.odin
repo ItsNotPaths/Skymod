@@ -1,11 +1,10 @@
 package script_lua
 
 // The engine half of `skymod.rt`, the runtime every converted script requires. rt.lua is the
-// language half; these are the few things it cannot do without the registry or gamedb.
+// language half; these are the few things it cannot do without worldstate or gamedb.
 
 import "core:c"
 import "core:log"
-import "core:math"
 import "core:reflect"
 import "core:slice"
 import "core:strings"
@@ -29,10 +28,7 @@ setup_rt :: proc(vm: ^VM) -> bool {
 		name: cstring,
 		fn:   lua.CFunction,
 	}{
-		{"__native", rt_native},
-		{"__method", rt_method},
-		{"__has_method", rt_has_method},
-		{"__is_engine_class", rt_is_engine_class},
+		{"__class_chain", rt_class_chain},
 		{"__class_of", rt_class_of},
 		{"__is_a", rt_is_a},
 		{"__warn", rt_warn},
@@ -47,9 +43,8 @@ setup_rt :: proc(vm: ^VM) -> bool {
 		{"__stolen_mark", rt_stolen_mark},
 		{"__resolve", rt_resolve},
 		{"__ref", rt_ref},
-		{"__method_kind", rt_method_kind},
-		{"__native_condition", rt_native_condition},
-		{"__condition", rt_condition},
+		{"__condition", run_condition},
+		{"__has_condition", has_condition},
 		{"__make_zone", rt_zone},
 		{"__spawn_hazard", rt_spawn_hazard},
 		{"__add_hook", rt_add_hook},
@@ -275,58 +270,23 @@ preload :: proc(L: ^lua.State, name: cstring, src: string) -> bool {
 	return true
 }
 
-// __native(class, fn, recv, ...) calls a registry native with `recv` (a ref, or nil for a
-// global) as its receiver.
+// __class_chain(ref) lists the classes a ref's methods resolve through, most-derived first. A chain has one
+// table, which the registry keeps.
 @(private)
-rt_native :: proc "c" (L: ^lua.State) -> c.int {
+rt_class_chain :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
-
-	class := to_string(L, 1)
-	fn := to_string(L, 2)
-	form, _ := ref_form(L, 3)
-	n := int(lua.gettop(L))
-	args := make([dynamic]script.Value, 0, max(n - 3, 0), context.temp_allocator)
-	for i in 4 ..= n {
-		append(&args, to_value(L, c.int(i)))
+	form, _ := read_ref(vm, L, 1)
+	chain := script.class_chain(gamedb.form_kind(vm.ctx.db, form))
+	if lua.rawgetp(L, lua.REGISTRYINDEX, raw_data(chain)) == c.int(lua.TTABLE) {return 1}
+	lua.pop(L, 1)
+	lua.createtable(L, c.int(len(chain)), 0)
+	for class, i in chain {
+		push_str(L, class)
+		lua.rawseti(L, -2, lua.Integer(i + 1))
 	}
-	cc := vm.ctx
-	cc.self = form
-	v := script.call(vm.reg, class, fn, &cc, args[:])
-	sync_refs(vm)
-	push_value(L, v)
-	return 1
-}
-
-// __method(ref, fn, ...) calls native `fn` on a form, resolved up its engine class chain.
-@(private)
-rt_method :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	form, _ := ref_form(L, 1)
-	v := call_method(vm, L, form, to_string(L, 2), 3)
-	sync_refs(vm)
-	push_value(L, v)
-	return 1
-}
-
-// __has_method(ref, fn) reports whether a native `fn` exists on the form's engine class chain.
-@(private)
-rt_has_method :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	form, _ := ref_form(L, 1)
-	_, ok := script.method_class(vm.reg, to_string(L, 2), gamedb.form_kind(vm.ctx.db, form))
-	lua.pushboolean(L, b32(ok))
-	return 1
-}
-
-// __is_engine_class(name) reports whether a Papyrus type is an engine class, not a script's.
-@(private)
-rt_is_engine_class :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	lua.pushboolean(L, b32(script.is_engine_class(to_string(L, 1))))
+	lua.pushvalue(L, -1)
+	lua.rawsetp(L, lua.REGISTRYINDEX, raw_data(chain))
 	return 1
 }
 
@@ -337,8 +297,7 @@ rt_class_of :: proc "c" (L: ^lua.State) -> c.int {
 	context = vm.host_context
 	form, _ := ref_form(L, 1)
 	chain := engine_chain(vm.ctx.db, vm.ctx.ws, form)
-	lua.pushstring(L, strings.clone_to_cstring(chain[0], context.temp_allocator))
-	return 1
+	return push_str(L, chain[0])
 }
 
 // __is_a(ref, class) reports whether a ref is an instance of an engine class (lowercased name).
@@ -425,73 +384,6 @@ rt_ref :: proc "c" (L: ^lua.State) -> c.int {
 	form, ok := worldstate.form_by_name(vm.ctx.ws, vm.ctx.db, to_string(L, 1))
 	if !ok {return 0}
 	push_ref(L, form)
-	return 1
-}
-
-// __method_kind(ref, name) is what ref:name() calls: "native" for a native on the ref's class chain,
-// unless it is a stub the condition function of its name stands in for; then "condition" for a
-// condition function; nil for none.
-@(private)
-rt_method_kind :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	form, _ := ref_form(L, 1)
-	name := to_string(L, 2)
-	class, declared := script.method_class(vm.reg, name, gamedb.form_kind(vm.ctx.db, form))
-	_, condition := esm.condition_function_by_name(name)
-	switch {
-	case declared && !script.condition_stands_in(vm.reg, class, name): lua.pushstring(L, "native")
-	case condition:                                                    lua.pushstring(L, "condition")
-	case:                                                              return 0
-	}
-	return 1
-}
-
-// __native_condition(class, fn) reports whether the condition function of that name stands in for
-// a native with no body (script.condition_stands_in).
-@(private)
-rt_native_condition :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	lua.pushboolean(L, b32(script.condition_stands_in(vm.reg, to_string(L, 1), to_string(L, 2))))
-	return 1
-}
-
-// __condition(ref, name, args...) runs a condition function on ref, its arguments as
-// worldstate.condition_param takes them. An Is* or Has* function answers a boolean, the rest a
-// number (esm.condition_answers_bool).
-@(private)
-rt_condition :: proc "c" (L: ^lua.State) -> c.int {
-	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
-	context = vm.host_context
-	subject, _ := ref_form(L, 1)
-	fn, _ := esm.condition_function_by_name(to_string(L, 2))
-	info := esm.condition_function(fn)
-	params: [2]u64
-	for kind, i in info.params {
-		idx := c.int(3 + i)
-		if lua.isnoneornil(L, idx) {continue}
-		arg: worldstate.Condition_Arg
-		if f, is_ref := ref_form(L, idx); is_ref {
-			arg = f
-		} else if lua.type(L, idx) == .NUMBER {
-			arg = f64(lua.tonumber(L, idx))
-		} else {
-			arg = to_string(L, idx)
-		}
-		v, err := worldstate.condition_param(vm.ctx.ws, vm.ctx.db, kind, arg)
-		if err != "" {return c.int(lua.L_error(L, "%s", strings.clone_to_cstring(strings.concatenate({info.name, ": ", err}, context.temp_allocator), context.temp_allocator)))}
-		params[i] = v
-	}
-	v: f32
-	if worldstate.condition_call != nil {
-		v = worldstate.condition_call(vm.ctx.ws, vm.ctx.db, {function = fn, param1 = params[0], param2 = params[1], param3 = -1}, subject, 0)
-	}
-	if esm.condition_answers_bool(info.name) {
-		lua.pushboolean(L, b32(v != 0))
-	} else {
-		lua.pushnumber(L, lua.Number(v))
-	}
 	return 1
 }
 

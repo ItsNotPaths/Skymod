@@ -53,10 +53,11 @@ Args :: struct {
 // Tally groups warnings by their text with digits masked, so one message per form collapses.
 // With `trace` it also prints script trace lines, stamped with `tick`.
 Tally :: struct {
-	by_msg: map[string]int,
-	errors: int,
-	trace:  bool,
-	tick:   int,
+	by_msg:  map[string]int,
+	errors:  int,
+	missing: int, // natives hit that no verb does: each warns once
+	trace:   bool,
+	tick:    int,
 }
 
 main :: proc() {
@@ -68,12 +69,11 @@ main :: proc() {
 		return
 	}
 
-	reg: script.Registry
-	script.init(&reg)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
+	worldstate.sim_enter()
 	vm: slua.VM
-	if !slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}) {os.exit(1)}
+	if !slua.init(&vm, script.Call{ws = &ws, db = &db}) {os.exit(1)}
 	dirs := []string{args.scripts, args.patches}
 	slua.set_script_dirs(&vm, dirs[:1] if args.patches == "" else dirs)
 
@@ -165,7 +165,7 @@ main :: proc() {
 			if int(a.response) < len(lines) {fmt.printfln("    %s: %s", worldstate.display_name(&ws, &db, a.speaker), lines[a.response].text)}
 		}
 	}
-	fmt.printfln("errors %d, distinct warnings %d, stubbed or unknown natives hit %d", tally.errors, len(tally.by_msg), len(reg.warned))
+	fmt.printfln("errors %d, distinct warnings %d, stubbed or unknown natives hit %d", tally.errors, len(tally.by_msg), tally.missing)
 	Row :: struct {msg: string, n: int}
 	rows := make([dynamic]Row)
 	for m, n in tally.by_msg {append(&rows, Row{m, n})}
@@ -304,6 +304,7 @@ tally_log :: proc(data: rawptr, level: log.Level, text: string, options: log.Opt
 	}
 	if level >= .Error {t.errors += 1}
 	if level < .Warning {return}
+	if strings.contains(text, "unimplemented native ") || strings.contains(text, "unknown native ") {t.missing += 1}
 	b := strings.builder_make()
 	for r in text {
 		strings.write_rune(&b, '#' if r >= '0' && r <= '9' else r)

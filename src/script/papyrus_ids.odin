@@ -23,10 +23,10 @@ Id_Resolver :: #type proc(user: rawptr, kind, ink_id: string) -> (Form_ID, bool)
 LOCAL_ID :: 0x00FF_FFFF // a script may write its plugin's slot above these bits
 
 // load_ids_text adds the forms of one .ids file, and returns how many it resolved.
-load_ids_text :: proc(reg: ^Registry, plugin_file: string, ids_text: string, resolve: Id_Resolver, user: rawptr) -> (loaded: int) {
+load_ids_text :: proc(ids: ^Papyrus_IDs, plugin_file: string, ids_text: string, resolve: Id_Resolver, user: rawptr) -> (loaded: int) {
 	key := strings.to_lower(plugin_file, context.temp_allocator)
-	if key not_in reg.ids {reg.ids[strings.clone(key, reg.allocator)] = make(map[u32]Form_ID, reg.allocator)}
-	forms := &reg.ids[key]
+	if key not_in ids {ids[strings.clone(key)] = {}}
+	forms := &ids[key]
 	rest := ids_text
 	for line in strings.split_lines_iterator(&rest) {
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD() // Skyrim.ids has a line for each of its forms
@@ -41,7 +41,7 @@ load_ids_text :: proc(reg: ^Registry, plugin_file: string, ids_text: string, res
 }
 
 // load_ids_dir is load_ids_text for each <mod>.ids in `dir`. The <mod>.json beside it names the plugin.
-load_ids_dir :: proc(reg: ^Registry, dir: string, resolve: Id_Resolver, user: rawptr) -> (loaded: int) {
+load_ids_dir :: proc(ids: ^Papyrus_IDs, dir: string, resolve: Id_Resolver, user: rawptr) -> (loaded: int) {
 	infos, _ := os.read_all_directory_by_path(dir, context.temp_allocator)
 	slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {return a.name < b.name})
 	for fi in infos {
@@ -60,7 +60,7 @@ load_ids_dir :: proc(reg: ^Registry, dir: string, resolve: Id_Resolver, user: ra
 			path, _ := filepath.join({dir, strings.concatenate({mod, ".json"}, context.temp_allocator)}, context.temp_allocator)
 			plugin = about_plugin(path)
 		}
-		loaded += load_ids_text(reg, plugin if plugin != "" else mod, body, resolve, user)
+		loaded += load_ids_text(ids, plugin if plugin != "" else mod, body, resolve, user)
 	}
 	return
 }
@@ -76,21 +76,20 @@ header_plugin :: proc(text: string) -> string {
 
 // resolve_plugin_form is the form `local_id` names in `plugin_file`, in any case. A file that no <mod>.json
 // named is known by its stem.
-resolve_plugin_form :: proc(reg: ^Registry, local_id: u32, plugin_file: string) -> (form: Form_ID, ok: bool) {
+resolve_plugin_form :: proc(ids: ^Papyrus_IDs, local_id: u32, plugin_file: string) -> (form: Form_ID, ok: bool) {
 	file := strings.to_lower(plugin_file, context.temp_allocator)
-	forms, known := reg.ids[file]
-	if !known {forms = reg.ids[filepath.stem(file)]}
+	forms, known := ids[file]
+	if !known {forms = ids[filepath.stem(file)]}
 	form, ok = forms[local_id & LOCAL_ID]
 	return
 }
 
-@(private)
-destroy_ids :: proc(reg: ^Registry) {
-	for file, forms in reg.ids {
-		delete(file, reg.allocator)
+destroy_ids :: proc(ids: ^Papyrus_IDs) {
+	for file, forms in ids {
+		delete(file)
 		delete(forms)
 	}
-	delete(reg.ids)
+	delete(ids^)
 }
 
 // about_plugin is a mod file's about.plugin, "" for none. It reads only what stands before the records,

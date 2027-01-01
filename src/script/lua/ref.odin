@@ -92,7 +92,7 @@ ref_form :: proc "contextless" (L: ^lua.State, idx: c.int) -> (form: script.Form
 @(private)
 read_ref :: proc "contextless" (vm: ^VM, L: ^lua.State, idx: c.int) -> (form: script.Form_ID, ok: bool) {
 	form, ok = ref_form(L, idx)
-	if !ok && vm.reg != nil {return papyrus_form(L, idx)}
+	if !ok && vm.papyrus {return papyrus_form(L, idx)}
 	return
 }
 

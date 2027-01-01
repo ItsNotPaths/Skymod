@@ -11,7 +11,7 @@ package main
 //   odin run tools/pexdump -- <archive.bsa> --sigs    # + dump every native signature
 //   odin run tools/pexdump -- <archive.bsa> --top N   # top-N call targets (default 40)
 //   odin run tools/pexdump -- <archive.bsa> --dis <script>  # disassemble one script's bytecode, with each body's pin hash
-//   odin run tools/pexdump -- --emit-manifest <LE root> <SE root>  # regenerate the native manifest
+//   odin run tools/pexdump -- --emit-manifest <LE root> <SE root>  # regenerate MANIFEST (stubs.lua)
 //   odin run tools/pexdump -- --emit-params <psc dir>              # regenerate argument defaults (params.lua)
 //
 // No SDL — pure formats code, runs headless.
@@ -37,7 +37,7 @@ main :: proc() {
 		if a == "--dis" && i + 1 < len(os.args) {dis_name = os.args[i + 1]}
 	}
 	if path == "--emit-manifest" {
-		emit_manifest(os.args[2:]) // generates src/script/natives_manifest.odin on stdout
+		emit_manifest(os.args[2:]) // generates MANIFEST of src/script/lua/stubs.lua on stdout
 	} else if path == "--emit-params" && len(os.args) >= 3 {
 		emit_params(os.args[2]) // generates src/script/lua/params.lua on stdout
 	} else if dis_name != "" {
@@ -50,10 +50,9 @@ main :: proc() {
 }
 
 // ── manifest generator ───────────────────────────────────────────────────────
-// Emits the native API-surface manifest as a package-script Odin source file
-// (stdout; redirect to src/script/natives_manifest.odin). Identifier + type names
-// only — facts, not copyrightable expression; bodies are reimplemented in
-// natives.odin. Dedups by lower-cased class.fn, keeps the declaration casing.
+// Emits MANIFEST, the native API surface, as the table src/script/lua/stubs.lua holds (stdout; paste it
+// there). Identifiers and types only: facts, not copyrightable expression. Dedups by lower-cased class.fn,
+// keeps the declaration casing.
 
 Mentry :: struct {
 	class:     string,
@@ -61,8 +60,6 @@ Mentry :: struct {
 	ret:       string,
 	nparams:   int,
 	is_global: bool,
-	latent:    bool,
-	editions:  bit_set[installer.Edition],
 }
 
 emit_manifest :: proc(roots: []string) {
@@ -80,11 +77,11 @@ emit_manifest :: proc(roots: []string) {
 		pattern, _ := filepath.join({root, "Data", "*.bsa"})
 		bsas, _ := filepath.glob(pattern)
 		for path in bsas {
-			mismatches += scan_natives(path, ed, &seen)
+			mismatches += scan_natives(path, &seen)
 		}
 	}
 	if have != {.LE, .SE} {
-		fmt.eprintln("emit-manifest needs one LE root and one SE root, or the edition tags are wrong")
+		fmt.eprintln("emit-manifest needs one LE root and one SE root, to hold what both declare")
 		os.exit(1)
 	}
 	if mismatches > 0 {
@@ -102,33 +99,49 @@ emit_manifest :: proc(roots: []string) {
 	})
 
 	fmt.eprintfln("emit-manifest: %d distinct natives", len(list))
-	fmt.println("package script")
-	fmt.println()
-	fmt.println("// GENERATED — DO NOT EDIT BY HAND. The native API surface declared by the base-game")
-	fmt.println("// scripts of LE and SE together: identifier + type names only (facts — proc names")
-	fmt.println("// aren't copyrightable), bodies reimplemented in natives.odin. A trailing comment")
-	fmt.println("// marks a native only one edition declares. Regenerate with:")
-	fmt.println("//   odin run tools/pexdump -- --emit-manifest <LE root> <SE root> > src/script/natives_manifest.odin")
-	fmt.println()
-	fmt.println("@(rodata)")
-	fmt.println("native_manifest := []Manifest_Entry{")
-	for e in list {
-		// Braces are emitted via plain print (fmt's format strings treat '{' as a
-		// directive opener); identifiers carry no quotes, so manual quoting is safe.
-		fmt.print("\t{")
-		fmt.printf("\"%s\", \"%s\", \"%s\", %d, %v, %v", e.class, e.fn, e.ret, e.nparams, e.is_global, e.latent)
-		fmt.print("},")
-		if e.editions != {.LE, .SE} {
-			fmt.printf(" // %v only", e.editions == {.LE} ? "LE" : "SE")
+	fmt.println("local MANIFEST = {")
+	class, line := "", ""
+	for e, n in list {
+		if !strings.equal_fold(e.class, class) {
+			class = e.class
+			fmt.println(" ", class, "= {")
 		}
-		fmt.println()
+		entry := fmt.tprintf("%s = %s,", e.fn, stub_answer(e))
+		if len(line) + len(entry) + 1 > STUB_LINE {
+			fmt.println(line)
+			line = ""
+		}
+		line = fmt.tprintf("%s %s", line if line != "" else "   ", entry)
+		if n + 1 == len(list) || !strings.equal_fold(list[n + 1].class, class) {
+			fmt.println(line)
+			fmt.println("  },")
+			line = ""
+		}
 	}
+	fmt.println("  ScriptObject = {}, -- declares no native, but is an engine class")
 	fmt.println("}")
 }
 
-// scan_natives adds every native one archive declares to `seen`, tagged with its edition.
+@(private = "file")
+STUB_LINE :: 112
+
+// stub_answer is a native's entry in MANIFEST: its type's tag, "g" before it for a global, or the answer itself.
+@(private = "file")
+stub_answer :: proc(e: Mentry) -> string {
+	if e.class == "Actor" && e.fn == "GetLightLevel" {return "100.0"} // bright: a "dark" check (< 30) stays quiet
+	tag := "n"
+	switch strings.to_lower(e.ret, context.temp_allocator) {
+	case "bool":   tag = "b"
+	case "int":    tag = "i"
+	case "float":  tag = "f"
+	case "string": tag = "s"
+	}
+	return fmt.tprintf("\"%s%s\"", "g" if e.is_global else "", tag)
+}
+
+// scan_natives adds every native one archive declares to `seen`.
 // Returns how many disagree in signature with an earlier declaration.
-scan_natives :: proc(path: string, ed: installer.Edition, seen: ^map[string]Mentry) -> (mismatches: int) {
+scan_natives :: proc(path: string, seen: ^map[string]Mentry) -> (mismatches: int) {
 	arc, ok := bsa.open(path)
 	if !ok {
 		fmt.eprintfln("failed to open BSA: %s", path)
@@ -148,8 +161,7 @@ scan_natives :: proc(path: string, ed: installer.Edition, seen: ^map[string]Ment
 		for s in pex.collect_signatures(&p, context.temp_allocator) {
 			if !s.is_native {continue}
 			k := strings.to_lower(fmt.tprintf("%s.%s", s.class, s.fn), context.temp_allocator)
-			if prev, found := &seen[k]; found {
-				prev.editions += {ed}
+			if prev, found := seen[k]; found {
 				if !strings.equal_fold(prev.ret, s.ret) || prev.nparams != s.nparams || prev.is_global != s.is_global {
 					fmt.eprintfln("signature mismatch: %s.%s (%s)", s.class, s.fn, path)
 					mismatches += 1
@@ -162,8 +174,6 @@ scan_natives :: proc(path: string, ed: installer.Edition, seen: ^map[string]Ment
 				ret       = strings.clone(s.ret),
 				nparams   = s.nparams,
 				is_global = s.is_global,
-				latent    = pex.is_latent(s.class, s.fn),
-				editions  = {ed},
 			}
 		}
 	}

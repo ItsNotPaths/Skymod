@@ -9,13 +9,6 @@ import "../formid"
 import "../gamedb"
 import "../worldstate"
 
-register_reset :: proc(reg: ^Registry) {
-	register(reg, "Cell", "Reset", n_cell_reset)
-	register(reg, "ObjectReference", "Reset", n_ref_reset)
-	register(reg, "Location", "SetCleared", n_location_set_cleared)
-	register(reg, "Location", "IsCleared", n_location_is_cleared)
-}
-
 // enter_cell resets `cell` if its time has come. Entering restarts its clock.
 enter_cell :: proc(db: ^gamedb.DB, ws: ^worldstate.World_State, cell: Form_ID) {
 	s, left := ws.cells[cell]
@@ -94,12 +87,6 @@ restock_vendors :: proc(db: ^gamedb.DB, ws: ^worldstate.World_State) {
 	}
 }
 
-// Cell.Reset: an exterior cannot be reset by a script (CK wiki).
-n_cell_reset :: proc(c: ^Call, args: []Value) -> Value {
-	if cell, ok := c.db.cells[c.self]; ok && cell.interior {worldstate.ask_reset(c.ws, c.self)}
-	return nil
-}
-
 // reset_to_baseline puts a ref back to its baseline at once, at `target` when given.
 // A script asks for this ref, so the respawn flags do not apply. Its scripts keep running and get
 // no OnReset: vanilla calls Reset from inside OnReset (dunRaldbtharPuzzleGearBlockerScript).
@@ -110,12 +97,6 @@ reset_to_baseline :: proc(c: ^Call, ref, target: Form_ID) {
 	if target != 0 {move_to(c, ref, target, {})}
 	append(&c.ws.rebuild_cells, was)
 	if now := worldstate.ref_cell(c.ws, c.db, ref); now != was {append(&c.ws.rebuild_cells, now)}
-}
-
-// ObjectReference.Reset(akTarget)
-n_ref_reset :: proc(c: ^Call, args: []Value) -> Value {
-	reset_to_baseline(c, c.self, arg_form(c, args, 0))
-	return nil
 }
 
 // boss_died clears each location whose Boss refs are all dead now (CK IsCleared: "whenever all
@@ -130,17 +111,4 @@ boss_died :: proc(c: ^Call, ref: Form_ID) {
 		c.ws.cleared[loc] = true
 		if c.audio != nil {audio.music_add(c.audio, gamedb.default_object(c.db, "DCMS"))}
 	}
-}
-
-n_location_set_cleared :: proc(c: ^Call, args: []Value) -> Value {
-	if arg_bool(args, 0, true) {
-		c.ws.cleared[c.self] = true
-	} else {
-		delete_key(&c.ws.cleared, c.self)
-	}
-	return nil
-}
-
-n_location_is_cleared :: proc(c: ^Call, args: []Value) -> Value {
-	return c.ws.cleared[c.self]
 }
