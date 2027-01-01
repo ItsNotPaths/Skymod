@@ -689,10 +689,10 @@ frame_physics :: proc(g: ^Game) {
 		// Sub-timers (diagnostic): split the phys phase so a hitch names the culprit op.
 		ts := time.tick_now()
 		sp := active_space(g)
-		built_n := world.sync_physics(sp)
+		built_n, cells_done := world.sync_physics(sp)
 		ms_sync := time.duration_milliseconds(time.tick_since(ts))
 		ms_opt: f64
-		if built_n > 0 {
+		if cells_done > 0 {
 			ts = time.tick_now()
 			physics.optimize_broadphase(g.sim.cur_phys)
 			ms_opt = time.duration_milliseconds(time.tick_since(ts))
@@ -787,7 +787,7 @@ show_place :: proc(g: ^Game, p: Place) {
 		world.build_terrain_field(&g.scene, &g.db, p.world)
 	}
 	if p.interior != 0 {
-		g.interior = world.scene_init(&g.r, &g.v, &g.collisions)
+		g.interior = world.scene_init(&g.r, &g.v, &g.collisions, g.loader_alloc)
 		g.interior.dynamic_clutter = true
 	}
 	g.shown = p

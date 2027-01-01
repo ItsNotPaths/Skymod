@@ -128,7 +128,10 @@ load_screen_stream :: proc(g: ^Game, phase: string, base_frac, span: f32) {
 		}
 	}
 	if g.phys_ok {
-		for world.sync_physics(&g.sim.ext, budget = max(int)) > 0 {}
+		for {
+			n, _ := world.sync_physics(&g.sim.ext, budget = max(int))
+			if n == 0 {break}
+		}
 		physics.optimize_broadphase(&g.phys)
 	}
 	if inside(&g.sim.trav) {settle_interior(&g.sim.trav)} // a quickload rebuilt it

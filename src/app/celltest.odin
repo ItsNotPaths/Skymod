@@ -91,7 +91,7 @@ when DEVTOOLS {
 		}
 		built := 0 // terrain collision is built by load_cell; objects below via sync_physics
 		for {
-			n := world.sync_physics(&space)
+			n, _ := world.sync_physics(&space)
 			built += n
 			if n == 0 {
 				break

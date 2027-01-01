@@ -29,14 +29,12 @@ PHYS_BUDGET :: 8
 // sync_physics creates collision bodies for loaded instances whose model has resolved but
 // whose bodies aren't built yet, up to `budget` instances. Call once per frame (main thread)
 // after stream_update. No-op if the scene has no physics world. Returns how many instances it
-// built — the caller optimizes the broadphase when this is > 0 (Jolt's quad-tree degrades on
-// incremental body adds that aren't followed by an OptimizeBroadPhase). Pass a large budget to
-// drain the whole bubble at once (the load screen / interior entry).
-sync_physics :: proc(sp: ^Space, budget := PHYS_BUDGET) -> int {
+// built and how many cells finished building all their bodies (phys_done flipped true) — the
+// caller optimizes the broadphase when a cell finishes rather than on every partial budget slice.
+sync_physics :: proc(sp: ^Space, budget := PHYS_BUDGET) -> (made, cells_done: int) {
 	if sp.phys == nil {
-		return 0
+		return 0, 0
 	}
-	made := 0
 	for _, &c in sp.cells {
 		if c.phys_done {
 			continue
@@ -63,15 +61,16 @@ sync_physics :: proc(sp: ^Space, budget := PHYS_BUDGET) -> int {
 			r.phys_built = true
 			made += 1
 			if made >= budget {
-				return made
+				return made, cells_done
 			}
 		}
 		// A cell whose refs are all built needs no further scanning.
 		if all_built {
 			c.phys_done = true
+			cells_done += 1
 		}
 	}
-	return made
+	return made, cells_done
 }
 
 // collision_ready_near is whether every instance of the chunk within `radius` of p has its collision

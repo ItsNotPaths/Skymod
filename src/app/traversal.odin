@@ -264,7 +264,10 @@ traversal_reload :: proc(t: ^Traversal) {
 // so the player lands on a solid floor.
 settle_interior :: proc(t: ^Traversal) {
 	if !t.int_phys_ok {return}
-	for world.sync_physics(&t.int_space, max(int)) > 0 {}
+	for {
+		n, _ := world.sync_physics(&t.int_space, max(int))
+		if n == 0 {break}
+	}
 	physics.optimize_broadphase(&t.int_phys)
 	n := 0
 	for _, &c in t.int_space.cells {n += len(c.bodies)}
