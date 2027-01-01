@@ -1,6 +1,6 @@
 package unit_tests
 
-// The Papyrus fence (src/script/registry.odin): a VM with the engine layer alone runs behaviors and
+// The Papyrus fence (src/script/call.odin): a VM with the engine layer alone runs behaviors and
 // skymod.world, and legacy form ids resolve through .ids files with no plugin loaded.
 
 import "core:mem"
@@ -69,11 +69,11 @@ test_fence_no_papyrus_installed :: proc(t: ^testing.T) {
 	b: Bench
 	bench_init(t, &b)
 	defer bench_destroy(&b)
-	testing.expect(t, b.vm.reg == nil, "no registry")
+	testing.expect(t, !b.vm.papyrus, "no Papyrus layer")
 	run(t, &b, `for _, name in ipairs({ "skymod.rt", "skymod.params" }) do
 			assert(package.preload[name] == nil and not pcall(require, name), name)
 		end
-		for _, name in ipairs({ "native_call", "Debug", "Game", "Utility", "ObjectReference", "Actor", "Form" }) do
+		for _, name in ipairs({ "native_call", "Debug", "Game", "Utility", "ObjectReference", "Actor", "Form", "Math" }) do
 			assert(_G[name] == nil, name)
 		end
 		for name in pairs(_G) do assert(name:sub(1, 2) ~= "__", name .. " is one of rt.lua's") end`)
@@ -141,11 +141,8 @@ test_fence_hooks :: proc(t: ^testing.T) {
 // The profile times behaviors and Papyrus handlers alike, each without the handlers it ran inside it.
 @(test)
 test_fence_profile :: proc(t: ^testing.T) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	vm: slua.VM
-	testing.expect(t, slua.init(&vm, &reg, {}), "VM init")
+	testing.expect(t, slua.init(&vm, {}), "VM init")
 	defer slua.destroy(&vm)
 	slua.set_profile(&vm, true)
 	testing.expect(t, slua.do_string(&vm, `local rt = require("skymod.rt")
@@ -201,15 +198,14 @@ fake_forms :: proc() -> (forms: map[string]script.Form_ID) {
 
 @(test)
 test_fence_ids_with_no_plugin :: proc(t: ^testing.T) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
+	ids: script.Papyrus_IDs
+	defer script.destroy_ids(&ids)
 	db: gamedb.DB
 	forms := fake_forms()
-	testing.expect_value(t, script.load_ids_text(&reg, "Skyrim.esm", IDS, resolve_fake, &forms), 2)
+	testing.expect_value(t, script.load_ids_text(&ids, "Skyrim.esm", IDS, resolve_fake, &forms), 2)
 
 	vm: slua.VM
-	testing.expect(t, slua.init(&vm, &reg, script.Call{db = &db}), "VM init")
+	testing.expect(t, slua.init(&vm, script.Call{db = &db, ids = &ids}), "VM init")
 	defer slua.destroy(&vm)
 	sword := forms["skyrim/ironsword"]
 	for call in ([]string{`return Game.GetFormFromFile(0x012EB7, "Skyrim.esm")`, `return Game.GetFormFromFile(0x01012EB7, "skyrim.esm")`}) {
@@ -225,17 +221,18 @@ test_fence_ids_with_no_plugin :: proc(t: ^testing.T) {
 // Where a plugin is loaded, its slot answers what no .ids file does.
 @(test)
 test_fence_ids_before_plugins :: proc(t: ^testing.T) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
+	ids: script.Papyrus_IDs
+	defer script.destroy_ids(&ids)
 	db: gamedb.DB
 	db.plugin_slots = make(map[string]u32, context.temp_allocator)
 	db.plugin_slots["skyrim.esm"] = 3
 	forms := fake_forms()
-	script.load_ids_text(&reg, "Skyrim.esm", IDS, resolve_fake, &forms)
-	c := script.Call{db = &db}
-	testing.expect_value(t, script.call(&reg, "Game", "GetFormFromFile", &c, {i32(0x14), "Skyrim.esm"}), script.Value(script.Form_ID(0x7)))
-	testing.expect_value(t, script.call(&reg, "Game", "GetFormFromFile", &c, {i32(0x99), "Skyrim.esm"}), script.Value(script.Form_ID(3 << 32 | 0x99)))
+	script.load_ids_text(&ids, "Skyrim.esm", IDS, resolve_fake, &forms)
+	vm: slua.VM
+	world_vm(t, &vm, {db = &db, ids = &ids})
+	defer world_vm_destroy(&vm)
+	testing.expect_value(t, ask(&vm, script.Form_ID, "Game", "GetFormFromFile", 0, 0x14, "Skyrim.esm"), script.Form_ID(0x7))
+	testing.expect_value(t, ask(&vm, script.Form_ID, "Game", "GetFormFromFile", 0, 0x99, "Skyrim.esm"), script.Form_ID(3 << 32 | 0x99))
 }
 
 @(test)
@@ -256,16 +253,15 @@ test_fence_ids_folder :: proc(t: ^testing.T) {
 		path, _ := filepath.join({dir, file[0]}, context.temp_allocator)
 		testing.expect(t, os.write_entire_file(path, transmute([]u8)file[1]) == nil, "write fixture")
 	}
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
+	ids: script.Papyrus_IDs
+	defer script.destroy_ids(&ids)
 	forms := fake_forms()
-	testing.expect_value(t, script.load_ids_dir(&reg, dir, resolve_fake, &forms), 4)
+	testing.expect_value(t, script.load_ids_dir(&ids, dir, resolve_fake, &forms), 4)
 	for file in ([]string{"My Mod.esp", "MY MOD.ESP", "Plain.esp"}) {
-		form, ok := script.resolve_plugin_form(&reg, 0x14, file)
+		form, ok := script.resolve_plugin_form(&ids, 0x14, file)
 		testing.expectf(t, ok && form == 0x7, "%s", file)
 	}
-	_, ok := script.resolve_plugin_form(&reg, 0x14, "my_mod.esp")
+	_, ok := script.resolve_plugin_form(&ids, 0x14, "my_mod.esp")
 	testing.expect(t, !ok, "its file names the plugin")
 }
 

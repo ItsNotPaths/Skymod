@@ -530,15 +530,14 @@ transpile_functions :: proc(functions: []pex.Function, waits: ..string) -> strin
 // run_probe loads the class, then runs `check` with `probe` an instance of it and `other` a live ref.
 @(private = "file")
 run_probe :: proc(t: ^testing.T, src, check: string, loc := #caller_location) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
 	db: gamedb.DB
+	worldstate.sim_enter()
+	defer worldstate.sim_leave()
 	vm: slua.VM
-	testing.expect(t, slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}), "VM init", loc = loc)
+	testing.expect(t, slua.init(&vm, script.Call{ws = &ws, db = &db}), "VM init", loc = loc)
 	defer slua.destroy(&vm)
 	testing.expectf(t, slua.do_string(&vm, src), "the chunk loads:\n%s", src, loc = loc)
 	setup := `rt, other = require("skymod.rt"), ref(0x1234); probe = rt.instance(ref(0x2000), "Probe");`

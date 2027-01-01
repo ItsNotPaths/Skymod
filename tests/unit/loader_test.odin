@@ -38,15 +38,14 @@ write_file :: proc(t: ^testing.T, dir, name, text: string) {
 // greets builds a fresh VM over `dirs` and checks what Child:greet() says ("" when no class loads).
 @(private = "file")
 greets :: proc(t: ^testing.T, dirs: []string, want: string) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
 	db: gamedb.DB
+	worldstate.sim_enter()
+	defer worldstate.sim_leave()
 	vm: slua.VM
-	testing.expect(t, slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}), "VM init")
+	testing.expect(t, slua.init(&vm, script.Call{ws = &ws, db = &db}), "VM init")
 	defer slua.destroy(&vm)
 	slua.set_script_dirs(&vm, dirs)
 	check := fmt.tprintf(`

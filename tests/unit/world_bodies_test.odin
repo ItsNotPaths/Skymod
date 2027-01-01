@@ -354,16 +354,15 @@ return C`
 @(test)
 test_world_bodies_zone_sensor :: proc(t: ^testing.T) {
 	ZONE, NPC :: formid.Form_ID(0x700), formid.Form_ID(0x800)
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	db: gamedb.DB
 	defer delete(db.form_kinds)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
+	worldstate.sim_enter()
+	defer worldstate.sim_leave()
 	vm: slua.VM
-	testing.expect(t, slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}), "VM init")
+	testing.expect(t, slua.init(&vm, script.Call{ws = &ws, db = &db}), "VM init")
 	defer slua.destroy(&vm)
 	tmp, _ := os.temp_dir(context.temp_allocator)
 	dir, _ := filepath.join({tmp, "skymod_world_bodies_zone"}, context.temp_allocator)

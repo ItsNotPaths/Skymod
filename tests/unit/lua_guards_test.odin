@@ -18,7 +18,6 @@ HEADROOM :: 256 * 1024
 
 @(private = "file")
 Fixture :: struct {
-	reg: script.Registry,
 	ws:  worldstate.World_State,
 	db:  gamedb.DB,
 	vm:  slua.VM,
@@ -26,9 +25,9 @@ Fixture :: struct {
 
 @(private = "file")
 setup :: proc(t: ^testing.T, f: ^Fixture) {
-	script.init(&f.reg)
 	worldstate.init(&f.ws)
-	testing.expect(t, slua.init(&f.vm, &f.reg, script.Call{ws = &f.ws, db = &f.db}), "VM init")
+	worldstate.sim_enter()
+	testing.expect(t, slua.init(&f.vm, script.Call{ws = &f.ws, db = &f.db}), "VM init")
 }
 
 @(private = "file")
@@ -36,7 +35,7 @@ teardown :: proc(t: ^testing.T, f: ^Fixture) {
 	slua.destroy(&f.vm)
 	testing.expect_value(t, slua.memory_used(&f.vm), 0)
 	worldstate.destroy(&f.ws)
-	script.destroy(&f.reg)
+	worldstate.sim_leave()
 }
 
 @(private = "file")

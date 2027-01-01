@@ -256,16 +256,13 @@ test_state_split_reload_scripts :: proc(t: ^testing.T) {
 	_ = os.make_directory_all(dir)
 	defer os.remove_all(dir)
 	db := cup_db()
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
 	worldstate.sim_enter()
 	defer worldstate.sim_leave()
 	vm: slua.VM
-	testing.expect(t, slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}), "VM init")
+	testing.expect(t, slua.init(&vm, script.Call{ws = &ws, db = &db}), "VM init")
 	defer slua.destroy(&vm)
 	slua.set_script_dirs(&vm, {dir})
 

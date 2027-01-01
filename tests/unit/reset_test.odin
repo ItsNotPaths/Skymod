@@ -8,6 +8,7 @@ import "../../src/formats/esm"
 import "../../src/formid"
 import "../../src/gamedb"
 import "../../src/script"
+import slua "../../src/script/lua"
 import "../../src/worldstate"
 
 @(private = "file")
@@ -104,6 +105,9 @@ test_cell_reset_never_resets_and_cleared :: proc(t: ^testing.T) {
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
+	vm: slua.VM
+	world_vm(t, &vm, {ws = &ws, db = &db})
+	defer world_vm_destroy(&vm)
 
 	// The cell's own zone (a player home), or a zone that names a parent location, protects it.
 	(&db.cells[CELL]).zone = ZONE
@@ -121,20 +125,15 @@ test_cell_reset_never_resets_and_cleared :: proc(t: ^testing.T) {
 	kept := worldstate.create_ref(&ws, ITEM, CELL, {}, {}, 1)
 	alias, _ := formid.alias_handle(QUEST, 0)
 	worldstate.fill_alias(&ws, alias, kept)
-	c := script.Call{self = CELL, ws = &ws, db = &db}
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
-	script.call(&reg, "Cell", "Reset", &c, nil)
+	tell(&vm, "Cell", "Reset", CELL)
 	leave_for(&db, &ws, 1)
 	testing.expect(t, .Moved not_in ws.ref_deltas[PLAIN].live, "a scripted reset resets")
 	testing.expect(t, made not_in ws.created && kept in ws.created, "created refs go, alias holders stay")
 
 	// A cleared location waits 720 hours.
 	delete_key(&db.zones, ZONE)
-	c.self = TOWN
-	script.call(&reg, "Location", "SetCleared", &c, nil)
-	testing.expect(t, script.call(&reg, "Location", "IsCleared", &c, nil).(bool), "IsCleared reads SetCleared")
+	tell(&vm, "Location", "SetCleared", TOWN)
+	testing.expect(t, ask(&vm, bool, "Location", "IsCleared", TOWN), "IsCleared reads SetCleared")
 	dirty(&ws)
 	leave_for(&db, &ws, 700)
 	testing.expect(t, .Moved in ws.ref_deltas[PLAIN].live, "cleared: 700 hours is not enough")
@@ -168,13 +167,11 @@ test_ref_reset_keeps_scripts :: proc(t: ^testing.T) {
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
-
+	vm: slua.VM
+	world_vm(t, &vm, {ws = &ws, db = &db})
+	defer world_vm_destroy(&vm)
 	dirty(&ws)
-	c := script.Call{self = BANDIT, ws = &ws, db = &db}
-	script.call(&reg, "ObjectReference", "Reset", &c, nil)
+	tell(&vm, "ObjectReference", "Reset", BANDIT)
 	testing.expect(t, BANDIT not_in ws.ref_deltas && BANDIT not_in ws.actor_values, "the actor is back to its baseline")
 	testing.expect_value(t, len(ws.reset_refs), 0)
 }

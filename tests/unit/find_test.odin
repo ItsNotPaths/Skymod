@@ -4,15 +4,13 @@ import "core:testing"
 import "../../src/formid"
 import "../../src/gamedb"
 import "../../src/script"
+import slua "../../src/script/lua"
 import "../../src/worldstate"
 
 // Game.Find*: loaded refs only (attached cell, enabled), the persistent refs over an attached
 // cell and the created ones included; the player is an actor.
 @(test)
 test_find_refs :: proc(t: ^testing.T) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
@@ -54,26 +52,25 @@ test_find_refs :: proc(t: ^testing.T) {
 	db.ref_by_id[ws.player] = {form_id = ws.player, base = formid.PLAYER_BASE}
 	created := worldstate.create_ref(&ws, GEM, GRID, {5, 0, 0}, {}, 1)
 
-	c := script.Call{ws = &ws, db = &db}
-	find :: proc(reg: ^script.Registry, c: ^script.Call, fn: string, args: ..script.Value) -> script.Value {
-		return script.call(reg, "Game", fn, c, args)
-	}
+	vm: slua.VM
+	world_vm(t, &vm, {ws = &ws, db = &db})
+	defer world_vm_destroy(&vm)
 	x, r :: f32(0), f32(100)
 
-	testing.expect(t, find(&reg, &c, "FindClosestReferenceOfType", GEM, x, x, x, r) == nil, "nothing attached")
+	testing.expect(t, ask(&vm, script.Form_ID, "Game", "FindClosestReferenceOfType", 0, GEM, x, x, x, r) == 0, "nothing attached")
 	ws.attached[GRID] = make([dynamic]F)
-	testing.expect_value(t, find(&reg, &c, "FindClosestReferenceOfType", GEM, x, x, x, r).(F), created)
+	testing.expect_value(t, ask(&vm, F, "Game", "FindClosestReferenceOfType", 0, GEM, x, x, x, r), created)
 	worldstate.set_disabled(&ws, created, GRID, true)
-	testing.expect_value(t, find(&reg, &c, "FindClosestReferenceOfType", GEM, x, x, x, r).(F), NEAR)
+	testing.expect_value(t, ask(&vm, F, "Game", "FindClosestReferenceOfType", 0, GEM, x, x, x, r), NEAR)
 	worldstate.set_disabled(&ws, NEAR, GRID, true)
-	testing.expect_value(t, find(&reg, &c, "FindClosestReferenceOfAnyTypeInList", LIST, x, x, x, r).(F), PERSISTENT)
-	testing.expect(t, find(&reg, &c, "FindClosestReferenceOfType", GEM, x, x, x, f32(15)) == nil, "out of range")
-	testing.expect(t, find(&reg, &c, "FindRandomReferenceOfType", GEM, f32(4100), x, x, f32(10)) == nil, "unattached cell")
-	testing.expect_value(t, find(&reg, &c, "FindRandomReferenceOfType", GEM, f32(50), x, x, f32(1)).(F), MID)
+	testing.expect_value(t, ask(&vm, F, "Game", "FindClosestReferenceOfAnyTypeInList", 0, LIST, x, x, x, r), PERSISTENT)
+	testing.expect(t, ask(&vm, script.Form_ID, "Game", "FindClosestReferenceOfType", 0, GEM, x, x, x, 15) == 0, "out of range")
+	testing.expect(t, ask(&vm, script.Form_ID, "Game", "FindRandomReferenceOfType", 0, GEM, 4100, x, x, 10) == 0, "unattached cell")
+	testing.expect_value(t, ask(&vm, F, "Game", "FindRandomReferenceOfType", 0, GEM, 50, x, x, 1), MID)
 
-	testing.expect_value(t, find(&reg, &c, "FindClosestActor", x, x, x, r).(F), ACTOR)
+	testing.expect_value(t, ask(&vm, F, "Game", "FindClosestActor", 0, x, x, x, r), ACTOR)
 	worldstate.set_moved(&ws, ws.player, GRID, {}, {1, 0, 0})
-	testing.expect_value(t, find(&reg, &c, "FindClosestActor", x, x, x, r).(F), ws.player)
-	got := find(&reg, &c, "FindRandomActor", x, x, x, r).(F)
+	testing.expect_value(t, ask(&vm, F, "Game", "FindClosestActor", 0, x, x, x, r), ws.player)
+	got := ask(&vm, F, "Game", "FindRandomActor", 0, x, x, x, r)
 	testing.expect(t, got == ACTOR || got == ws.player, "a random actor in range")
 }

@@ -308,7 +308,6 @@ return C
 @(private = "file")
 Fixture :: struct {
 	dir: string,
-	reg: script.Registry,
 	ws:  worldstate.World_State,
 	db:  gamedb.DB,
 	vm:  slua.VM,
@@ -325,9 +324,9 @@ fixture_init :: proc(t: ^testing.T, f: ^Fixture, name: string, files: [][2]strin
 		os.make_directory_all(filepath.dir(p))
 		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write fixture")
 	}
-	script.init(&f.reg)
 	worldstate.init(&f.ws)
-	testing.expect(t, slua.init(&f.vm, &f.reg, script.Call{ws = &f.ws, db = &f.db}), "VM init")
+	worldstate.sim_enter()
+	testing.expect(t, slua.init(&f.vm, script.Call{ws = &f.ws, db = &f.db}), "VM init")
 	slua.set_script_dirs(&f.vm, {f.dir})
 }
 
@@ -342,8 +341,8 @@ land_casts :: proc(f: ^Fixture) {
 fixture_destroy :: proc(f: ^Fixture) {
 	slua.destroy(&f.vm)
 	worldstate.destroy(&f.ws)
+	worldstate.sim_leave()
 	delete(f.db.form_kinds) // loading an effect marks its form a MagicEffect
-	script.destroy(&f.reg)
 	os.remove_all(f.dir)
 }
 
@@ -471,9 +470,7 @@ test_transitions_follow_attached_cells :: proc(t: ^testing.T) {
 	slua.attach_cell(&f.vm, &f.db, CELL)
 
 	loaded :: proc(f: ^Fixture, form: script.Form_ID) -> bool {
-		c := script.Call{self = form, ws = &f.ws, db = &f.db}
-		b, _ := script.call(&f.reg, "ObjectReference", "Is3DLoaded", &c, nil).(bool)
-		return b
+		return ask(&f.vm, bool, "ObjectReference", "Is3DLoaded", form)
 	}
 	step :: proc(t: ^testing.T, f: ^Fixture, trans: ^slua.Transitions, now: []script.Form_ID, want: string) {
 		slua.tick_transitions(&f.vm, &f.db, &f.ws, trans, now)
@@ -556,9 +553,8 @@ test_updates_fire_on_time :: proc(t: ^testing.T) {
 	LATE :: script.Form_ID(0x701)
 	both := []esm.Script_Attach{{name = "TickA"}, {name = "TickB"}}
 	slua.attach(&f.vm, FORM, both, false)
-	native :: proc(f: ^Fixture, form: script.Form_ID, fn: string, args: ..script.Value) {
-		c := script.Call{self = form, ws = &f.ws, db = &f.db}
-		script.call(&f.reg, "Form", fn, &c, args)
+	native :: proc(f: ^Fixture, form: script.Form_ID, fn: string, args: ..any) {
+		tell(&f.vm, "Form", fn, form, ..args)
 	}
 	ticks :: proc(f: ^Fixture, n: int) {
 		for _ in 0 ..< n {
@@ -570,8 +566,8 @@ test_updates_fire_on_time :: proc(t: ^testing.T) {
 		return slua.do_string(&f.vm, strings.concatenate({`assert((__a or 0) == `, fmt_int(a), ` and (__b or 0) == `, fmt_int(b), `, tostring(__a) .. " " .. tostring(__b))`}, context.temp_allocator))
 	}
 
-	native(&f, FORM, "RegisterForSingleUpdate", f32(1))
-	native(&f, FORM, "RegisterForSingleUpdate", f32(0.5)) // replaces the 1 s one
+	native(&f, FORM, "RegisterForSingleUpdate", 1)
+	native(&f, FORM, "RegisterForSingleUpdate", 0.5) // replaces the 1 s one
 	ticks(&f, 28)
 	testing.expect(t, seen(&f, 0, 0), "nothing before 0.5 s")
 	ticks(&f, 4)
@@ -580,14 +576,14 @@ test_updates_fire_on_time :: proc(t: ^testing.T) {
 	testing.expect(t, seen(&f, 1, 1), "a single update fires once")
 	testing.expect(t, FORM not_in f.ws.updates, "a fired single update is gone")
 
-	native(&f, FORM, "RegisterForUpdate", f32(0.5))
+	native(&f, FORM, "RegisterForUpdate", 0.5)
 	ticks(&f, 62) // ~1.03 s: fires at 0.5 and 1.0
 	testing.expect(t, seen(&f, 3, 3), "a repeating update fires every 0.5 s")
 	native(&f, FORM, "UnregisterForUpdate")
 	ticks(&f, 60)
 	testing.expect(t, seen(&f, 3, 3), "UnregisterForUpdate stops it")
 
-	native(&f, LATE, "RegisterForSingleUpdate", f32(0.1))
+	native(&f, LATE, "RegisterForSingleUpdate", 0.1)
 	ticks(&f, 30)
 	testing.expect(t, LATE in f.ws.updates, "due with no scripts yet: still waiting")
 	slua.attach(&f.vm, LATE, both, false)
@@ -605,7 +601,6 @@ test_game_time_updates :: proc(t: ^testing.T) {
 
 	FORM :: script.Form_ID(0x700)
 	slua.attach(&f.vm, FORM, []esm.Script_Attach{{name = "TickA"}}, false)
-	c := script.Call{self = FORM, ws = &f.ws, db = &f.db}
 	hours :: proc(f: ^Fixture, h: f64) {
 		slua.tick_updates(&f.vm, &f.ws, 0, h)
 		slua.drain(&f.vm)
@@ -614,7 +609,7 @@ test_game_time_updates :: proc(t: ^testing.T) {
 		return slua.do_string(&f.vm, strings.concatenate({`assert((__g or 0) == `, fmt_int(n), `, tostring(__g))`}, context.temp_allocator))
 	}
 
-	script.call(&f.reg, "Form", "RegisterForUpdateGameTime", &c, {f32(1)})
+	tell(&f.vm, "Form", "RegisterForUpdateGameTime", FORM, 1)
 	hours(&f, 0.5)
 	testing.expect(t, seen(&f, 0), "nothing before an hour")
 	hours(&f, 0.5)
@@ -626,8 +621,8 @@ test_game_time_updates :: proc(t: ^testing.T) {
 	hours(&f, 0.5)
 	testing.expect(t, seen(&f, 3), "then on time again")
 
-	script.call(&f.reg, "Form", "RegisterForSingleUpdate", &c, {f32(10)})
-	script.call(&f.reg, "Form", "UnregisterForUpdateGameTime", &c, nil)
+	tell(&f.vm, "Form", "RegisterForSingleUpdate", FORM, 10)
+	tell(&f.vm, "Form", "UnregisterForUpdateGameTime", FORM)
 	testing.expect(t, FORM not_in f.ws.game_updates, "UnregisterForUpdateGameTime stops game time")
 	testing.expect(t, FORM in f.ws.updates, "and leaves OnUpdate alone")
 }
@@ -658,9 +653,8 @@ test_item_events :: proc(t: ^testing.T) {
 	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
 	f.db.form_scripts[0x20] = {scripts = bag} // the ring's scripts make it a unit
 	for form in ([]script.Form_ID{CHEST, OTHER, ring}) {slua.attach(&f.vm, form, bag, false)}
-	native :: proc(f: ^Fixture, form: script.Form_ID, fn: string, args: ..script.Value) {
-		c := script.Call{self = form, ws = &f.ws, db = &f.db}
-		script.call(&f.reg, "ObjectReference", fn, &c, args)
+	native :: proc(f: ^Fixture, form: script.Form_ID, fn: string, args: ..any) {
+		tell(&f.vm, "ObjectReference", fn, form, ..args)
 	}
 	logged :: proc(f: ^Fixture, want: string) -> bool {
 		slua.tick_items(&f.vm, &f.db, &f.ws)
@@ -670,22 +664,22 @@ test_item_events :: proc(t: ^testing.T) {
 
 	native(&f, CHEST, "RemoveAllItems") // an empty container
 	testing.expect(t, logged(&f, ""), "nothing to remove")
-	native(&f, CHEST, "AddItem", ARROW, i32(5))
+	native(&f, CHEST, "AddItem", ARROW, 5)
 	testing.expect(t, logged(&f, "add5;"), "no filter: every item")
 
 	native(&f, CHEST, "AddInventoryEventFilter", GOLD)
-	native(&f, CHEST, "AddItem", ARROW, i32(5))
-	native(&f, CHEST, "AddItem", GOLD, i32(3))
+	native(&f, CHEST, "AddItem", ARROW, 5)
+	native(&f, CHEST, "AddItem", GOLD, 3)
 	testing.expect(t, logged(&f, "add3;"), "a filter drops other items")
 
 	alias, _ := formid.alias_handle(0x900, 0)
 	slua.attach(&f.vm, alias, bag, false)
 	worldstate.fill_alias(&f.ws, alias, CHEST)
-	native(&f, CHEST, "AddItem", ARROW, i32(1))
+	native(&f, CHEST, "AddItem", ARROW, 1)
 	testing.expect(t, logged(&f, "add1;"), "an alias holding the chest filters by its own filters, not the chest's")
 	worldstate.clear_alias(&f.ws, alias)
 
-	native(&f, CHEST, "RemoveItem", GOLD, i32(2), false, OTHER)
+	native(&f, CHEST, "RemoveItem", GOLD, 2, false, OTHER)
 	testing.expect(t, logged(&f, "rem2+dest;add2+src;"), "a transfer tells both containers")
 	testing.expect_value(t, worldstate.inv_delta(&f.ws, CHEST, GOLD), 1)
 	testing.expect_value(t, worldstate.inv_delta(&f.ws, OTHER, GOLD), 2)
@@ -763,11 +757,8 @@ test_scripted_item_units :: proc(t: ^testing.T) {
 	CHEST, OTHER, TOME :: script.Form_ID(0x800), script.Form_ID(0x801), script.Form_ID(0x30)
 	f.db.form_scripts = make(map[gamedb.Form_ID]esm.Form_Scripts, context.temp_allocator)
 	f.db.form_scripts[TOME] = {scripts = []esm.Script_Attach{{name = "Tome"}}}
-	native :: proc(f: ^Fixture, form: script.Form_ID, fn: string, args: ..script.Value) -> script.Value {
-		c := script.Call{self = form, ws = &f.ws, db = &f.db}
-		v := script.call(&f.reg, "ObjectReference", fn, &c, args)
-		slua.sync_refs(&f.vm)
-		return v
+	native :: proc(f: ^Fixture, form: script.Form_ID, fn: string, args: ..any) {
+		tell(&f.vm, "ObjectReference", fn, form, ..args)
 	}
 	logged :: proc(f: ^Fixture, want: string) -> bool {
 		slua.tick_items(&f.vm, &f.db, &f.ws)
@@ -775,14 +766,14 @@ test_scripted_item_units :: proc(t: ^testing.T) {
 		return slua.do_string(&f.vm, strings.concatenate({`assert((__log or "") == "`, want, `", __log); __log = nil`}, context.temp_allocator))
 	}
 
-	native(&f, CHEST, "AddItem", TOME, i32(3))
+	native(&f, CHEST, "AddItem", TOME, 3)
 	testing.expect(t, logged(&f, "init;init;init;moved;moved;moved;"), "one instance each")
 	testing.expect_value(t, len(worldstate.held_units(&f.ws, CHEST, TOME)), 3)
 	first := worldstate.held_units(&f.ws, CHEST, TOME)[0]
-	native(&f, CHEST, "RemoveItem", TOME, i32(1), false, OTHER)
+	native(&f, CHEST, "RemoveItem", TOME, 1, false, OTHER)
 	testing.expect(t, logged(&f, "moved;") && worldstate.held_units(&f.ws, OTHER, TOME)[0] == first, "it moves as itself")
-	dropped := native(&f, OTHER, "DropObject", TOME, i32(1))
-	testing.expect(t, dropped.(script.Form_ID) == first && f.ws.units[first].holder == 0, "it drops as itself")
+	dropped := ask(&f.vm, script.Form_ID, "ObjectReference", "DropObject", OTHER, TOME, 1)
+	testing.expect(t, dropped == first && f.ws.units[first].holder == 0, "it drops as itself")
 	slua.drain(&f.vm)
 	slua.do_string(&f.vm, `__log = nil`)
 
@@ -830,18 +821,16 @@ test_stage_fragments :: proc(t: ^testing.T) {
 		},
 	}
 	slua.attach(&f.vm, QUEST, f.db.form_scripts[QUEST].scripts, false)
-	quest :: proc(f: ^Fixture, fn: string, args: ..script.Value) {
-		c := script.Call{self = QUEST, ws = &f.ws, db = &f.db}
-		script.call(&f.reg, "Quest", fn, &c, args)
-		slua.sync_refs(&f.vm) // as rt_native does after every native
+	quest :: proc(f: ^Fixture, fn: string, args: ..any) {
+		tell(&f.vm, "Quest", fn, QUEST, ..args)
 	}
 	stages_were :: proc(f: ^Fixture, want: string) -> bool {
 		return slua.do_string(&f.vm, strings.concatenate({`assert((__stages or "") == "`, want, `", __stages); __stages = nil`}, context.temp_allocator))
 	}
 
-	quest(&f, "SetCurrentStageID", i32(10))
+	quest(&f, "SetCurrentStageID", 10)
 	testing.expect(t, stages_were(&f, "start;10a;20;10a after 20;10b;"), "start-up stage, then 10's items in order, 20 inside 10a")
-	quest(&f, "SetCurrentStageID", i32(10))
+	quest(&f, "SetCurrentStageID", 10)
 	testing.expect(t, stages_were(&f, ""), "a done stage runs once")
 	quest(&f, "Stop")
 	testing.expect(t, stages_were(&f, "stop, running true;"), "the shut-down stage runs before the stop")
@@ -868,9 +857,7 @@ test_quest_resets_on_start :: proc(t: ^testing.T) {
 	testing.expect(t, slua.do_string(&f.vm, `assert(__inits == 2); __inits = 0`), "OnInit at game start")
 
 	quest :: proc(f: ^Fixture, q: script.Form_ID, fn: string) {
-		c := script.Call{self = q, ws = &f.ws, db = &f.db}
-		script.call(&f.reg, "Quest", fn, &c, nil)
-		slua.sync_refs(&f.vm)
+		tell(&f.vm, "Quest", fn, q)
 	}
 	testing.expect(t, slua.do_string(&f.vm, `local rt = require('skymod.rt'); rt.call(ref(0x900), "Bump"); rt.call(ref(0x901), "Bump")`), "bump")
 	worldstate.quest_set_stage(&f.ws, QUEST, 10)
@@ -956,8 +943,7 @@ test_scene_phases :: proc(t: ^testing.T) {
 	alias, _ := formid.alias_handle(QUEST, 0)
 	f.ws.aliases[alias] = ACTOR
 
-	c := script.Call{self = SCENE, ws = &f.ws, db = &f.db}
-	script.call(&f.reg, "Scene", "Start", &c, nil)
+	tell(&f.vm, "Scene", "Start", SCENE)
 	scene_was :: proc(f: ^Fixture, want: string) -> bool {
 		return slua.do_string(&f.vm, strings.concatenate({`assert((__scene or "") == "`, want, `", __scene); __scene = nil`}, context.temp_allocator))
 	}
@@ -993,9 +979,7 @@ test_alias_fills_and_events :: proc(t: ^testing.T) {
 	external, _ := formid.alias_handle(QUEST, 1)
 	slua.attach(&f.vm, forced, []esm.Script_Attach{{name = "Guard"}}, false)
 	quest :: proc(f: ^Fixture, fn: string) {
-		c := script.Call{self = QUEST, ws = &f.ws, db = &f.db}
-		script.call(&f.reg, "Quest", fn, &c, nil)
-		slua.sync_refs(&f.vm) // as rt_native does after every native
+		tell(&f.vm, "Quest", fn, QUEST)
 	}
 	guard_saw :: proc(f: ^Fixture, want: string) -> bool {
 		slua.drain(&f.vm)

@@ -11,15 +11,14 @@ import "../../src/worldstate"
 
 @(test)
 test_lua_procedure :: proc(t: ^testing.T) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
 	db: gamedb.DB
+	worldstate.sim_enter()
+	defer worldstate.sim_leave()
 	vm: slua.VM
-	testing.expect(t, slua.init(&vm, &reg, script.Call{ws = &ws, db = &db}), "VM init")
+	testing.expect(t, slua.init(&vm, script.Call{ws = &ws, db = &db}), "VM init")
 	defer slua.destroy(&vm)
 	testing.expect(t, slua.do_string(&vm, `
 		local rt = require("skymod.rt")

@@ -24,7 +24,6 @@ import lua "../../vendor/lua"
 @(private = "file")
 Bench :: struct {
 	dir: string,
-	reg: script.Registry,
 	ws:  worldstate.World_State,
 	db:  gamedb.DB,
 	vm:  slua.VM,
@@ -40,10 +39,9 @@ bench_init :: proc(t: ^testing.T, b: ^Bench, name: string, files: [][2]string = 
 		_ = os.make_directory_all(filepath.dir(p))
 		testing.expect(t, os.write_entire_file(p, transmute([]u8)file[1]) == nil, "write fixture")
 	}
-	script.init(&b.reg)
 	worldstate.init(&b.ws)
 	worldstate.sim_enter()
-	testing.expect(t, slua.init(&b.vm, &b.reg, script.Call{ws = &b.ws, db = &b.db}), "VM init")
+	testing.expect(t, slua.init(&b.vm, script.Call{ws = &b.ws, db = &b.db}), "VM init")
 	slua.set_script_dirs(&b.vm, {b.dir})
 	worldstate.av_set_base(&b.ws, TARGET, "Health", 100)
 	run(t, b, `rt, world = require("skymod.rt"), require("skymod.world")
@@ -56,7 +54,6 @@ bench_destroy :: proc(b: ^Bench) {
 	worldstate.destroy(&b.ws)
 	worldstate.sim_leave()
 	delete(b.db.form_kinds) // loading an effect marks its form a MagicEffect
-	script.destroy(&b.reg)
 	os.remove_all(b.dir)
 }
 

@@ -14,10 +14,17 @@ import "../../src/worldstate"
 import "../../src/formid"
 
 @(private = "file")
-setup :: proc(repl: ^slua.Repl, ws: ^worldstate.World_State, db: ^gamedb.DB, reg: ^script.Registry) -> bool {
-	script.init(reg)
+setup :: proc(repl: ^slua.Repl, ws: ^worldstate.World_State, db: ^gamedb.DB) -> bool {
 	worldstate.init(ws)
-	return slua.repl_init(repl, reg, script.Call{ws = ws, db = db})
+	worldstate.sim_enter()
+	return slua.repl_init(repl, script.Call{ws = ws, db = db})
+}
+
+@(private = "file")
+teardown :: proc(repl: ^slua.Repl, ws: ^worldstate.World_State) {
+	slua.repl_destroy(repl)
+	worldstate.destroy(ws)
+	worldstate.sim_leave()
 }
 
 // joined concatenates the captured output lines with '\n' (temp) for easy asserts.
@@ -31,9 +38,8 @@ test_repl_expression_echo :: proc(t: ^testing.T) {
 	repl: slua.Repl
 	ws: worldstate.World_State
 	db: gamedb.DB
-	reg: script.Registry
-	testing.expect(t, setup(&repl, &ws, &db, &reg), "repl init")
-	defer {slua.repl_destroy(&repl);worldstate.destroy(&ws);script.destroy(&reg)}
+	testing.expect(t, setup(&repl, &ws, &db), "repl init")
+	defer teardown(&repl, &ws)
 
 	testing.expect_value(t, joined(slua.repl_eval(&repl, "1 + 2")), "3")
 	testing.expect_value(t, joined(slua.repl_eval(&repl, `print("hi")`)), "hi")
@@ -47,9 +53,8 @@ test_repl_ref_identity_and_dispatch :: proc(t: ^testing.T) {
 	repl: slua.Repl
 	ws: worldstate.World_State
 	db: gamedb.DB
-	reg: script.Registry
-	testing.expect(t, setup(&repl, &ws, &db, &reg), "repl init")
-	defer {slua.repl_destroy(&repl);worldstate.destroy(&ws);script.destroy(&reg)}
+	testing.expect(t, setup(&repl, &ws, &db), "repl init")
+	defer teardown(&repl, &ws)
 
 	// The player global and Game.GetPlayer() are the SAME cached userdata → == holds.
 	testing.expect_value(t, joined(slua.repl_eval(&repl, "player == Game.GetPlayer()")), "true")
@@ -65,9 +70,8 @@ test_repl_none_absorption :: proc(t: ^testing.T) {
 	repl: slua.Repl
 	ws: worldstate.World_State
 	db: gamedb.DB
-	reg: script.Registry
-	testing.expect(t, setup(&repl, &ws, &db, &reg), "repl init")
-	defer {slua.repl_destroy(&repl);worldstate.destroy(&ws);script.destroy(&reg)}
+	testing.expect(t, setup(&repl, &ws, &db), "repl init")
+	defer teardown(&repl, &ws)
 
 	// None is nil, so a method call on it is an error the console prints.
 	testing.expect_value(t, joined(slua.repl_eval(&repl, "None")), "nil")
@@ -81,9 +85,8 @@ test_repl_selection_default :: proc(t: ^testing.T) {
 	repl: slua.Repl
 	ws: worldstate.World_State
 	db: gamedb.DB
-	reg: script.Registry
-	testing.expect(t, setup(&repl, &ws, &db, &reg), "repl init")
-	defer {slua.repl_destroy(&repl);worldstate.destroy(&ws);script.destroy(&reg)}
+	testing.expect(t, setup(&repl, &ws, &db), "repl init")
+	defer teardown(&repl, &ws)
 
 	// cmd.disable() with no arg acts on the current selection (CE semantics).
 	form := script.Form_ID(0x0004_4444)
@@ -118,14 +121,12 @@ test_repl_selection_default :: proc(t: ^testing.T) {
 }
 
 // End-to-end quest dispatch: a bare form handle whose gamedb kind is Quest resolves methods up the
-// {Quest, Form} chain — the console path for save debugging. Proves gamedb.form_kind → method_class →
-// call() all connect for a NON-object-ref class. (Without the form-kind map, GetCurrentStageID would
-// miss the object-ref chain and error as an unknown native.)
+// {Quest, Form} chain — the console path for save debugging. Without the form-kind map, GetCurrentStageID
+// would miss the object-ref chain and be an unknown method.
 @(test)
 test_repl_quest_dispatch :: proc(t: ^testing.T) {
 	repl: slua.Repl
 	ws: worldstate.World_State
-	reg: script.Registry
 	// A DB that classifies one form as a Quest (form_kinds is a plain field — no full ESM build needed).
 	quest := gamedb.Form_ID(0x000C_0DE0)
 	db: gamedb.DB
@@ -133,8 +134,8 @@ test_repl_quest_dispatch :: proc(t: ^testing.T) {
 	db.form_kinds[quest] = .Quest
 	defer delete(db.form_kinds)
 
-	testing.expect(t, setup(&repl, &ws, &db, &reg), "repl init")
-	defer {slua.repl_destroy(&repl);worldstate.destroy(&ws);script.destroy(&reg)}
+	testing.expect(t, setup(&repl, &ws, &db), "repl init")
+	defer teardown(&repl, &ws)
 
 	// Set a stage through a bare quest handle, then read it back — routes to Quest.*, not ObjectReference.
 	slua.repl_eval(&repl, "q = ref(0x000C0DE0)")
@@ -181,9 +182,8 @@ test_repl_wait :: proc(t: ^testing.T) {
 	repl: slua.Repl
 	ws: worldstate.World_State
 	db: gamedb.DB
-	reg: script.Registry
-	testing.expect(t, setup(&repl, &ws, &db, &reg), "repl init")
-	defer {slua.repl_destroy(&repl);worldstate.destroy(&ws);script.destroy(&reg)}
+	testing.expect(t, setup(&repl, &ws, &db), "repl init")
+	defer teardown(&repl, &ws)
 
 	worldstate.start_clock(&ws, 201, 7, 17, 8, 1)
 	testing.expect_value(t, joined(slua.repl_eval(&repl, "time")), "17 Last Seed, 4E 201, 08:00")

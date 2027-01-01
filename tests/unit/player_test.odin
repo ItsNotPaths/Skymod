@@ -13,9 +13,6 @@ import "../../src/worldstate"
 
 @(test)
 test_player_ref_follows_control :: proc(t: ^testing.T) {
-	reg: script.Registry
-	script.init(&reg)
-	defer script.destroy(&reg)
 	ws: worldstate.World_State
 	worldstate.init(&ws)
 	defer worldstate.destroy(&ws)
@@ -34,8 +31,10 @@ test_player_ref_follows_control :: proc(t: ^testing.T) {
 	testing.expect(t, slice.contains(worldstate.aliases_of(&ws, NPC), alias), "a PlayerRef alias holds the controlled actor")
 	testing.expect_value(t, len(worldstate.aliases_of(&ws, formid.START_CHARACTER)), 0)
 
+	worldstate.sim_enter()
+	defer worldstate.sim_leave()
 	vm: slua.VM
-	ok := slua.init(&vm, &reg, script.Call{ws = &ws, db = &db})
+	ok := slua.init(&vm, script.Call{ws = &ws, db = &db})
 	defer slua.destroy(&vm)
 	testing.expect(t, ok, "VM init")
 	testing.expect(t, slua.do_string(&vm, `assert(ref(0x14) == ref(0x12345)); assert(ref(0x14) ~= ref(0x12346))`), "PlayerRef equals the controlled actor")

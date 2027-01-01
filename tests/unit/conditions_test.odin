@@ -588,8 +588,7 @@ test_story_manager :: proc(t: ^testing.T) {
 	testing.expect(t, running(&ws, &db, QC ~ QD ~ first), "the round runs the other quest first")
 
 	worldstate.quest_set_running(&ws, gamedb.Form_ID(QA), false)
-	by_script := script.Call{ws = &ws, db = &db, self = gamedb.Form_ID(QA)}
-	testing.expect(t, !script.n_quest_start(&by_script, nil).(bool), "Quest.Start refuses a quest with an event")
+	testing.expect(t, !script.request_start(&c, gamedb.Form_ID(QA)), "Quest.Start refuses a quest with an event")
 	testing.expect(t, !script.story_event(&c, {type = {'K', 'I', 'L', 'L'}}), "no KILL node")
 	testing.expect(t, !script.start_quest(&c, gamedb.Form_ID(QSTORY)), "a required alias stays empty")
 	testing.expect(t, !running(&ws, &db, QSTORY), "so the quest does not run")
