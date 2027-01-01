@@ -1256,7 +1256,7 @@ Form_Refs :: struct {
 	lua_forms: map[Form_ID]bool,
 }
 
-// (hole save-form-traversal :tags save :sev struct) Save_Body, save_to_file, load_from_file, and form_refs duplicate Form_ID traversal across four parallel sections; unify or reflect over the body fields.
+// (hole save-form-traversal :tags (arch save) :sev struct) Save_Body, save_to_file, load_from_file, and form_refs duplicate Form_ID traversal across four parallel sections; design a declarative Jai-style save system in Odin (struct tags + RTTI reflection) so each persisted field declares once how it saves, loads, and remaps Form_IDs.
 @(private = "file")
 form_refs :: proc(body: ^Save_Body) -> Form_Refs {
 	seen := Form_Refs {
