@@ -124,6 +124,8 @@ foreign lib {
 	problem_at :: proc(state: ^State, index: u32, problem: ^^Problem) -> Result ---
 
 	// reading the merged view; deleted records are listed too
+	kind_count :: proc(state: ^State, count: ^u32) -> Result ---
+	kind_at :: proc(state: ^State, index: u32, name: ^string) -> Result ---
 	record_count :: proc(state: ^State, kind: string, count: ^u32) -> Result ---
 	record_at :: proc(state: ^State, kind: string, index: u32, record: ^^Record) -> Result ---
 	find :: proc(state: ^State, kind, id: string, record: ^^Record) -> Result ---

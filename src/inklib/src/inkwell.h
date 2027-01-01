@@ -106,6 +106,8 @@ ink_result ink_problem_count(const ink_state *state, uint32_t *count);
 ink_result ink_problem_at(const ink_state *state, uint32_t index, const ink_problem **problem);  /* INK_FULL: counted, not kept */
 
 /* reading the merged view; deleted records are listed too */
+ink_result       ink_kind_count(const ink_state *state, uint32_t *count);
+ink_result       ink_kind_at(const ink_state *state, uint32_t index, ink_str *name);
 ink_result       ink_record_count(const ink_state *state, ink_str kind, uint32_t *count);
 ink_result       ink_record_at(const ink_state *state, ink_str kind, uint32_t index, const ink_record **record);
 ink_result       ink_find(const ink_state *state, ink_str kind, ink_str id, const ink_record **record);

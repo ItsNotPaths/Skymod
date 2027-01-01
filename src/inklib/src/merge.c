@@ -924,6 +924,20 @@ ink_result ink_write_mod(const ink_state *state, const ink_mod *mod, char *out, 
 
 /* ---- reading the merged view ---- */
 
+ink_result ink_kind_count(const ink_state *state, uint32_t *count)
+{
+    if (!state || !count) return INK_MISSING;
+    *count = state->shape_count - state->struct_count;
+    return INK_DONE;
+}
+
+ink_result ink_kind_at(const ink_state *state, uint32_t index, ink_str *name)
+{
+    if (!state || !name || index >= state->shape_count - state->struct_count) return INK_MISSING;
+    *name = state->shapes[state->struct_count + index].name;
+    return INK_DONE;
+}
+
 ink_result ink_record_count(const ink_state *state, ink_str kind, uint32_t *count)
 {
     const inki_shape *shape = state ? inki_find_kind(state, kind) : NULL;
