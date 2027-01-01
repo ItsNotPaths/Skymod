@@ -18,6 +18,7 @@ import "core:reflect"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:time"
 import "core:unicode/utf8"
 import "../../formats/esm"
 import strtab "../../formats/strings"
@@ -64,11 +65,19 @@ destroy_id_map :: proc(m: ^Id_Map) {
 	m^ = {}
 }
 
-// import_plugins converts `plugins` (file names in `data`, any order) into `out_dir`. A master that
-// is not in `plugins` keeps the ids of its <master>.ids there. Localized text comes from
-// Strings/ in `data`, then from `archives`.
-import_plugins :: proc(data: string, plugins: []string, out_dir: string, progress: ^Progress = nil, archives: []string = nil) -> (st: Import_Stats, ok: bool) {
-	im := Importer{out_dir = out_dir}
+// import_plugins converts `plugins` (file names in `data`, any order) into `out_dir`. Other masters come from
+// `data`, then from `master_dirs`, and keep the ids of their .ids file in `out_dir`, then in `id_dirs`. In both
+// lists a later folder wins. Localized text comes from Strings/ beside the plugins, then from `archives`.
+import_plugins :: proc(
+	data: string,
+	plugins: []string,
+	out_dir: string,
+	progress: ^Progress = nil,
+	archives: []string = nil,
+	master_dirs: []string = nil,
+	id_dirs: []string = nil,
+) -> (st: Import_Stats, ok: bool) {
+	im := Importer{out_dir = out_dir, id_dirs = id_dirs}
 	defer for arena in ([]^virtual.Arena{&im.keep, &im.pass, &im.scratch}) {virtual.arena_destroy(arena)}
 	if virtual.arena_init_growing(&im.keep) != nil ||
 	   virtual.arena_init_growing(&im.pass) != nil ||
@@ -84,9 +93,13 @@ import_plugins :: proc(data: string, plugins: []string, out_dir: string, progres
 		return
 	}
 	vfs.mount_loose(&im.files, data)
+	#reverse for dir in master_dirs {vfs.mount_loose(&im.files, dir)}
 	for a in archives {vfs.mount_archive(&im.files, a)}
-	infos, _ := os.read_all_directory_by_path(data, context.allocator)
-	for fi in infos {im.disk[strings.to_lower(fi.name)] = fi.fullpath}
+	for dir in slice.concatenate([][]string{master_dirs, {data}}) {
+		infos, _ := os.read_all_directory_by_path(dir, context.allocator)
+		for fi in infos {im.disk[strings.to_lower(fi.name)] = fi.fullpath}
+	}
+	find_imported(&im)
 
 	masters := make([][]string, len(plugins))
 	for name, i in plugins {
@@ -107,17 +120,75 @@ import_plugins :: proc(data: string, plugins: []string, out_dir: string, progres
 	return im.stats, true
 }
 
+// ensure_mod_records imports the plugins of `mod_dir` again when the records of one in `out_dir` are missing or
+// older than the plugin. The authored .json files in `out_dir` stay as they are.
+ensure_mod_records :: proc(
+	mod_dir: string,
+	plugins: []string,
+	out_dir: string,
+	archives: []string = nil,
+	master_dirs: []string = nil,
+	id_dirs: []string = nil,
+) -> (imported: bool, ok: bool) {
+	if records_are_current(mod_dir, plugins, out_dir) {return false, true}
+	_, ok = import_plugins(mod_dir, plugins, out_dir, nil, archives, master_dirs, id_dirs)
+	return true, ok
+}
+
+@(private = "file")
+records_are_current :: proc(mod_dir: string, plugins: []string, out_dir: string) -> bool {
+	context.allocator = context.temp_allocator
+	ids_files: map[string]string
+	add_ids_files(out_dir, &ids_files)
+	for plugin in plugins {
+		ids := ids_files[strings.to_lower(plugin)] or_return
+		source, _ := filepath.join({mod_dir, plugin})
+		changed, _ := os.modification_time_by_path(source)
+		// The .ids is written last, so it is old or missing after an import that stopped.
+		for path in ([]string{strings.concatenate({strings.trim_suffix(ids, ".ids"), ".json"}), ids}) {
+			written, err := os.modification_time_by_path(path)
+			if err != nil || time.diff(written, changed) > 0 {return false}
+		}
+	}
+	return true
+}
+
+// add_ids_files adds each .ids file of `dir` under its plugin's file name, in lower case.
+@(private = "file")
+add_ids_files :: proc(dir: string, ids_files: ^map[string]string) {
+	infos, _ := os.read_all_directory_by_path(dir, context.allocator)
+	for fi in infos {
+		if filepath.ext(fi.name) != ".ids" {continue}
+		if plugin := ids_plugin(fi.fullpath); plugin != "" {ids_files[strings.to_lower(plugin)] = fi.fullpath}
+	}
+}
+
+// ids_plugin is the plugin that an .ids file names. It reads only the start: Skyrim's file is large.
+@(private = "file")
+ids_plugin :: proc(path: string) -> string {
+	file, err := os.open(path)
+	if err != nil {return ""}
+	defer os.close(file)
+	head: [512]u8
+	n, _ := os.read(file, head[:])
+	rest := string(head[:max(n, 0)])
+	plugin, _ := strings.split_lines_iterator(&rest)
+	return "" if strings.contains_rune(plugin, '\t') else strings.clone(plugin)
+}
+
 @(private = "file")
 Form_ID :: esm.Form_ID // here the slot is an index into Importer.plugins
 
 @(private = "file")
 Importer :: struct {
 	out_dir:       string,
+	id_dirs:       []string, // records folders of other mods
 	keep:          virtual.Arena, // the whole import
 	pass:          virtual.Arena, // one pass over a plugin
 	scratch:       virtual.Arena, // one record
 	files:         vfs.VFS,
 	disk:          map[string]string, // lower-case file name in the data folder -> its path
+	ids_files:     map[string]string, // lower-case file name of an imported plugin -> its .ids
 	by_name:       map[string]^Plugin, // lower-case file name
 	mods:          map[string]bool, // mod names taken
 	opened:        [dynamic]^Plugin,
@@ -165,6 +236,21 @@ Located :: struct {
 
 // --- loading ---
 
+// find_imported finds the plugins that have an .ids file, and takes every mod name in use: inklib refuses a
+// second mod of one name, and an authored mod must not be written over.
+@(private = "file")
+find_imported :: proc(im: ^Importer) {
+	for dir in slice.concatenate([][]string{im.id_dirs, {im.out_dir}}) {
+		add_ids_files(dir, &im.ids_files)
+		infos, _ := os.read_all_directory_by_path(dir, context.allocator)
+		for fi in infos {
+			switch filepath.ext(fi.name) {
+			case ".json", ".ids": im.mods[strings.to_lower(filepath.stem(fi.name))] = true
+			}
+		}
+	}
+}
+
 @(private = "file")
 open_plugin :: proc(im: ^Importer, file: string) -> ^Plugin {
 	key := strings.to_lower(file)
@@ -173,7 +259,8 @@ open_plugin :: proc(im: ^Importer, file: string) -> ^Plugin {
 	im.by_name[key] = p
 	append(&im.opened, p)
 	p.name = strings.clone(file)
-	p.mod = mod_name(im, file)
+	ids, imported := im.ids_files[key]
+	p.mod = filepath.stem(ids) if imported else mod_name(im, file)
 	p.index = esm.INVALID_SLOT
 	path, found := im.disk[key]
 	if !found {return p}
@@ -263,7 +350,8 @@ load_text :: proc(im: ^Importer, p: ^Plugin) {
 
 @(private = "file")
 load_ids :: proc(im: ^Importer, p: ^Plugin) -> bool {
-	map_ := load_id_map(out_path(im, p, ".ids")) or_return
+	path := im.ids_files[strings.to_lower(p.name)] or_return
+	map_ := load_id_map(path) or_return
 	for local, named in map_.forms {im.ids[Form_ID(p.index) << 32 | Form_ID(local)] = named.id}
 	return true
 }

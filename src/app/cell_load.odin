@@ -449,6 +449,9 @@ load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS,
 	root := mods_root(base)
 	enabled := mods.profile_enabled_mods(profile, context.temp_allocator)
 	nmods := 0
+	master_dirs := make([dynamic]string, context.temp_allocator)
+	append(&master_dirs, data_dir)
+	id_dirs := content_dirs(base, installer.RECORDS_DIR)
 	for mod in enabled {
 		if mod == mods.BASE_MOD {continue}
 		nmods += 1
@@ -459,6 +462,10 @@ load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS,
 		// Every plugin of a mod interns under the mod's one identity.
 		uuid := mod_identity_uuid(mdir, inputs[start:])
 		for i in start ..< len(inputs) {mods.formtable_intern(&ft, inputs[i].name, uuid)}
+		records_dir, _ := filepath.join({mdir, installer.RECORDS_DIR}, context.temp_allocator)
+		import_mod_plugins(mdir, pls, records_dir, master_dirs[:], id_dirs[:])
+		append(&master_dirs, mdir)
+		append(&id_dirs, records_dir)
 	}
 	if len(inputs) == 0 {
 		log.errorf("no plugins to load")
@@ -486,6 +493,20 @@ load_gamedb_mods :: proc(src, base: string, profile: ^mods.Profile, v: ^vfs.VFS,
 	gamedb.load_all_records(&db, records.state, records.forms, records.blobs_roots, &progress.done)
 	load_race_bounds(&db, v)
 	return
+}
+
+// import_mod_plugins keeps the records of a user mod's plugins up to date. A mod that fails does not stop the load.
+@(private = "file")
+import_mod_plugins :: proc(mdir: string, plugins: []string, records_dir: string, master_dirs, id_dirs: []string) {
+	if len(plugins) == 0 {return}
+	archives := files_with_suffix(mdir, {".bsa"}, context.temp_allocator)
+	for &a in archives {a, _ = filepath.join({mdir, a}, context.temp_allocator)}
+	imported, ok := converters.ensure_mod_records(mdir, plugins, records_dir, archives, master_dirs, id_dirs)
+	if !ok {
+		log.warnf("records: could not import the plugins of %s", mdir)
+	} else if imported {
+		log.infof("records: imported the plugins of %s", mdir)
+	}
 }
 
 // mount_game_mods builds the VFS for the active profile: enabled mod folders (loose) over vanilla
@@ -560,15 +581,7 @@ content_mod_dirs :: proc(base: string, alloc := context.temp_allocator) -> []str
 // converted base game's content/basescripts among them) by name, then each enabled user mod in
 // profile order. Scripts and native plugins layer in this order. Temp-allocated.
 mod_dirs :: proc(base: string, profile: ^mods.Profile, sub: string) -> []string {
-	out := make([dynamic]string, 0, 16, context.temp_allocator)
-	content, _ := filepath.join({base, installer.CONTENT_DIR}, context.temp_allocator)
-	if infos, err := os.read_all_directory_by_path(content, context.temp_allocator); err == nil {
-		slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {return a.name < b.name})
-		for fi in infos {
-			d, _ := filepath.join({content, fi.name, sub}, context.temp_allocator)
-			append(&out, d)
-		}
-	}
+	out := content_dirs(base, sub)
 	root := mods_root(base)
 	for mod in mods.profile_enabled_mods(profile, context.temp_allocator) {
 		if mod == mods.BASE_MOD {continue}
@@ -576,6 +589,20 @@ mod_dirs :: proc(base: string, profile: ^mods.Profile, sub: string) -> []string 
 		append(&out, d)
 	}
 	return out[:]
+}
+
+// content_dirs lists the `sub` folder of each content mod, by name. Temp-allocated.
+@(private = "file")
+content_dirs :: proc(base, sub: string) -> [dynamic]string {
+	out := make([dynamic]string, 0, 16, context.temp_allocator)
+	content, _ := filepath.join({base, installer.CONTENT_DIR}, context.temp_allocator)
+	infos, _ := os.read_all_directory_by_path(content, context.temp_allocator)
+	slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {return a.name < b.name})
+	for fi in infos {
+		d, _ := filepath.join({content, fi.name, sub}, context.temp_allocator)
+		append(&out, d)
+	}
+	return out
 }
 
 // Derived_Plugin is one row of the derived plugin load order for the mod-manager's right panel: the

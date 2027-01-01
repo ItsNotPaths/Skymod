@@ -185,7 +185,6 @@ install :: proc(source, base: string, progress: ^Progress = nil) -> bool {
 		log.infof("installer: extracted %d UI file(s) for game %s, %d asset(s) missing, %d bank file(s) unlinked", ust.written, version, ust.missing, ust.unlinked)
 	}
 	if .Records in stale {
-		// (hole mod-plugin-import :tags (records mods) :sev gap) the installer converts plugins in Data/ only, so an .esp in a user mod folder is not imported into inklib records, so its forms are not in the game (load_gamedb_mods warns).
 		records_dir, _ := filepath.join({content, RECORDS_MOD, RECORDS_DIR}, context.temp_allocator)
 		os.remove_all(records_dir) // the importer's alone
 		rst, rok := converters.import_plugins(data, plugins, records_dir, progress, ordered)
