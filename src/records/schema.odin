@@ -3,7 +3,6 @@ package records
 // The inklib schema of imported records. A link that can name several kinds is a symbol; only a
 // parent and `after` are references.
 
-import "core:encoding/json"
 import ink "../inklib/bindings"
 
 // rpg_ink_config is an inklib config for imported mods. Zero caps keep inklib's defaults.
@@ -17,17 +16,6 @@ rpg_ink_config :: proc(record_cap: u32 = 0, entry_cap: u32 = 0, mod_bytes: uint 
 		entry_cap  = entry_cap,
 		id_length  = 256, // a child id holds its owner's id and a mod name
 	}
-}
-
-// (hole schema-kind-names-cache :tags records :sev struct) kind_names parses the full RPG_SCHEMA_JSON on every call; derive or cache once from schema data or inklib.
-// kind_names is every record kind of RPG_SCHEMA_JSON, temp-allocated.
-kind_names :: proc() -> []string {
-	schema: struct {kinds: []struct {name: string}}
-	err := json.unmarshal_string(RPG_SCHEMA_JSON, &schema, allocator = context.temp_allocator)
-	assert(err == nil, "RPG_SCHEMA_JSON is not valid JSON")
-	out := make([]string, len(schema.kinds), context.temp_allocator)
-	for kind, i in schema.kinds {out[i] = kind.name}
-	return out
 }
 
 RPG_SCHEMA_JSON :: `{

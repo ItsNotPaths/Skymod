@@ -8,7 +8,6 @@ import "core:log"
 import "core:strings"
 import "../formid"
 import ink "../inklib/bindings"
-import "../records"
 
 Saved_Ink_Mod :: struct {
 	name:  string,
@@ -60,22 +59,38 @@ ink_mods :: proc(state: ^ink.State) -> []Saved_Ink_Mod {
 	return out
 }
 
-// ink_forms finds the record behind each form of `wanted`. The strings are views into the records.
+// index_lua_forms maps every native inklib record's Lua Form_ID to its (mod, kind, id).
 @(private)
-ink_forms :: proc(content: ^Content_DB, wanted: map[Form_ID]bool) -> []Saved_Ink_Form {
-	if content.records == nil || len(wanted) == 0 {return nil}
-	out := make([dynamic]Saved_Ink_Form, 0, len(wanted), context.temp_allocator)
-	for kind in records.kind_names() {
+index_lua_forms :: proc(content: ^Content_DB) {
+	clear(&content.lua_forms)
+	content.lua_forms_state = content.records
+	if content.records == nil {return}
+	kinds: u32
+	ink.kind_count(content.records, &kinds)
+	for k in 0 ..< kinds {
+		kind: string
+		if ink.kind_at(content.records, k, &kind) != .Done {continue}
 		count: u32
 		ink.record_count(content.records, kind, &count)
 		for i in 0 ..< count {
 			r: ^ink.Record
 			if ink.record_at(content.records, kind, i, &r) != .Done || ink.record_status(r) != .Present {continue}
 			id := ink.record_id(r)
+			if id in content.record_forms {continue} // an imported record has a plugin form
 			form := formid.lua_form(kind, id)
-			if form not_in wanted || id in content.record_forms {continue} // an imported record has a plugin form
-			append(&out, Saved_Ink_Form{form, ink.mod_name(ink.record_source(r)), kind, id})
+			content.lua_forms[form] = {form, ink.mod_name(ink.record_source(r)), kind, id}
 		}
+	}
+}
+
+// ink_forms finds the record behind each form of `wanted`. The strings are views into the records.
+@(private)
+ink_forms :: proc(content: ^Content_DB, wanted: map[Form_ID]bool) -> []Saved_Ink_Form {
+	if content.records == nil || len(wanted) == 0 {return nil}
+	if content.lua_forms_state != content.records {index_lua_forms(content)}
+	out := make([dynamic]Saved_Ink_Form, 0, len(wanted), context.temp_allocator)
+	for form in wanted {
+		if saved, ok := content.lua_forms[form]; ok {append(&out, saved)}
 	}
 	return out[:]
 }

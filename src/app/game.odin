@@ -544,7 +544,7 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// overlay). Lives for the whole session — outlives every cell stream AND traversal (which
 	// borrows, never owns it). Before the spawn bubble builds, so its cells get the overlay.
 	worldstate.init(&g.sim.ws)
-	g.sim.ws.content.records, g.sim.ws.content.record_forms = g.records.state, g.records.forms
+	worldstate.set_records(&g.sim.ws.content, g.records.state, g.records.forms)
 	g.up.ws = true
 
 	g.view.cam = Camera{yaw = 2.3, pitch = -0.3}

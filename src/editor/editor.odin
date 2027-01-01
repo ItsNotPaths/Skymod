@@ -147,7 +147,7 @@ reload :: proc(s: ^Session) {
 	gamedb.destroy(&s.db)
 	s.db = gamedb.open_plugins(s.plugins)
 	gamedb.load_all_records(&s.db, s.recs.state, s.recs.forms, s.recs.blobs_roots)
-	s.ws.content.records, s.ws.content.record_forms = s.recs.state, s.recs.forms
+	worldstate.set_records(&s.ws.content, s.recs.state, s.recs.forms)
 	worldstate.reset_content(&s.ws.content)
 	worldstate.load_magic(&s.ws, &s.db)
 }

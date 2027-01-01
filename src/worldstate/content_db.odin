@@ -8,9 +8,11 @@ import "../formula"
 import ink "../inklib/bindings"
 
 Content_DB :: struct {
-	records:       ^ink.State,                    // borrowed; nil when unused
-	record_forms:  map[string]string,             // borrowed: an imported record's id -> "File.esm:012FCD"
-	effect_defs:   map[Form_ID]Effect_Def,        // form -> its effect (effect_defs.odin)
+	records:         ^ink.State,                    // borrowed; nil when unused
+	record_forms:    map[string]string,             // borrowed: an imported record's id -> "File.esm:012FCD"
+	lua_forms:       map[Form_ID]Saved_Ink_Form,    // native inklib Lua Form_ID -> its record (strings borrow `records`)
+	lua_forms_state: ^ink.State,                    // `records` pointer `lua_forms` was built from
+	effect_defs:     map[Form_ID]Effect_Def,        // form -> its effect (effect_defs.odin)
 	spell_defs:    map[Form_ID]Spell_Def,         // form -> its spell (spell_defs.odin)
 	power_defs:    map[Form_ID]Power_Def,         // form -> its power or shout (power_defs.odin)
 	item_defs:     map[Form_ID]Item_Def,          // item -> what using it does (item_defs.odin)
@@ -25,6 +27,7 @@ Content_DB :: struct {
 }
 
 init_content :: proc(c: ^Content_DB) {
+	c.lua_forms = make(map[Form_ID]Saved_Ink_Form)
 	c.effect_defs = make(map[Form_ID]Effect_Def)
 	c.spell_defs = make(map[Form_ID]Spell_Def)
 	c.power_defs = make(map[Form_ID]Power_Def)
@@ -42,6 +45,7 @@ init_content :: proc(c: ^Content_DB) {
 
 // destroy_content frees every definition. `hooks` releases the callbacks the VM pinned on effects.
 destroy_content :: proc(c: ^Content_DB, hooks: ^Hooks = nil) {
+	delete(c.lua_forms)
 	for _, &d in c.effect_defs {free_effect_def(hooks, &d)}
 	delete(c.effect_defs)
 	for _, &d in c.spell_defs {free_spell_def(&d)}
@@ -68,10 +72,18 @@ destroy_content :: proc(c: ^Content_DB, hooks: ^Hooks = nil) {
 	c^ = {}
 }
 
+// set_records attaches an inklib state and indexes its native Lua forms for O(1) save lookup.
+set_records :: proc(c: ^Content_DB, state: ^ink.State, forms: map[string]string = nil) {
+	c.records, c.record_forms = state, forms
+	index_lua_forms(c)
+}
+
 // reset_content puts the definitions back to the defaults and keeps the records.
 reset_content :: proc(c: ^Content_DB, hooks: ^Hooks = nil) {
-	records, forms := c.records, c.record_forms
+	records, forms, lua_forms, indexed := c.records, c.record_forms, c.lua_forms, c.lua_forms_state
+	c.lua_forms = nil
 	destroy_content(c, hooks)
 	init_content(c)
-	c.records, c.record_forms = records, forms
+	delete(c.lua_forms)
+	c.records, c.record_forms, c.lua_forms, c.lua_forms_state = records, forms, lua_forms, indexed
 }
