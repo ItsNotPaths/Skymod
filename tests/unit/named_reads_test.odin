@@ -4,7 +4,7 @@ import "core:testing"
 import "../../src/gamedb"
 import "../../src/worldstate"
 
-// Scripts read an actor by name (<actor>.av.<Name>.<part>): an actor value's parts, a perk as the ranks held
+// Formulas and rt.lua read an actor by name (av_part): an actor value's parts, a perk as the ranks held
 // of the ranks it has, and Level. A form goes by its editor id or its plugin's file.
 @(test)
 test_named_reads :: proc(t: ^testing.T) {

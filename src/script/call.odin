@@ -4,7 +4,7 @@ package script
 //
 // The Papyrus fence. What keeps legacy scripts running is a compatibility layer over the engine's. New
 // systems use the engine layer, and nothing in it needs the other.
-//   Papyrus: papyrus_ids.odin here; in lua/, papyrus.odin, rt.odin, rt.lua, params.lua, the instances and
+//   Papyrus: papyrus_ids.odin here; in lua/, papyrus.odin, rt.odin, rt.lua, the instances and
 //     their events (instances, events, fragments, scenes, transitions, triggers, barks, procedures, loader's
 //     scripts, persist's members) and the console.
 //   Engine: in lua/, lua.odin, ref.odin, world_*.odin, stubs.lua, behaviors.odin, hooks.odin and

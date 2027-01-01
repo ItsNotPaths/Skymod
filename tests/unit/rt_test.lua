@@ -1,6 +1,7 @@
 -- skymod.rt against hand-written classes shaped like converted scripts. Run by rt_test.odin on
 -- a VM whose ref 0x1234 is a plain ObjectReference (no gamedb).
 local rt = require('skymod.rt')
+local world = require('skymod.world')
 
 local files = {
   objectreference = [[
@@ -205,11 +206,14 @@ assert(not pcall(function() return lever.pulld end), "a read of an unknown name 
 assert(not pcall(function() lever.TickRate = 1 end), "TickRate is fixed")
 assert(lever:IsAnimRunning("x") == false, "an instance reaches natives its class files lack")
 
--- a bare ref reaches the fields of the scripts on it
-assert(ref(0x2000).fired == 1, "field read through the ref")
-ref(0x2000).fired = 7
-assert(lever.fired == 7, "field write through the ref")
-assert(not pcall(function() return ref(0x2000).nothing end), "unknown name on a ref errors")
+-- a bare ref has no fields or methods, even with a script on it: rt.cast, rt.call and world reach those
+local bare = ref(0x2000)
+assert(debug.getmetatable(bare).__index == nil and debug.getmetatable(bare).__newindex == nil, "refs have no __index")
+assert(not pcall(function() return bare.fired end), "no field read through a ref")
+assert(not pcall(function() bare.fired = 7 end), "no field write through a ref")
+assert(not pcall(function() return bare:IsDisabled() end), "no method through a ref")
+assert(rt.cast(bare, "Lever").fired == 1, "rt.cast gives the script's fields")
+assert(world.ObjectReference.IsDisabled(bare) == false, "a world verb takes the ref")
 
 -- auto state: entered at creation, without OnBeginState; rt.state adds handlers to a state
 files.door = [[
@@ -225,6 +229,24 @@ files.door = [[
 local door = rt.instance(ref(0x2004), "Door")
 assert(door.vars["::state"] == "Waiting" and not door.began, "starts in its auto state, no OnBeginState")
 assert(door:Knock() == "waiting", "a handler added with rt.state")
+
+-- rt.goto_state: OnEndState in the old state, the change, then OnBeginState in the new one
+files.valve = [[
+  local rt = require('skymod.rt')
+  local C = rt.class("Valve", "ObjectReference")
+  C.__vars = { log = rt.string("") }
+  function C:OnEndState() self.log = self.log .. "end:" .. self.vars["::state"] .. " " end
+  local Open, Shut = rt.state(C, "Open"), rt.state(C, "Shut")
+  function Open:OnBeginState() self.log = self.log .. "open:" .. self.vars["::state"] .. " " end
+  function Open:OnEndState() self.log = self.log .. "close:" .. self.vars["::state"] .. " " end
+  return C
+]]
+local valve = rt.instance(ref(0x2016), "Valve")
+rt.goto_state(valve, "Open")
+rt.goto_state(valve, "Shut")
+assert(valve.log === "end: open:Open close:Open ", "each handler sees its own state; a missing one is skipped")
+rt.goto_state(valve, nil)
+assert(valve.vars["::state"] === "", "no state is the empty state")
 
 -- sequences: ordered stages that save by name
 files.boat = [[
@@ -246,18 +268,10 @@ assert(boat.stage == S.Sailing, "and restores to the same stage")
 rt.restore_var(ref(0x2005), "boat", "stage", "Sunk")
 assert(boat.stage == S.Docked, "an unknown saved stage falls back to the first")
 
--- a bare ref: its scripts' functions before its engine class; a field two scripts share is an error
-files.second = [[
-  local rt = require('skymod.rt')
-  local C = rt.class("Second", "ObjectReference")
-  C.__vars = { fired = rt.int(3) }
-  return C
-]]
-rt.instance(ref(0x2000), "Second")
-assert(not pcall(function() return ref(0x2000).fired end), "a field on two scripts is ambiguous")
-assert(ref(0x2004):Knock() == "waiting", "a bare ref reaches its script's state function")
+-- rt.call on a bare ref: its scripts' functions before its engine class
+assert(rt.call(ref(0x2004), "Knock") == "waiting", "a bare ref reaches its script's state function")
 
--- a declared field that holds nil is still a field: by name, through a ref, and in a save
+-- a declared field that holds nil is still a field: by name and in a save
 files.keeper = [[
   local rt = require('skymod.rt')
   local C = rt.class("Keeper", "ObjectReference")
@@ -278,9 +292,9 @@ local function keeper_changes()
   return changes
 end
 local keeper = rt.instance(KEEPER, "Keeper", { home = r, seats = { r, nil, r, nil, _n = 4 } })
-assert(keeper.owner == nil and KEEPER.owner == nil, "an empty field reads nil")
+assert(keeper.owner == nil, "an empty field reads nil")
 assert(next(keeper_changes()) == nil, "a fresh instance has nothing to save")
-KEEPER.owner = r
+keeper.owner = r
 assert(keeper.owner == r, "an empty field takes a write")
 keeper.owner = nil
 assert(keeper.owner == nil and next(keeper_changes()) == nil, "back at its start value")
@@ -314,7 +328,7 @@ boat.stage = S.Docked
 assert(boat.stage + 1 == S.Sailing and 1 + S.Sailing == S.Arrived, "stage + n")
 assert(S.Arrived + 1 == S.Arrived, "past the end stays")
 
--- arguments: script functions declare parameters; natives take their CK defaults, or named ones
+-- arguments: script functions declare parameters with rt.params; a native's defaults are in its verb
 files.launcher = [[
   local rt = require('skymod.rt')
   local C = rt.class("Launcher", "ObjectReference")
@@ -328,43 +342,20 @@ assert(launcher:Launch("t") == "t/1.5/false", "defaults fill the missing argumen
 assert(launcher:Launch{ target = "t", loud = true } == "t/1.5/true", "named arguments")
 assert(not pcall(function() launcher:Launch{ speed = 2 } end), "a required argument is required")
 assert(not pcall(function() launcher:Launch{ target = "t", sped = 2 } end), "an unknown name is an error")
--- a converted script function takes its CK defaults from the generated table, also on a subclass
-files.arenascript = [[
+files.sublauncher = [[
   local rt = require('skymod.rt')
-  local C = rt.class("ArenaScript", "Quest")
-  C.__vars = {}
-  C.__fn["picknextfight"] = function(self, offset) return offset end
-  return C
-]]
-files.arenachild = [[
-  local rt = require('skymod.rt')
-  local C = rt.class("ArenaChild", "ArenaScript")
+  local C = rt.class("SubLauncher", "Launcher")
   C.__vars = {}
   return C
 ]]
-assert(rt.instance(ref(0x2101), "ArenaScript"):PickNextFight() == 0, "a converted function's default")
-assert(rt.instance(ref(0x2102), "ArenaChild"):PickNextFight() == 0, "the default through the class chain")
+assert(rt.instance(ref(0x2102), "SubLauncher"):Launch("t") == "t/1.5/false", "the defaults through the class chain")
 local plain = ref(0x3000)
-plain:Disable()
-assert(plain:IsDisabled() == true, "a native with every argument defaulted")
+rt.call(plain, "Disable")
+assert(rt.call(plain, "IsDisabled") == true, "a native with every argument defaulted")
 
 assert(not pcall(function() launcher:Launch() end), "a required argument is required by position too")
 assert(launcher:Launch(nil) == "nil/1.5/false", "a nil passed on purpose is an argument")
 assert(not pcall(function() launcher:Launch("t", nil) end), "and does not take the default")
--- a parameter whose default is None is optional (wicrowdtriggerscript.registerspectatoraliases)
-files.wicrowdtriggerscript = [[
-  local rt = require('skymod.rt')
-  local C = rt.class("WICrowdTriggerScript", "ObjectReference")
-  C.__vars = {}
-  function C:RegisterSpectatorAliases(...) return select("#", ...), ... end
-  return C
-]]
-local crowd = rt.instance(ref(0x2012), "WICrowdTriggerScript")
-local count, first, second = crowd:RegisterSpectatorAliases("one")
-assert(count == 20 and first == "one" and rawequal(second, nil), "an omitted None default is nil")
-count, first, second = crowd:RegisterSpectatorAliases{ Alias1 = "one", Alias2 = "two" }
-assert(count == 20 and second == "two", "and can be named")
-assert(not pcall(function() crowd:RegisterSpectatorAliases() end), "its first parameter stays required")
 
 -- GetState starts empty; a name on two scripts or on both a member and a function is an error
 assert(valued.vars["::state"] == "", "the empty state before any GotoState")
@@ -385,7 +376,7 @@ files.third = [[
   return C
 ]]
 rt.instance(ref(0x2004), "Third")
-assert(not pcall(function() return ref(0x2004):Knock() end), "two scripts' different functions are ambiguous")
+assert(not pcall(rt.call, ref(0x2004), "Knock"), "two scripts' different functions are ambiguous")
 
 -- round 4: a field typed as a script reads as that script's instance; a bare number in __vars
 -- is an error that names the field; rt.guard runs code under the budget

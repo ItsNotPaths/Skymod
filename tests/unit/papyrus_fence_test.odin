@@ -70,9 +70,7 @@ test_fence_no_papyrus_installed :: proc(t: ^testing.T) {
 	bench_init(t, &b)
 	defer bench_destroy(&b)
 	testing.expect(t, !b.vm.papyrus, "no Papyrus layer")
-	run(t, &b, `for _, name in ipairs({ "skymod.rt", "skymod.params" }) do
-			assert(package.preload[name] == nil and not pcall(require, name), name)
-		end
+	run(t, &b, `assert(package.preload["skymod.rt"] == nil and not pcall(require, "skymod.rt"), "skymod.rt")
 		for _, name in ipairs({ "native_call", "Debug", "Game", "Utility", "ObjectReference", "Actor", "Form", "Math" }) do
 			assert(_G[name] == nil, name)
 		end

@@ -16,11 +16,8 @@ import "../../worldstate"
 
 @(private)
 RT_SRC :: #load("rt.lua", string)
-@(private)
-PARAMS_SRC :: #load("params.lua", string) // generated: tools/pexdump --emit-params
 
-// setup_rt registers the hooks rt.lua calls and makes `require('skymod.rt')` and
-// `require('skymod.params')` load them.
+// setup_rt registers the hooks rt.lua calls and makes `require('skymod.rt')` load it.
 @(private)
 setup_rt :: proc(vm: ^VM) -> bool {
 	L := vm.L
@@ -58,7 +55,7 @@ setup_rt :: proc(vm: ^VM) -> bool {
 	push_globals(L)
 	lua.setglobal(L, "__globals")
 
-	return preload(L, "skymod.params", PARAMS_SRC) && preload(L, "skymod.rt", RT_SRC)
+	return preload(L, "skymod.rt", RT_SRC)
 }
 
 
@@ -241,14 +238,14 @@ faction_flag :: proc(name: string) -> (u32, bool) {
 	return 0, false
 }
 
-// __av_part(ref, name, part) reads ref.av.<name>.<part> (worldstate.av_part).
+// __av_part(ref, name, part) reads a part of an actor value (worldstate.av_part).
 @(private)
 rt_av_part :: proc "c" (L: ^lua.State) -> c.int {
 	vm := cast(^VM)lua.touserdata(L, UPVAL_VM)
 	context = vm.host_context
 	form, _ := ref_form(L, 1)
 	part, ok := reflect.enum_from_name(worldstate.AV_Part, strings.to_pascal_case(to_string(L, 3), context.temp_allocator))
-	if !ok {return c.int(lua.L_error(L, "read an actor value as .av.<Name>.value, .capacity or .amount"))}
+	if !ok {return c.int(lua.L_error(L, "an actor value's part is value, capacity or amount"))}
 	lua.pushnumber(L, lua.Number(worldstate.av_part(vm.ctx.ws, vm.ctx.db, worldstate.resolve(vm.ctx.ws, form), to_string(L, 2), part)))
 	return 1
 }
@@ -270,6 +267,7 @@ preload :: proc(L: ^lua.State, name: cstring, src: string) -> bool {
 	return true
 }
 
+// (hole rt-class-chain-unify :tags script :sev struct) rt_class_chain and engine_chain compute a form's engine class chain in two different ways (rt_class_chain skips PlayerRef resolution and placed/created NPC_ detection); unify them onto engine_chain.
 // __class_chain(ref) lists the classes a ref's methods resolve through, most-derived first. A chain has one
 // table, which the registry keeps.
 @(private)

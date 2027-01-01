@@ -13,21 +13,22 @@ import "../../worldstate"
 
 @(private)
 QUEST_VERBS :: `
+local world = require("skymod.world")
+local Quest = world.Quest
 local function quest(q)
   if not q then error("no such quest", 0) end
   return q
 end
-cmd.def("setstage", function(q, n) print(quest(q):SetCurrentStageID(n)) end, "setstage <quest> <stage>")
-cmd.def("getstage", function(q) print(quest(q):GetCurrentStageID()) end, "getstage <quest>")
-cmd.def("startquest", function(q) print(quest(q):Start()) end, "startquest <quest>")
-cmd.def("stopquest", function(q) quest(q):Stop() end, "stopquest <quest>")
-cmd.def("completequest", function(q) quest(q):CompleteQuest() end, "completequest <quest>")
-cmd.def("resetquest", function(q) quest(q):Reset() end, "resetquest <quest>")
+cmd.def("setstage", function(q, n) print(Quest.SetCurrentStageID(quest(q), n)) end, "setstage <quest> <stage>")
+cmd.def("getstage", function(q) print(Quest.GetCurrentStageID(quest(q))) end, "getstage <quest>")
+cmd.def("startquest", function(q) print(Quest.Start(quest(q))) end, "startquest <quest>")
+cmd.def("stopquest", function(q) Quest.Stop(quest(q)) end, "stopquest <quest>")
+cmd.def("completequest", function(q) Quest.CompleteQuest(quest(q)) end, "completequest <quest>")
+cmd.def("resetquest", function(q) Quest.Reset(quest(q)) end, "resetquest <quest>")
 cmd.def("movetoqt", function(q)
   local r = __quest_target(quest(q))
-  if r then player:MoveTo(r) else print("no target") end
+  if r then world.ObjectReference.MoveTo(player, r) else print("no target") end
 end, "movetoqt <quest> — move to the target of its first shown objective")
-cmd.def("kill", function(r) (r or sel):Kill() end, "kill [actor] (default: selection)")
 `
 
 repl_register_quest_verbs :: proc(repl: ^Repl) -> bool {

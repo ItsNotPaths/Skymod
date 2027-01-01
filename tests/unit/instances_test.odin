@@ -1088,7 +1088,7 @@ assert(__inits_at_return == 1, "OnInit ran inside PlaceAtMe")`)
 	testing.expect(t, slua.do_string(&f.vm, `assert(__loads == 1 and __ticks == 1, tostring(__loads) .. "/" .. tostring(__ticks))`), "joins its cell and ticks")
 
 	slua.save_scripts(&f.vm)
-	testing.expect(t, slua.do_string(&f.vm, `__placed:Delete()`), "delete")
+	testing.expect(t, slua.do_string(&f.vm, `require("skymod.world").ObjectReference.Delete(__placed)`), "delete")
 	slua.tick_end(&f.vm, 1.0 / 60)
 	testing.expect(t, slua.do_string(&f.vm, `assert(__ticks == 1)`), "a deleted ref stops ticking")
 	for id in f.ws.created {testing.expect(t, id not_in f.ws.script_state, "its saved state goes")}
@@ -1495,7 +1495,7 @@ test_kill_events :: proc(t: ^testing.T) {
 	VICTIM :: script.Form_ID(0x600)
 	slua.attach(&f.vm, VICTIM, []esm.Script_Attach{{name = "Mortal"}}, false)
 
-	testing.expect(t, slua.do_string(&f.vm, `ref(0x600):Kill(ref(0x14)); ref(0x600):Kill(ref(0x14))`), "Kill twice")
+	testing.expect(t, slua.do_string(&f.vm, `Actor.Kill(ref(0x600), ref(0x14)); Actor.Kill(ref(0x600), ref(0x14))`), "Kill twice")
 	slua.tick_deaths(&f.vm, &f.ws)
 	slua.drain(&f.vm)
 	testing.expect(t, slua.do_string(&f.vm, `assert(__log == "dying;death;" and __killer == ref(0x14), __log)`), "OnDying then OnDeath, once")
@@ -1675,13 +1675,14 @@ test_script_factions :: proc(t: ^testing.T) {
 }
 
 MOMENT_LUA :: `local rt = require('skymod.rt')
+local world = require('skymod.world')
 local C = rt.class("Moment", nil)
 C.__vars = { ["::label_var"] = { type = "String", default = nil } }
 C.__autoprop["label"] = "::label_var"
 C.__fn["oneffectstart"] = function(self)
   local t = self:GetTargetActor()
   __moment = self.vars["::label_var"]
-  __read = { hp = t.av.Health.capacity, perk = t:HasPerk("MomentPerk") }
+  __read = { hp = world.av_max(t, "Health"), perk = world.Actor.HasPerk(t, "MomentPerk") }
 end
 function C:OnTick() self:SetActive(__on ~= false) end
 return C
@@ -1695,12 +1696,13 @@ test_effect_behavior_and_script :: proc(t: ^testing.T) {
 	f: Fixture
 	fixture_init(t, &f, "skymod_instances_effect_behavior", {
 		{"moment.lua", MOMENT_LUA},
-		{"behaviors/burn.lua", `return { on_land = function(fx)
-	local health = fx.target.av.Health.value
+		{"behaviors/burn.lua", `local world = require("skymod.world")
+return { on_land = function(fx)
+	local health = world.av(fx.target, "Health")
 	if health <= 0 then return false end
 	fx.d.set, fx.m.set = fx.m.value, health * 0.5 / fx.m.value
 end }`},
-		{"behaviors/sturdy.lua", `return { on_land = function(fx) return fx.target.av.Health.value > 1000 end }`},
+		{"behaviors/sturdy.lua", `return { on_land = function(fx) return require("skymod.world").av(fx.target, "Health") > 1000 end }`},
 	})
 	defer fixture_destroy(&f)
 	BURN_FIELDS :: `"tags": ["magic.fire"], "stat_mods": [{"stat": "Health", "detrimental": true}]}`
@@ -1736,12 +1738,12 @@ end }`},
 		slua.tick_end(&f.vm, 1)
 	}
 	testing.expect(t, slua.do_string(&f.vm, `assert(__moment == "hi", tostring(__moment))`), "the moment script got its property")
-	testing.expect(t, slua.do_string(&f.vm, `assert(__read.hp == 100 and __read.perk == true, tostring(__read.hp))`), ".av read, and a perk named by editor id")
+	testing.expect(t, slua.do_string(&f.vm, `assert(__read.hp == 100 and __read.perk == true, tostring(__read.hp))`), "an actor value read, and a perk named by editor id")
 	testing.expect_value(t, worldstate.av_current(&f.ws, &f.db, TARGET, "Health"), 62.5) // off from the tick after the switch: 3 s of 4
 	testing.expect(t, f.ws.effects[h].inactive, "its script switched it off")
 }
 
-// A ref reaches a condition function by name when no native implements it, a declared stub
+// rt.call reaches a condition function by name when no native implements it, a declared stub
 // included: Is/Has ones answer booleans, the rest numbers, and a number parameter takes an AV name.
 @(test)
 test_ref_condition_functions :: proc(t: ^testing.T) {
@@ -1750,12 +1752,13 @@ test_ref_condition_functions :: proc(t: ^testing.T) {
 	defer fixture_destroy(&f)
 	worldstate.av_set_base(&f.ws, 0x700, "Health", 100)
 	testing.expect(t, slua.do_string(&f.vm, `
-require('skymod.rt')
+local rt = require('skymod.rt')
 local a = ref(0x700)
-assert(a:IsUndead() == false, "IsUndead is a boolean")
-assert(a:IsHostileToActor(ref(0x701)) == false, "a condition beats the declared stub")
-assert(a:GetActorValuePercent("Health") == 1, tostring(a:GetActorValuePercent("Health")))
-local ok, err = pcall(function() return a:GetActorValuePercent("NoSuchAV") end)
+assert(rt.call(a, "IsUndead") == false, "IsUndead is a boolean")
+assert(rt.call(a, "IsHostileToActor", ref(0x701)) == false, "a condition beats the declared stub")
+local percent = rt.call(a, "GetActorValuePercent", "Health")
+assert(percent == 1, tostring(percent))
+local ok, err = pcall(rt.call, a, "GetActorValuePercent", "NoSuchAV")
 assert(not ok and err:find("GetActorValuePercent: expected a number or an actor value name", 1, true), tostring(err))
 `), "condition calls")
 }
@@ -1873,8 +1876,7 @@ test_power_records :: proc(t: ^testing.T) {
 @(test)
 test_consumable_records :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_consumables", {{"behaviors/luckygold.lua", `local rt = require('skymod.rt')
-return { on_land = function(fx) fx.target:AddItem("Gold001", rt.static("Utility", "RandomInt", 10, 50)) end }`}})
+	fixture_init(t, &f, "skymod_instances_consumables", {{"behaviors/luckygold.lua", `return { on_land = function(fx) ObjectReference.AddItem(fx.target, "Gold001", Utility.RandomInt(10, 50)) end }`}})
 	defer fixture_destroy(&f)
 	MUG, SCROLL :: gamedb.Form_ID(0x5000), gamedb.Form_ID(0x5001)
 	ACTOR, TARGET :: gamedb.Form_ID(0x700), gamedb.Form_ID(0x701)
@@ -1941,16 +1943,17 @@ test_apply_effect :: proc(t: ^testing.T) {
 
 @(private = "file")
 HOOKS_LUA :: `local rt = require('skymod.rt')
+local world = require('skymod.world')
 local C = rt.class("Hooks", nil)
 C.__fn["ongameloaded"] = function(self)
-  rt.hook("Double", { magichit = function(e) if e.source:HasTag("magic.fire") then e.m.mult = e.m.mult * 2 end end })
+  rt.hook("Double", { magichit = function(e) if world.has_tag(e.source, "magic.fire") then e.m.mult = e.m.mult * 2 end end })
   rt.hook("Plus", { magichit = function(e) e.m.add = e.m.add + 10 end })
   rt.hook("Broken", { magichit = function(e) error("broken hook") end })
   rt.hook("Gone", { magichit = function(e) return false end })
   rt.hook("Gone", nil)
   rt.hook("Huge", { magichit = function(e) if e.m.value > 1000 then return false end end })
   rt.hook("Cost", { magiccost = function(c)
-    if c.source:HasTag("forbidden") then return false end
+    if world.has_tag(c.source, "forbidden") then return false end
     c.cost.mult = c.cost.mult / 2
   end })
   rt.hook("Stance", { meleecost = function(c)
@@ -2116,7 +2119,7 @@ test_resist_hook :: proc(t: ^testing.T) {
 @(test)
 test_stacking_records :: proc(t: ^testing.T) {
 	f: Fixture
-	fixture_init(t, &f, "skymod_instances_stacking", {{"behaviors/cure.lua", `return { on_land = function(fx) fx.target:DispelTagged("disease") end }`}})
+	fixture_init(t, &f, "skymod_instances_stacking", {{"behaviors/cure.lua", `return { on_land = function(fx) Actor.DispelTagged(fx.target, "disease") end }`}})
 	defer fixture_destroy(&f)
 	load_records(t, &f.vm, `
 		{"verb": "define", "kind": "magic_effect", "id": "burn", "stat_mods": [{"stat": "Health", "detrimental": true}]},

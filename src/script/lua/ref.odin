@@ -8,7 +8,7 @@ package script_lua
 // `tostring(ref)` self-describes as `[Class 0xFORMID "editorid"]`, and `==` is form
 // identity. One userdata per Form_ID, kept in a WEAK-VALUED registry cache so
 // `push_ref` twice for the same form yields the same object and GC reclaims handles
-// nothing references. The Papyrus layer adds `ref:Method(args)`.
+// nothing references. A ref has no methods or fields: scripts pass it to world.<Class>.<Method>.
 
 import "core:c"
 import "core:fmt"

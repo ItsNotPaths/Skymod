@@ -114,7 +114,7 @@ end
 
 local function parent_of(cls) return cls.__parent and rt.load(cls.__parent) end
 
--- (hole lua-startup-bind :tags script :sev polish :needs transpiler-procedural) flatten inherited class tables and bind direct Odin C-functions once at startup so calls skip class-chain walks and dynamic native dispatch.
+-- (hole lua-startup-bind :tags script :sev polish) flatten inherited class tables and bind direct Odin C-functions once at startup so calls skip class-chain walks and dynamic native dispatch.
 -- lookup finds a function up the class chain, the current state's table before each level's
 -- default one. Cached per class and state; a miss caches false.
 local function lookup(cls, state, lname)
@@ -710,12 +710,8 @@ end
 -- ── arguments ───────────────────────────────────────────────────────────────
 -- A parameter list is { {name, default}, ... } in declaration order; an entry with no default is
 -- required. A call may leave out trailing arguments, which take their defaults, or pass one plain
--- table of named arguments: `self:MoveTo{ akTarget = m, afZOffset = 50.0 }`.
-
-local ok_params, generated = pcall(require, 'skymod.params') -- "class.fn" -> list, from the CK sources
-local native_params = ok_params and generated.natives or {}
-local script_params = ok_params and generated.scripts or {} -- converted script functions
-local OPT_NIL = ok_params and generated.NIL -- a default of None, which a list cannot hold as nil
+-- table of named arguments: `self:Launch{ target = m, speed = 2.0 }`. Only functions declared with
+-- rt.params have one: a native's defaults are in its world verb.
 
 local function with_defaults(list, ...)
   local n, first = select('#', ...), ...
@@ -733,7 +729,7 @@ local function with_defaults(list, ...)
     end
     if not passed then
       if #p < 2 then error("missing argument '" .. p[1] .. "'", 3) end
-      if p[2] ~= OPT_NIL then v = p[2] end
+      v = p[2]
     end
     out[i] = v
   end
@@ -754,7 +750,7 @@ function rt.params(cls, name, list) cls.__params[low(name)] = list end
 local function params_of(cls, lname)
   local c = cls
   while c do
-    local p = c.__params[lname] or script_params[low(c.__name) .. "." .. lname]
+    local p = c.__params[lname]
     if p then return p end
     c = parent_of(c)
   end
@@ -782,19 +778,10 @@ local function unknown_native(class, fn)
   return nil
 end
 
--- engine_fn is the native class.fn and its argument defaults.
-local function engine_fn(class, fn)
-  local _, f = resolve_class_fn(class, fn)
-  if f then return f, native_params[low(class .. "." .. fn)] end
-end
-
-function rt.native(class, fn, global)
+function rt.native(class, fn)
   if waits[low(class .. "." .. fn)] then return function() warn_wait(fn) end end
-  local f, p = engine_fn(class, fn)
-  if not f then return function() return unknown_native(class, fn) end end
-  if not p then return f end
-  if global then return function(...) return f(with_defaults(p, ...)) end end
-  return function(self, ...) return f(self, with_defaults(p, ...)) end
+  local _, f = resolve_class_fn(class, fn)
+  return f or function() return unknown_native(class, fn) end
 end
 
 -- ── calls ───────────────────────────────────────────────────────────────────
@@ -830,11 +817,11 @@ local function condition_method(name)
   return m
 end
 
--- engine_method is what the engine does for recv:name(), and its argument defaults: a native on the form's
--- class chain, else the condition function of that name; nil for none.
+-- engine_method is what the engine does for recv:name(): a native on the form's class chain, else the
+-- condition function of that name; nil for none.
 local function engine_method(recv, name)
-  local class, f = resolve_class_fn(class_chain(recv), name)
-  if f then return f, native_params[low(class .. "." .. name)] end
+  local _, f = resolve_class_fn(class_chain(recv), name)
+  if f then return f end
   if has_condition(name) then return condition_method(name) end
 end
 
@@ -847,16 +834,15 @@ function rt.call(recv, name, ...)
     if p then return f(self, with_defaults(p, ...)) end
     return f(self, ...)
   end
-  local m, p = engine_method(recv, name)
+  local m = engine_method(recv, name)
   if not m then return unknown_native(class_of(form_of(recv)), name) end
-  if p then return m(recv, with_defaults(p, ...)) end
   return m(recv, ...)
 end
 
 -- ── names ───────────────────────────────────────────────────────────────────
--- Hand-written code reads and writes fields as `self.x`, and calls as `self:Name()`; a bare ref
--- reaches the fields and functions of the scripts on it the same way. Converted code uses `vars`
--- and rt.call directly.
+-- Hand-written code reads and writes an instance's fields as `self.x`, and calls as `self:Name()`. A bare
+-- ref has neither: use world.<Class>.<Method>(ref), rt.call(ref, name), rt.get(ref, prop), or rt.cast to
+-- its script. Converted code uses `vars` and rt.call directly.
 
 -- name_of says what `k` is on an instance: the vars key of its declared field, true for a function, PROP for a
 -- property with get/set functions, or false. In order: a field as written, a script function, a
@@ -928,52 +914,6 @@ Instance.__newindex = function(inst, k, v)
   inst.vars[n] = v
 end
 
--- field_owner is the one script on ref `r` with a field or property `k`. Two is an error: which
--- one was meant needs `rt.cast(r, "Script")`.
-local function field_owner(r, k)
-  local owner
-  for _, inst in ipairs(ordered[r] or {}) do
-    local n = name_of(inst, k)
-    if type(n) == "string" or n == PROP then
-      if owner then error("'" .. tostring(k) .. "' is a field of more than one script on " .. tostring(r) .. "; rt.cast to one", 3) end
-      owner = inst
-    end
-  end
-  return owner
-end
-
-local function engine_prop(r, k)
-  local cls = rt.load(class_of(r))
-  return cls and defines(cls, "__propget_" .. low(k))
-end
-
-local Ref = debug.getregistry()["skymod.ref"]
--- ref.av.<Name>.value, .capacity or .amount: the naming rule's actor value read.
-local function av_of(r)
-  return setmetatable({}, { __index = function(_, name)
-    return setmetatable({}, { __index = function(_, part) return av_part(r, name, part) end })
-  end })
-end
-
-Ref.__index = function(r, k)
-  if k == "av" then return av_of(r) end
-  local owner = field_owner(r, k)
-  if owner then return owner[k] end
-  if engine_prop(r, k) then return rt.get(r, k) end
-  if resolve(r, low(k)) or engine_method(r, k) then return caller(k) end
-  no_name(r, k)
-end
-Ref.__newindex = function(r, k, v)
-  local owner = field_owner(r, k)
-  if owner then
-    owner[k] = v
-  elseif engine_prop(r, k) then
-    rt.set(r, k, v)
-  else
-    no_name(r, k)
-  end
-end
-
 function rt.static(class, name, ...)
   local cls = rt.load(class)
   local f = cls and lookup(cls, nil, low(name))
@@ -982,11 +922,7 @@ function rt.static(class, name, ...)
     if p then return f(with_defaults(p, ...)) end
     return f(...)
   end
-  if waits[low(class .. "." .. name)] then return warn_wait(name) end
-  local nf, p = engine_fn(class, name)
-  if not nf then return unknown_native(class, name) end
-  if p then return nf(with_defaults(p, ...)) end
-  return nf(...)
+  return rt.native(class, name)(...)
 end
 
 function rt.parent(self, class, name, ...)
@@ -1001,6 +937,15 @@ function rt.parent(self, class, name, ...)
   -- a patch that takes a parent's waits takes its OnTick too; a subclass's chained call finds none
   if low(name) ~= "ontick" then warn_once("parent:" .. low(class) .. "." .. low(name), "no parent '" .. name .. "' above " .. class) end
   return nil
+end
+
+-- rt.goto_state is Papyrus GotoState: OnEndState runs in the old state, then OnBeginState in the new one.
+function rt.goto_state(self, state)
+  local leave = lookup(self.class, state_of(self), "onendstate")
+  if leave then leave(self) end
+  self.vars["::state"] = state or ""
+  local enter = lookup(self.class, state_of(self), "onbeginstate")
+  if enter then enter(self) end
 end
 
 -- rt.event runs a handler if the instance has one, isolated: an error or a runaway loop ends this
@@ -1213,18 +1158,17 @@ rt.global = __globals
 -- It runs after every mod's hook, so resistance has the last say, as in vanilla. rt.hook("Resist", ...)
 -- replaces it there; nil removes it.
 resist = function(e)
-  local src = e.source
-  if not e.effect:HasTag("hostile") then return end
-  if src and (src:HasTag("ignore_resist") or src:HasTag("disease")) then return end
-  local av = e.target.av
-  local cap = av.ResistCap.value
-  local function keep(name) return 1 - math.min(av[name].value, cap) / 100 end
-  if src and src:HasTag("poison") then
+  local src, has_tag = e.source, world.has_tag
+  if not has_tag(e.effect, "hostile") then return end
+  if has_tag(src, "ignore_resist") or has_tag(src, "disease") then return end
+  local cap = av_part(e.target, "ResistCap", "value")
+  local function keep(name) return 1 - math.min(av_part(e.target, name, "value"), cap) / 100 end
+  if has_tag(src, "poison") then
     e.m.mult = e.m.mult * keep("PoisonResist")
     return
   end
   e.m.mult = e.m.mult * keep("MagicResist")
-  local own = e.effect:GetResistance()
+  local own = world.MagicEffect.GetResistance(e.effect)
   if own ~= "" and own ~= "MagicResist" then e.m.mult = e.m.mult * keep(own) end
 end
 

@@ -3,7 +3,7 @@ package script_lua
 // The dev console REPL — the Phase-4 native-testing loop and the user's visual
 // verify surface (mydocs/script-runtime-decisions.md, "Console"). It evaluates typed
 // lines on the SAME gameplay VM the transpiled scripts run on, so every registered
-// native is a console command the instant it lands: type `sel:Disable()` (or the CE
+// native is a console command the instant it lands: type `sel.disable` (or the CE
 // alias) and watch it apply through the worldstate overlay. Output (results, print,
 // errors) is captured line-by-line for the host panel to render — the module carries
 // no imgui dependency, so it unit-tests headless.
@@ -87,21 +87,27 @@ function cmd.help(name)
   end
 end
 
--- Built-in verbs — pure registry calls, so they work headless. A nil ref falls back
+-- Built-in verbs — pure world calls, so they work headless. A nil ref falls back
 -- to the current selection (sel), matching CE's "command acts on the picked ref".
-cmd.def("disable", function(r) (r or sel):Disable() end, "disable a ref (default: selection)")
-cmd.def("enable",  function(r) (r or sel):Enable()  end, "enable a ref")
-cmd.def("delete",  function(r) (r or sel):Delete()  end, "delete a ref")
+local world = require("skymod.world")
+local Ref = world.ObjectReference
+local function target(r) return r or sel or error("no ref: nothing is selected", 0) end
+
+cmd.def("call", require("skymod.rt").call, "cmd.call(ref, \"Method\", ...) — run a method on a ref; also ref.method args")
+cmd.def("disable", function(r) Ref.Disable(target(r)) end, "disable a ref (default: selection)")
+cmd.def("enable",  function(r) Ref.Enable(target(r))  end, "enable a ref")
+cmd.def("delete",  function(r) Ref.Delete(target(r))  end, "delete a ref")
+cmd.def("kill",    function(r) world.Actor.Kill(target(r)) end, "kill [actor] (default: selection)")
 cmd.def("scale",   function(a, b)
   local r, s = sel, a
   if type(a) ~= "number" then r, s = a, b end
-  r:SetScale(s)
+  Ref.SetScale(target(r), s)
 end, "setscale [ref] <scale>")
-cmd.def("getscale", function(r) print((r or sel):GetScale()) end, "print a ref's scale")
+cmd.def("getscale", function(r) print(Ref.GetScale(target(r))) end, "print a ref's scale")
 cmd.def("moveto",  function(a, b)
   local r, t = sel, a
   if b ~= nil then r, t = a, b end
-  r:MoveTo(t)
+  Ref.MoveTo(target(r), t)
 end, "moveto [ref] <target>")
 cmd.def("god", function() print("god mode: no host handler registered") end, "toggle god mode")
 -- prid <formid>: make a ref the current selection (CE 'pick reference by id'). Accepts a raw id or

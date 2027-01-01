@@ -59,10 +59,10 @@ test_repl_ref_identity_and_dispatch :: proc(t: ^testing.T) {
 	// The player global and Game.GetPlayer() are the SAME cached userdata → == holds.
 	testing.expect_value(t, joined(slua.repl_eval(&repl, "player == Game.GetPlayer()")), "true")
 
-	// Method dispatch through a ref writes the overlay (player:Disable()).
-	slua.repl_eval(&repl, "player:Disable()")
+	// A dotted CE line runs the method on the ref and writes the overlay.
+	slua.repl_eval(&repl, "player.disable")
 	d, found := worldstate.get(&ws, ws.player)
-	testing.expect(t, found && .Disabled in d.live && d.disabled, "player:Disable() wrote overlay")
+	testing.expect(t, found && .Disabled in d.live && d.disabled, "player.disable wrote overlay")
 }
 
 @(test)
@@ -108,7 +108,7 @@ test_repl_selection_default :: proc(t: ^testing.T) {
 	out := joined(slua.repl_eval(&repl, "sel"))
 	testing.expect(t, strings.contains(out, "00044444"), "sel prints its form id")
 
-	// End-to-end CE wiring: a BARE `enable` (no parens) preprocesses to cmd.enable() → sel:Enable()
+	// End-to-end CE wiring: a BARE `enable` (no parens) preprocesses to cmd.enable()
 	// → overlay, flipping the Disabled delta off.
 	slua.repl_eval(&repl, "enable")
 	d2, _ := worldstate.get(&ws, form)
@@ -139,13 +139,38 @@ test_repl_quest_dispatch :: proc(t: ^testing.T) {
 
 	// Set a stage through a bare quest handle, then read it back — routes to Quest.*, not ObjectReference.
 	slua.repl_eval(&repl, "q = ref(0x000C0DE0)")
-	slua.repl_eval(&repl, "q:SetCurrentStageID(30)")
+	slua.repl_eval(&repl, `cmd.call(q, "SetCurrentStageID", 30)`)
 	testing.expect_value(t, worldstate.quest_stage(&ws, quest), u16(30))
-	testing.expect_value(t, joined(slua.repl_eval(&repl, "q:GetCurrentStageID()")), "30")
+	testing.expect_value(t, joined(slua.repl_eval(&repl, `cmd.call(q, "GetCurrentStageID")`)), "30")
 	// The skymod extension is reachable the same way.
-	slua.repl_eval(&repl, "q:SetCurrentStageID(20)")
-	testing.expect_value(t, joined(slua.repl_eval(&repl, "q:GetCurrentStageID()")), "30") // highest
-	testing.expect_value(t, joined(slua.repl_eval(&repl, "q:GetRecentStageID()")), "20") // last-set
+	slua.repl_eval(&repl, `cmd.call(q, "SetCurrentStageID", 20)`)
+	testing.expect_value(t, joined(slua.repl_eval(&repl, `cmd.call(q, "GetCurrentStageID")`)), "30") // highest
+	testing.expect_value(t, joined(slua.repl_eval(&repl, `cmd.call(q, "GetRecentStageID")`)), "20") // last-set
+}
+
+// Each built-in verb runs as a player types it, on the ref it names or on the selection.
+@(test)
+test_repl_verbs :: proc(t: ^testing.T) {
+	repl: slua.Repl
+	ws: worldstate.World_State
+	BOX, QUEST :: gamedb.Form_ID(0x44444), gamedb.Form_ID(0xC0DE0)
+	db: gamedb.DB
+	db.form_kinds = make(map[gamedb.Form_ID]gamedb.Form_Kind, context.temp_allocator)
+	db.form_kinds[QUEST] = .Quest
+	testing.expect(t, setup(&repl, &ws, &db), "repl init")
+	defer teardown(&repl, &ws)
+
+	testing.expect_value(t, joined(slua.repl_eval(&repl, "disable")), "! no ref: nothing is selected")
+	slua.repl_set_selection(&repl, BOX)
+	slua.repl_eval(&repl, "setscale 2")
+	testing.expect_value(t, joined(slua.repl_eval(&repl, "getscale")), "2.0")
+
+	testing.expect(t, !strings.has_prefix(joined(slua.repl_eval(&repl, "setstage 0xC0DE0 30")), "!"), "setstage")
+	testing.expect_value(t, joined(slua.repl_eval(&repl, "getstage 0xC0DE0")), "30")
+	for line in ([]string{"startquest 0xC0DE0", "completequest 0xC0DE0", "stopquest 0xC0DE0", "resetquest 0xC0DE0", "moveto player", "kill", "delete"}) {
+		out := joined(slua.repl_eval(&repl, line))
+		testing.expectf(t, !strings.has_prefix(out, "!"), "%s: %s", line, out)
+	}
 }
 
 @(test)
@@ -167,12 +192,12 @@ test_preprocess_ce_shapes :: proc(t: ^testing.T) {
 	// Bare hex alone echoes a ref.
 	testing.expect_value(t, slua.preprocess("0x1a26f", tmp), "ref(0x1a26f)")
 	// Dotted obj.method with a hex form arg + a decimal count.
-	testing.expect_value(t, slua.preprocess("player.additem 0xf 100", tmp), "player:additem(ref(0xf), 100)")
-	testing.expect_value(t, slua.preprocess("sel.setscale 2", tmp), "sel:setscale(2)")
-	testing.expect_value(t, slua.preprocess("0x1a26f.disable", tmp), "ref(0x1a26f):disable()")
+	testing.expect_value(t, slua.preprocess("player.additem 0xf 100", tmp), `cmd.call(player, "additem", ref(0xf), 100)`)
+	testing.expect_value(t, slua.preprocess("sel.setscale 2", tmp), `cmd.call(sel, "setscale", 2)`)
+	testing.expect_value(t, slua.preprocess("0x1a26f.disable", tmp), `cmd.call(ref(0x1a26f), "disable")`)
 	// Anything Lua-shaped ('(' or '=') passes through untouched — never mangled.
 	testing.expect_value(t, slua.preprocess("print(1+2)", tmp), "print(1+2)")
-	testing.expect_value(t, slua.preprocess("sel:Disable()", tmp), "sel:Disable()")
+	testing.expect_value(t, slua.preprocess("cmd.disable(sel)", tmp), "cmd.disable(sel)")
 	testing.expect_value(t, slua.preprocess("x = 5", tmp), "x = 5")
 }
 

@@ -12,7 +12,7 @@ package script_lua
 //   setstage MQ101 10             → cmd.setstage(ref("MQ101"), 10)   (a bare word is an editor id)
 //   prid 0x1a26f                  → cmd.prid(ref(0x1a26f))      (select a ref by id)
 //   0x0001A26F  (bare hex alone)  → ref(0x0001A26F)            (echoes the ref)
-//   player.additem 0xf 100        → player:additem(ref(0xf), 100)   (obj ∈ player|sel|0xHEX)
+//   player.additem 0xf 100        → cmd.call(player, "additem", ref(0xf), 100)   (obj ∈ player|sel|0xHEX)
 // Method/command names pass through verbatim where dispatched: the registry folds case, so CE's
 // lowercase `additem` resolves to the manifest's `AddItem`. Args are whitespace-split into a comma
 // list, and any 0x-prefixed hex arg is wrapped in ref() — in CE a bare hex arg is a form id (an
@@ -30,8 +30,7 @@ preprocess :: proc(line: string, alloc := context.allocator) -> string {
 		return strings.clone("", alloc)
 	}
 
-	// Lua-shaped input (a call, an assignment, a method `:`) is never rewritten — `cmd.disable(sel)`,
-	// `sel:Disable()`, `x = 5`, `print(1)` all reach the REPL verbatim.
+	// Lua-shaped input (a call, an assignment) is never rewritten — `cmd.disable(sel)`, `x = 5`, `print(1)` all reach the REPL verbatim.
 	if strings.contains_rune(trimmed, '(') || strings.contains_rune(trimmed, '=') {
 		return strings.clone(trimmed, alloc)
 	}
@@ -50,7 +49,7 @@ preprocess :: proc(line: string, alloc := context.allocator) -> string {
 		return strings.concatenate({"ref(", trimmed, ")"}, alloc)
 	}
 
-	// 3. `OBJ.method args…` where OBJ is player | sel | 0xHEX → an obj:method() call.
+	// 3. `OBJ.method args…` where OBJ is player | sel | 0xHEX → a cmd.call.
 	if rewritten, ok := rewrite_dotted(head, args, alloc); ok {
 		return rewritten
 	}
@@ -98,7 +97,7 @@ ce_alias :: proc(word: string) -> (target: string, ok: bool) {
 	return "", false
 }
 
-// rewrite_dotted turns `obj.method` + args into `obj:method(args)` when `obj` is a known ref handle
+// rewrite_dotted turns `obj.method` + args into `cmd.call(obj, "method", args)` when `obj` is a known ref handle
 // (player/sel) or a 0xHEX form (→ ref(0xHEX)). ok=false leaves the line for the plain-Lua path.
 @(private)
 rewrite_dotted :: proc(head: string, args: []string, alloc: runtime.Allocator) -> (out: string, ok: bool) {
@@ -126,8 +125,9 @@ rewrite_dotted :: proc(head: string, args: []string, alloc: runtime.Allocator) -
 		}
 	}
 
+	sep := ", " if len(args) > 0 else ""
 	csv := csv_tokens(args, context.temp_allocator)
-	return strings.concatenate({obj_expr, ":", method, "(", csv, ")"}, alloc), true
+	return strings.concatenate({"cmd.call(", obj_expr, ", \"", method, "\"", sep, csv, ")"}, alloc), true
 }
 
 // csv_tokens joins console args with commas. A bare 0xHEX token is a form id, ref(0x..); a bare

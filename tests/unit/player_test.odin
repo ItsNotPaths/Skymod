@@ -38,7 +38,7 @@ test_player_ref_follows_control :: proc(t: ^testing.T) {
 	defer slua.destroy(&vm)
 	testing.expect(t, ok, "VM init")
 	testing.expect(t, slua.do_string(&vm, `assert(ref(0x14) == ref(0x12345)); assert(ref(0x14) ~= ref(0x12346))`), "PlayerRef equals the controlled actor")
-	testing.expect(t, slua.do_string(&vm, `Game.GetPlayer():SetScale(2.0)`), "a method on PlayerRef")
+	testing.expect(t, slua.do_string(&vm, `ObjectReference.SetScale(Game.GetPlayer(), 2.0)`), "a verb on PlayerRef")
 	d, _ := worldstate.get(&ws, NPC)
 	testing.expect_value(t, d.scale, f32(2))
 

@@ -422,7 +422,7 @@ frame_active_scene :: proc(g: ^Game) {
 frame_scene_select :: proc(g: ^Game) {
 
 	// Deferred scene-apply (decision #3): drain the overlay changes script natives wrote this
-	// frame (e.g. a console `sel:Disable()`) into the active space's live cells — the fixed point
+	// frame (e.g. a console `disable`) into the active space's live cells — the fixed point
 	// where hide/move/scale/remove land, before physics rebuilds collision.
 	if sp := active_space(g); sp != nil {world.apply_pending_scene_ops(sp, &g.db)}
 

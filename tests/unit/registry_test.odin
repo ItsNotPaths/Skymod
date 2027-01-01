@@ -383,9 +383,10 @@ test_method_class_dispatch :: proc(t: ^testing.T) {
 		assert(class_of(npc, "GetSex") == "ActorBase")
 		assert(class_of(obj, "Disable") == "ObjectReference")
 		assert(class_of(obj, "SetCurrentStageID") == nil, "an object ref is no quest")
-		global:SetValue(4)
-		assert(global:GetValue() == 4)
-		assert(not pcall(function() return quest:NotARealMethod() end), "an unknown method is an error")`), "each kind has its own class")
+		local call = require("skymod.rt").call
+		call(global, "SetValue", 4)
+		assert(call(global, "GetValue") == 4)
+		assert(call(quest, "NotARealMethod") == nil, "an unknown method only warns")`), "each kind has its own class")
 	testing.expect_value(t, script.class_display(.Weapon), "Weapon")
 	testing.expect_value(t, script.class_display(.Unknown), "ObjectReference") // object refs, not "Actor"
 }
