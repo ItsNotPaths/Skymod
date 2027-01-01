@@ -4,7 +4,6 @@ package unit_tests
 // saved state, a record that is gone takes its state with it, and the missing mods are listed.
 
 import "core:encoding/cbor"
-import "core:hash"
 import "core:os"
 import "core:testing"
 import "../../src/formid"
@@ -126,36 +125,11 @@ fire_forms :: proc() -> Forms {return forms_of("burn", "bolt", "torch", "pyres",
 @(private = "file")
 frost_forms :: proc() -> Forms {return forms_of("chill", "shard", "icicle", "frosts", "cave", "cave/door")}
 
-// read_body decodes the body section of a save.
+// read_saved decodes one section of a save.
 @(private = "file")
-read_body :: proc(t: ^testing.T, path: string) -> (body: ws.Save_Body) {
-	data, err := os.read_entire_file(path, context.temp_allocator)
-	testing.expect(t, err == nil, "read the save")
-	size :: proc(data: []u8, at: int) -> int {return int((^u32le)(raw_data(data[at:]))^)}
-	at := len(ws.MAGIC) + 4
-	at += 4 + size(data, at) + 4 // the manifest
-	testing.expect(t, cbor.unmarshal(data[at + 4:][:size(data, at)], &body, allocator = context.temp_allocator) == nil, "decode the body")
-	return
-}
-
-// write_save writes `body` in the save container, so a test can write a body of an older engine.
-@(private = "file")
-write_save :: proc(t: ^testing.T, path: string, body: any) {
-	put :: proc(out: ^[dynamic]u8, v: u32) {
-		bytes := transmute([4]u8)u32le(v)
-		append(out, ..bytes[:])
-	}
-	out := make([dynamic]u8, context.temp_allocator)
-	append(&out, ws.MAGIC)
-	put(&out, ws.FORMAT_VERSION)
-	for section in ([]any{ws.Save_Manifest{save_number = 1}, body}) {
-		bytes, err := cbor.marshal(section, allocator = context.temp_allocator)
-		testing.expect(t, err == nil, "encode")
-		put(&out, u32(len(bytes)))
-		append(&out, ..bytes)
-		put(&out, hash.crc32(bytes))
-	}
-	testing.expect(t, os.write_entire_file(path, out[:]) == nil, "write")
+read_saved :: proc(t: ^testing.T, path, name: string, out: ^$T) {
+	payload, found := ws.read_section(path, name, context.temp_allocator)
+	testing.expect(t, found && cbor.unmarshal(payload, out, allocator = context.temp_allocator) == nil, name)
 }
 
 @(test)
@@ -169,12 +143,15 @@ test_save_inklib_same_mods :: proc(t: ^testing.T) {
 	fill_state(&g, frost_forms())
 	save(t, &g, path)
 
-	body := read_body(t, path)
-	testing.expect_value(t, len(body.inklib_mods), 2)
-	testing.expect(t, body.inklib_mods[0].name == "fire" && body.inklib_mods[1].name == "frost", "the save names its mods in load order")
-	testing.expect_value(t, len(body.inklib_forms), 12)
+	mods: []ws.Saved_Ink_Mod
+	forms: []ws.Saved_Ink_Form
+	read_saved(t, path, ws.SECTION_INKLIB_MODS, &mods)
+	read_saved(t, path, ws.SECTION_INKLIB_FORMS, &forms)
+	testing.expect_value(t, len(mods), 2)
+	testing.expect(t, mods[0].name == "fire" && mods[1].name == "frost", "the save names its mods in load order")
+	testing.expect_value(t, len(forms), 12)
 	named := false
-	for f in body.inklib_forms {
+	for f in forms {
 		named ||= f == {formid.lua_form("spell", "shard"), "frost", "spell", "shard"}
 	}
 	testing.expect(t, named, "a form is saved with its mod, kind and id")
@@ -296,14 +273,15 @@ test_save_inklib_forms_pass_through :: proc(t: ^testing.T) {
 	defer os.remove(path)
 	gone := formid.lua_form("weapon", "icicle")
 	g: Game
+	bare: ws.World_State
 	open_game(t, &g, {"fire", FIRE})
 	defer close_game(&g)
+	ws.init(&bare)
+	defer ws.destroy(&bare)
 
-	// A save from before the inklib fields says nothing about its forms.
-	Old_Body :: struct {
-		inventory: []ws.Saved_Inv,
-	}
-	write_save(t, path, Old_Body{{{ACTOR, gone, 3}}})
+	// A save made with no records says nothing about its forms.
+	ws.inv_add(&bare, ACTOR, gone, 3)
+	save(t, &bare, path)
 	load(t, &g, path)
 	testing.expect_value(t, g.inventories[ACTOR][gone], 3)
 	testing.expect_value(t, len(g.missing_mods), 0)
@@ -314,9 +292,6 @@ test_save_inklib_forms_pass_through :: proc(t: ^testing.T) {
 	defer close_game(&src)
 	fill_state(&src, frost_forms())
 	save(t, &src, path)
-	bare: ws.World_State
-	ws.init(&bare)
-	defer ws.destroy(&bare)
 	load(t, &bare, path)
 	expect_state(t, &bare, frost_forms(), true)
 	testing.expect_value(t, len(bare.missing_mods), 0)

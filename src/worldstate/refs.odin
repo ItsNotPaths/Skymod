@@ -69,12 +69,7 @@ create_ref :: proc(ws: ^World_State, base, cell: Form_ID, pos, rot: [3]f32, scal
 	id := ws.next_created
 	ws.next_created += 1
 	ws.created[id] = Created_Ref{base = base, cell = cell, pos = pos, rot = rot, scale = scale}
-	list, ok := &ws.created_by_cell[cell]
-	if !ok {
-		ws.created_by_cell[cell] = make([dynamic]Form_ID)
-		list = &ws.created_by_cell[cell]
-	}
-	append(list, id)
+	add_to_index(&ws.created_by_cell, cell, id)
 	append(&ws.new_refs, id)
 	return id
 }
@@ -109,8 +104,7 @@ upsert :: proc(ws: ^World_State, form_id, cell: Form_ID) -> ^Ref_Delta {
 	} else {
 		ws.ref_deltas[form_id] = {}
 	}
-	if cell not_in ws.by_cell {ws.by_cell[cell] = make([dynamic]Form_ID)}
-	append(&ws.by_cell[cell], form_id)
+	add_to_index(&ws.by_cell, cell, form_id)
 	d := &ws.ref_deltas[form_id]
 	d.cell = cell
 	return d
@@ -122,8 +116,7 @@ set_moved :: proc(ws: ^World_State, form_id, cell: Form_ID, world: smath.Mat4, p
 	if cr, ok := &ws.created[form_id]; ok && cr.cell != cell {
 		if list, lok := &ws.created_by_cell[cr.cell]; lok {remove_id(list, form_id)}
 		cr.cell = cell
-		if cell not_in ws.created_by_cell {ws.created_by_cell[cell] = make([dynamic]Form_ID)}
-		append(&ws.created_by_cell[cell], form_id)
+		add_to_index(&ws.created_by_cell, cell, form_id)
 	}
 	d := upsert(ws, form_id, cell)
 	d.live += {.Moved}

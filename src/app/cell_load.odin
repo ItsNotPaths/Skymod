@@ -198,20 +198,28 @@ load_form_table :: proc(base: string, allocator := context.allocator) -> mods.Fo
 	return ft
 }
 
-// form_bridge builds a worldstate.Form_Bridge over a form-table: the save uses `identify` to name the
-// stable slots it references and `resolve` to map a saved identity back to this install's slot on load
-// (mydocs/saves.md §4.4). `ft` must outlive every save/load call that uses the returned bridge.
-form_bridge :: proc(ft: ^mods.Form_Table) -> worldstate.Form_Bridge {
+Save_Bridge_Ctx :: struct {
+	ft: ^mods.Form_Table,
+	db: ^gamedb.DB,
+}
+
+// form_bridge builds the worldstate.Form_Bridge of this install: `identify` names the stable slots a save
+// references, `resolve` maps a saved identity back to a slot here (mydocs/saves.md §4.4), and `exists`
+// finds the forms a mod update removed. `ctx` must outlive every save/load call that uses the bridge.
+form_bridge :: proc(ctx: ^Save_Bridge_Ctx) -> worldstate.Form_Bridge {
 	return {
-		user = ft,
+		user = ctx,
 		identify = proc(user: rawptr, slot: u32) -> (uuid: string, filename: string, ok: bool) {
-			if e, has := mods.formtable_entry_by_slot((^mods.Form_Table)(user), slot); has {
+			if e, has := mods.formtable_entry_by_slot((^Save_Bridge_Ctx)(user).ft, slot); has {
 				return e.uuid, e.filename, true
 			}
 			return "", "", false
 		},
 		resolve = proc(user: rawptr, uuid: string, filename: string) -> (slot: u32, ok: bool) {
-			return mods.formtable_resolve((^mods.Form_Table)(user), uuid, filename)
+			return mods.formtable_resolve((^Save_Bridge_Ctx)(user).ft, uuid, filename)
+		},
+		exists = proc(user: rawptr, fid: worldstate.Form_ID) -> bool {
+			return gamedb.form_exists((^Save_Bridge_Ctx)(user).db, fid)
 		},
 	}
 }

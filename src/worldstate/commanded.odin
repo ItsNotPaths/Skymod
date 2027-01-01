@@ -45,10 +45,3 @@ release :: proc(ws: ^World_State, h: Form_ID) {
 create_commanded_limit :: proc(ws: ^World_State) {
 	av_create(ws, "CommandedActorLimit", 1, .Static)
 }
-
-@(private)
-save_commanded :: proc(ws: ^World_State) -> []Saved_Commanded {
-	out := make([dynamic]Saved_Commanded, 0, len(ws.commanded), context.temp_allocator)
-	for actor, c in ws.commanded {append(&out, Saved_Commanded{actor, c})}
-	return out[:]
-}

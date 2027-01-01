@@ -13,7 +13,7 @@ Flight :: struct {
 	damage:               f32,
 	pos, vel:             [3]f32,
 	travelled:            f32,
-	launched:             bool, // its body got pos and vel (not saved: a load launches it again)
+	launched:             bool `cbor:"-"`, // its body got pos and vel (not saved: a load launches it again)
 }
 
 in_flight :: proc(ws: ^World_State, ref: Form_ID) -> bool {

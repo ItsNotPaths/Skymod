@@ -146,7 +146,14 @@ Actor_Value :: struct {
 	damage:    f32,        // DamageActorValue; never above 0
 	cap:       Maybe(f32), // a pool's capacity; none = gamedb.SKILL_CAP
 	since:     f64,        // a clock's: its clock's time when base was written (clock_now)
-	pause:     f32,        // seconds before regen restores damage again (not saved)
+	pause:     f32 `cbor:"-"`, // seconds before regen restores damage again (not saved)
+}
+
+// Pending_AV is a loaded value whose name no mod has created yet.
+Pending_AV :: struct {
+	actor: Form_ID,
+	name:  string, // owned
+	value: Actor_Value,
 }
 
 @(private)
@@ -411,19 +418,10 @@ av_create :: proc(ws: ^World_State, name: string, default: f32, kind: gamedb.AV_
 	}
 	#reverse for a, i in ws.pending_avs {
 		if !strings.equal_fold(a.name, name) {continue}
-		av_bind(ws, a.actor, m.name, a)
+		av_upsert(ws, a.actor, m.name)^ = a.value
 		delete(a.name)
 		unordered_remove(&ws.pending_avs, i)
 	}
-}
-
-// av_bind puts saved parts in the store.
-@(private)
-av_bind :: proc(ws: ^World_State, actor: Form_ID, av: string, a: Saved_AV) {
-	p := av_upsert(ws, actor, av)
-	p^ = {permanent = a.permanent, damage = a.damage}
-	if a.has_base {p.base = a.base}
-	if a.has_cap {p.cap = a.cap}
 }
 
 // av_drop_pending drops the loaded values no mod created a name for, once OnGameLoaded has run.

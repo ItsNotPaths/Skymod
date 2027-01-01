@@ -13,7 +13,7 @@ import "../gamedb"
 Unit :: struct {
 	base:   Form_ID,
 	holder: Form_ID, // 0 = placed in the world
-	owner:  Form_ID, // whom it was stolen from; 0 = nobody
+	owner:  Form_ID `save:"zero_missing"`, // whom it was stolen from; 0 = nobody
 }
 
 unit_of :: proc(ws: ^World_State, id: Form_ID) -> (Unit, bool) {
@@ -57,8 +57,7 @@ set_holder :: proc(ws: ^World_State, db: ^gamedb.DB, id, holder: Form_ID) {
 	if list, ok := &ws.units_of[u.holder]; ok && u.holder != 0 {remove_id(list, id)}
 	u.holder = holder
 	if holder != 0 {
-		if holder not_in ws.units_of {ws.units_of[holder] = make([dynamic]Form_ID)}
-		append(&ws.units_of[holder], id)
+		add_to_index(&ws.units_of, holder, id)
 	}
 	d := upsert(ws, id, ref_cell(ws, db, id))
 	if holder != 0 {d.live += {.Held}} else {d.live -= {.Held}}

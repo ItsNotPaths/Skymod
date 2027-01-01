@@ -197,12 +197,12 @@ move_items :: proc(ws: ^World_State, m: Item_Move) {
 // its type (CK wiki, GetEventData).
 Story_Event :: struct {
 	type:                 Story_Type,
-	keyword:              Form_ID, // K1: a script event's keyword
-	location1, location2: Form_ID, // L1, L2
-	ref1, ref2:           Form_ID, // R1, R2: the actors or refs
-	object:               Form_ID, // O1: an item that is not a ref (Player Add Item)
-	form:                 Form_ID, // F1
-	quest:                Form_ID, // Q1
+	keyword:              Form_ID `save:"zero_missing"`, // K1: a script event's keyword
+	location1, location2: Form_ID `save:"zero_missing"`, // L1, L2
+	ref1, ref2:           Form_ID `save:"zero_missing"`, // R1, R2: the actors or refs
+	object:               Form_ID `save:"zero_missing"`, // O1: an item that is not a ref (Player Add Item)
+	form:                 Form_ID `save:"zero_missing"`, // F1
+	quest:                Form_ID `save:"zero_missing"`, // Q1
 	value1, value2:       i32,     // V1, V2
 }
 
@@ -326,8 +326,7 @@ fill_alias :: proc(ws: ^World_State, alias, form: Form_ID) {
 	clear_alias(ws, alias)
 	if form == 0 {return}
 	ws.aliases[alias] = form
-	if form not_in ws.alias_holders {ws.alias_holders[form] = make([dynamic]Form_ID)}
-	append(&ws.alias_holders[form], alias)
+	add_to_index(&ws.alias_holders, form, alias)
 	append(&ws.refiles, Refile{resolve(ws, form), false})
 }
 

@@ -20,10 +20,10 @@ Action_Run :: struct {
 	index:    u32, // the action's INAM
 	done:     bool, // IsActionComplete
 	left:     f32, // seconds left on the timer, the response on screen, or the loop's wait
-	info:     Form_ID,
+	info:     Form_ID `save:"zero_missing"`,
 	response: i32,
-	speaker:  Form_ID,
-	pack:     Form_ID,
+	speaker:  Form_ID `save:"zero_missing"`,
+	pack:     Form_ID `save:"zero_missing"`,
 }
 
 scene_playing :: proc(ws: ^World_State, scene: Form_ID) -> bool {

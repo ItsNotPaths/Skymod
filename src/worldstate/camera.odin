@@ -5,7 +5,7 @@ package worldstate
 // ZOOM_STEP notches between THIRD_MIN and THIRD_MAX, and a notch past THIRD_MIN jumps the gap to 0.
 Camera :: struct {
 	dist:   f32,
-	target: Form_ID, // Game.SetCameraTarget: the actor the camera follows; 0 = the player
+	target: Form_ID `save:"zero_missing"`, // Game.SetCameraTarget: the actor the camera follows; 0 = the player
 }
 
 ZOOM_STEP :: f32(40)

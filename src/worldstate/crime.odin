@@ -454,7 +454,7 @@ Jailed :: struct {
 	cell:    Form_ID, // the cell it was put in; leaving it is an escape
 	arrived: bool, // it has stood in `cell`; before that no escape counts
 	until:   f64, // game hours when the sentence is served
-	outfit:  Form_ID, // the script outfit it wore before, 0 for its records'
+	outfit:  Form_ID `save:"zero_missing"`, // the script outfit it wore before, 0 for its records'
 }
 
 // Jail_Order is a move into or out of jail for the app to carry out: the actor, its gear, its outfit.

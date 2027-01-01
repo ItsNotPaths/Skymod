@@ -35,12 +35,15 @@ World_State :: struct {
 // Save_State is what a .skysave holds (§4.1), and the indexes rebuilt from it: a sparse
 // FormID→delta map + per-cell index (patches to EXISTING ESM refs), the created-ref space, the
 // coarse stores and the player. A new game is all zero; a load replaces it whole.
+// Each field is a section of the file, under its name (save.odin); a new one is saved with no more code.
+// Tags: `save:"-"` keeps a field out. `save:"zero_missing"` makes a form 0 when its mod or record is gone;
+// without it, the entry that holds the form drops. Renaming a field drops it from old saves.
 Save_State :: struct {
-	player:          Form_ID,                      // the actor the player controls: what formid.PLAYER (0x14) means
+	player:          Form_ID `save:"zero_missing"`, // the actor the player controls: what formid.PLAYER (0x14) means
 	ref_deltas:      map[Form_ID]Ref_Delta,       // FormID -> delta (the ChangeForm-equivalent table)
-	by_cell:         map[Form_ID][dynamic]Form_ID,     // CellFormID -> FormIDs with deltas (patch index)
+	by_cell:         map[Form_ID][dynamic]Form_ID `save:"-"`, // CellFormID -> FormIDs with deltas (patch index)
 	created:         map[Form_ID]Created_Ref,      // FormID (0xFF space) -> runtime-spawned ref
-	created_by_cell: map[Form_ID][dynamic]Form_ID,     // CellFormID -> created FormIDs to spawn (stream index)
+	created_by_cell: map[Form_ID][dynamic]Form_ID `save:"-"`, // CellFormID -> created FormIDs to spawn (stream index)
 	next_created:    Form_ID,                      // next FormID to hand out (>= formid.CREATED_FORM_BASE)
 	globals:         map[Form_ID]f32,              // GLOB FormID -> value (script globals; NOT quest stages)
 	quests:          map[Form_ID]Quest_State,      // QUST FormID -> its runtime state (stages/objectives/run-state)
@@ -52,14 +55,14 @@ Save_State :: struct {
 	outfits:         map[Form_ID]Form_ID,          // actor or NPC_ -> the OTFT a script set (SetOutfit), over its records'
 	sleep_outfits:   map[Form_ID]Form_ID,          // actor or NPC_ -> the sleep OTFT a script set
 	units:           map[Form_ID]Unit,             // item unit -> its data (items.odin)
-	units_of:        map[Form_ID][dynamic]Form_ID, // holder -> the units it has (not saved; rebuilt)
+	units_of:        map[Form_ID][dynamic]Form_ID `save:"-"`, // holder -> the units it has (not saved; rebuilt)
 	equipment:       map[Form_ID]Equipment,        // actor -> what it wears and holds; absent = not read yet
 	zone_ranges:     map[Form_ID][2]i32,           // ECZN -> the min and max level a script set
 	levels:          map[Form_ID]Level_State,      // actor -> its leveling: level, XP, perk points
 	level_listeners: map[Form_ID]bool,             // forms registered for OnLevelUp
 	zone_listeners:  map[Form_ID]bool,             // forms registered for OnZoneLevelSet
 	actor_values:    map[Form_ID]map[string]Actor_Value, // actor -> AV name (owned) -> its parts
-	pending_avs:     [dynamic]Saved_AV,            // loaded values of names no mod has created yet (not saved)
+	pending_avs:     [dynamic]Pending_AV `save:"-"`, // loaded values of names no mod has created yet (not saved)
 	factions:        map[Form_ID]map[Form_ID]i32,  // actor FormID -> (faction FormID -> rank); presence = membership
 	relationships:   map[Form_ID]map[Form_ID]i32,  // actor FormID -> (other actor FormID -> relationship rank)
 	perks:           Deltas,                       // actor -> (perk -> GIVEN / REMOVED against its records' PRKR)
@@ -67,7 +70,7 @@ Save_State :: struct {
 	game_updates:    map[Form_ID]Update_Timers,    // form -> its OnUpdateGameTime registrations, in game hours
 	item_filters:    map[Form_ID][dynamic]Form_ID, // container -> AddInventoryEventFilter forms; absent = every item passes
 	aliases:         map[Form_ID]Form_ID,          // alias handle -> the form filling it; absent = empty
-	alias_holders:   map[Form_ID][dynamic]Form_ID, // form -> the aliases it fills (the reverse of aliases; not saved)
+	alias_holders:   map[Form_ID][dynamic]Form_ID `save:"-"`, // form -> the aliases it fills (the reverse of aliases; not saved)
 	script_state:    map[Form_ID][dynamic]Script_Var, // form -> its scripts' changed members; presence = their OnInit ran
 	list_adds:       map[Form_ID][dynamic]Form_ID, // FLST -> forms FormList.AddForm put after its authored members
 	keyword_data:    map[Keyword_Key]f32,          // Location.SetKeywordData values; absent reads 0
@@ -80,7 +83,7 @@ Save_State :: struct {
 	effect_states:   map[Form_ID][dynamic]FX_Field, // effect handle -> its behaviors' fx.state, as last saved
 	next_effect:     u32,                          // the last effect handle's counter
 	visuals:         map[u32]Visual,               // visual handle -> an effect the graphics seam draws (visuals.odin)
-	effects_on:      map[Form_ID][dynamic]Form_ID, // target -> its effect handles (the reverse of effects; not saved)
+	effects_on:      map[Form_ID][dynamic]Form_ID `save:"-"`, // target -> its effect handles (the reverse of effects; not saved)
 	clock:           Game_Clock,               // game time (clock.odin)
 	difficulty:      Difficulty,               // the game difficulty, saved with the game
 	weather:         Weather_State,            // the weather in force (weather.odin)
@@ -128,7 +131,7 @@ Save_State :: struct {
 	killers:         map[Form_ID]Form_ID,          // dead actor -> Actor.Kill's akKiller
 	display_names:   map[Form_ID]string,           // ref -> the name an alias gave it (owned)
 	courier_waits:   [dynamic]Courier_Remove,      // Courier.RemoveRef calls waiting for the courier to stop talking
-	missing_mods:    [dynamic]Missing_Mod,         // the mods the loaded save used and this install lacks (not saved)
+	missing_mods:    [dynamic]Missing_Mod `save:"-"`, // the mods the loaded save used and this install lacks (not saved)
 	scenes:          map[Form_ID]Scene_Run,        // scenes playing or waiting for their actors (scenes.odin)
 	packages_done:   map[[2]Form_ID]f64,           // {actor, OncePerDay package} -> the game hour it finished (ai_link.odin)
 	awareness:       map[[2]Form_ID]Awareness,     // {viewer, target} -> what the viewer knows of it (awareness.odin)
@@ -388,7 +391,7 @@ init_save :: proc(s: ^Save_State) {
 	s.zone_ranges = make(map[Form_ID][2]i32)
 	s.zone_listeners = make(map[Form_ID]bool)
 	s.actor_values = make(map[Form_ID]map[string]Actor_Value)
-	s.pending_avs = make([dynamic]Saved_AV)
+	s.pending_avs = make([dynamic]Pending_AV)
 	s.factions = make(map[Form_ID]map[Form_ID]i32)
 	s.relationships = make(map[Form_ID]map[Form_ID]i32)
 	s.perks = make(Deltas)
@@ -604,6 +607,12 @@ global_value :: proc(ws: ^World_State, db: ^gamedb.DB, id: Form_ID) -> f32 {
 	if v, ok := ws.globals[id]; ok {return v}
 	v, _ := gamedb.global_value(db, id)
 	return v
+}
+
+@(private)
+add_to_index :: proc(index: ^map[Form_ID][dynamic]Form_ID, key, form: Form_ID) {
+	if key not_in index {index[key] = make([dynamic]Form_ID)}
+	append(&index[key], form)
 }
 
 // add_to_list is FormList.AddForm: a form already added stays once.

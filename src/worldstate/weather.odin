@@ -6,11 +6,11 @@ package worldstate
 import "../gamedb"
 
 Weather_State :: struct {
-	current, outgoing: Form_ID, // outgoing 0 = no transition
+	current, outgoing: Form_ID `save:"zero_missing"`, // outgoing 0 = no transition
 	transition:        f32, // 0..1 of the way from outgoing to current
-	natural:           Form_ID, // the seam's last own pick
-	override:          Form_ID, // held by SetActive/ForceActive with override until ReleaseOverride; 0 = none
-	request:           Form_ID, // a one-off SetActive/ForceActive, taken by the next tick
+	natural:           Form_ID `save:"zero_missing"`, // the seam's last own pick
+	override:          Form_ID `save:"zero_missing"`, // held by SetActive/ForceActive with override until ReleaseOverride; 0 = none
+	request:           Form_ID `save:"zero_missing"`, // a one-off SetActive/ForceActive, taken by the next tick
 	instant:           bool, // the override or request skips the transition
 	inside:            bool, // the player is in an interior: the sky is the interior's
 }

@@ -214,6 +214,5 @@ effect_has_keyword :: proc(ws: ^World_State, db: ^gamedb.DB, effect, keyword: Fo
 
 @(private)
 index_effect :: proc(ws: ^World_State, h, target: Form_ID) {
-	if target not_in ws.effects_on {ws.effects_on[target] = make([dynamic]Form_ID)}
-	append(&ws.effects_on[target], h)
+	add_to_index(&ws.effects_on, target, h)
 }

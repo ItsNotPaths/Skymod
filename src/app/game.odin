@@ -254,7 +254,7 @@ Tuning :: struct {
 
 // Game is the whole session: everything that lives from setup to teardown. One instance,
 // on run_game's stack, always passed as ^Game — several subsystems hold pointers INTO it
-// (space.phys → phys, space.ws → ws, the REPL closure → noclip, save_bridge → save_ft),
+// (space.phys → phys, space.ws → ws, the REPL closure → noclip, save_bridge → save_bridge_ctx → save_ft, db),
 // so its address must be stable for the session. No `using` on the sub-structs: callers name the owner.
 Game :: struct {
 	// borrowed from main() for the whole session
@@ -306,9 +306,10 @@ Game :: struct {
 	sim: Sim,
 
 	// world-state save identity
-	save_ft:     mods.Form_Table,
-	save_bridge: worldstate.Form_Bridge,
-	save_no:     u32,
+	save_ft:         mods.Form_Table,
+	save_bridge_ctx: Save_Bridge_Ctx,
+	save_bridge:     worldstate.Form_Bridge,
+	save_no:         u32,
 
 	view:   Main_View,
 	bridge: Sim_Bridge,
@@ -571,7 +572,8 @@ game_setup :: proc(g: ^Game, logging: ^slog.Logging, cfg: ^settings.Config, load
 	// handed to every save/load below so slots resolve to THIS install's forms.
 	g.save_ft = load_form_table(base)
 	g.up.formtable = true
-	g.save_bridge = form_bridge(&g.save_ft)
+	g.save_bridge_ctx = {&g.save_ft, &g.db}
+	g.save_bridge = form_bridge(&g.save_bridge_ctx)
 
 	// Base door navigator: indexes the worldspace's load doors. Safe even if no worldspace armed
 	// (no doors → inert).
